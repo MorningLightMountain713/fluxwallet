@@ -1181,17 +1181,9 @@ class BaseTransaction(ABC):
         if not input_total:
             input_total = sum([i.value for i in self.inputs])
 
-        # wtaf?!? removed
-        # id_list = [i.index_n for i in self.inputs]
-        # if list(dict.fromkeys(id_list)) != id_list:
-        #     _logger.info(
-        #         "Identical transaction indexes (tid) found in inputs, please specify unique index. "
-        #         "Indexes will be automatically recreated"
-        #     )
-        #     index_n = 0
-        #     for inp in self.inputs:
-        #         inp.index_n = index_n
-        #         index_n += 1
+        # this overwrites any inputs index_n passed in
+        for index, inp in enumerate(self.inputs):
+            inp.index_n = index
 
         self.outputs = outputs if outputs else []
 
@@ -2302,11 +2294,11 @@ class BitcoinTransaction(BaseTransaction):
             raw_bytes = rawtx.read(raw_len)
 
         return BitcoinTransaction(
-            inputs,
-            outputs,
-            locktime,
-            version,
-            network,
+            inputs=inputs,
+            outputs=outputs,
+            locktime=locktime,
+            version=version,
+            network=network,
             size=raw_len,
             output_total=output_total,
             coinbase=coinbase,
@@ -2361,7 +2353,6 @@ class BitcoinTransaction(BaseTransaction):
 
         :return bytes: Transaction signature
         """
-
         if witness_type is None:
             witness_type = self.witness_type
         if witness_type == "legacy" or sign_id is None:
@@ -2459,7 +2450,6 @@ class BitcoinTransaction(BaseTransaction):
 
         :return bytes:
         """
-
         if witness_type is None:
             witness_type = self.witness_type
 
@@ -2470,6 +2460,7 @@ class BitcoinTransaction(BaseTransaction):
 
         r += int_to_varbyteint(len(self.inputs))
         r_witness = b""
+
         for i in self.inputs:
             r += i.prev_txid[::-1] + i.output_n[::-1]
             if i.witnesses and i.witness_type != "legacy":
