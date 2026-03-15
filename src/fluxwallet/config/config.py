@@ -97,7 +97,7 @@ SIGNATURE_VERSION_SEGWIT = 1
 DEFAULT_LANGUAGE = "english"
 
 # Networks
-DEFAULT_NETWORK = "bitcoin"
+DEFAULT_NETWORK = "flux"
 NETWORK_DENOMINATORS = {  # source: https://en.bitcoin.it/wiki/Units, https://en.wikipedia.org/wiki/Metric_prefix
     0.00000000000001: "µsat",
     0.00000000001: "msat",
