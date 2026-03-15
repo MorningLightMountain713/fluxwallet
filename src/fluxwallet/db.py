@@ -485,7 +485,7 @@ class DbWallet(Base):
             scheme.in_(["single", "bip32"]), name="constraint_allowed_schemes"
         ),
         CheckConstraint(
-            encoding.in_(["base58", "bech32"]),
+            encoding.in_(["base58"]),
             name="constraint_default_address_encodings_allowed",
         ),
         CheckConstraint(
@@ -616,6 +616,9 @@ class DbKey(Base):
         Integer, doc="Index of latest transaction in sorted list of transactions"
     )
     network = relationship("DbNetwork", doc="DbNetwork object for this key")
+    redeem_script = Column(
+        LargeBinary, doc="Redeem script for P2SH multisig keys"
+    )
     multisig_parents = relationship(
         "DbKeyMultisigChildren",
         backref="child_key",
@@ -636,7 +639,7 @@ class DbKey(Base):
             name="constraint_key_types_allowed",
         ),
         CheckConstraint(
-            encoding.in_(["base58", "bech32"]),
+            encoding.in_(["base58"]),
             name="constraint_address_encodings_allowed",
         ),
         UniqueConstraint("wallet_id", "public", name="constraint_wallet_pubkey_unique"),

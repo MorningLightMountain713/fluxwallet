@@ -332,6 +332,47 @@ def deserialize_address(address, encoding=None, network=None):
     )
 
 
+def create_multisig_address(pubkeys, n_required, network="flux"):
+    """
+    Create a P2SH multisig address (t3) from public keys.
+
+    Keys are sorted lexicographically per BIP67 before building the redeemscript.
+
+    :param pubkeys: List of public keys as bytes
+    :type pubkeys: list[bytes]
+    :param n_required: Number of signatures required (M in M-of-N)
+    :type n_required: int
+    :param network: Network name, default is 'flux'
+    :type network: str
+
+    :return tuple: (address_string, redeem_script_bytes)
+    """
+    if n_required > len(pubkeys):
+        raise BKeyError(
+            "Number of required signatures (%d) exceeds number of keys (%d)"
+            % (n_required, len(pubkeys))
+        )
+
+    # BIP67: sort keys lexicographically
+    sorted_keys = sorted(pubkeys)
+
+    # Build redeemScript: OP_n <pubkey1> ... <pubkeyN> OP_n OP_CHECKMULTISIG
+    redeem_script = bytes([0x50 + n_required])
+    for key in sorted_keys:
+        redeem_script += bytes([len(key)]) + key
+    redeem_script += bytes([0x50 + len(sorted_keys)])
+    redeem_script += bytes([0xAE])  # OP_CHECKMULTISIG
+
+    # Hash160 of redeemScript
+    script_hash = hash160(redeem_script)
+
+    # Encode with p2sh prefix
+    net = Network(network)
+    address = pubkeyhash_to_addr_base58(script_hash, prefix=net.prefix_address_p2sh)
+
+    return address, redeem_script
+
+
 def addr_convert(addr, prefix, encoding=None, to_encoding=None):
     """
     Convert address to another address with another prefix.

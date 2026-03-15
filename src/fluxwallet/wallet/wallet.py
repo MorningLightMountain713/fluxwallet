@@ -1102,8 +1102,6 @@ class Wallet:
             sigs_required=self.multisig_n_required,
         ).serialize()
         script_type = "p2sh"
-        if self.witness_type == "p2sh-segwit":
-            script_type = "p2sh_p2wsh"
         address = Address(
             redeemscript,
             encoding=self.encoding,
@@ -1145,6 +1143,7 @@ class Wallet:
             cosigner_id=cosigner_id,
             key_type="multisig",
             network_name=network,
+            redeem_script=redeemscript,
         )
         self._session.add(multisig_key)
         self._commit()
