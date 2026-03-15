@@ -20,6 +20,7 @@
 
 import unittest
 from random import shuffle
+import os
 
 try:
     import mysql.connector
@@ -38,6 +39,7 @@ from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.values import Value
 from fluxwallet.wallet import *
 from tests.test_custom import CustomAssertions
+from fluxwallet.config.config import FW_DATABASE_DIR, UNITTESTS_FULL_DATABASE_TEST
 
 DATABASEFILE_UNITTESTS = os.path.join(
     str(FW_DATABASE_DIR), "fluxwallet.unittest.sqlite"
