@@ -658,20 +658,6 @@ class Wallet:
 
         self.processed_txids: set | None = None
 
-    # def __exit__(self, exception_type, exception_value, traceback):
-    #     try:
-    #         self._session.close()
-    #         self._engine.dispose()
-    #     except Exception:
-    #         pass
-
-    # def __del__(self):
-    #     try:
-    #         self._session.close()
-    #         self._engine.dispose()
-    #     except Exception:
-    #         pass
-
     def __repr__(self):
         return f'<Wallet(name="{self.name}", db_uri="{self.db.db_uri}")>'
 
@@ -741,15 +727,13 @@ class Wallet:
     def default_account_id(self):
         return self._default_account_id
 
-    @default_account_id.setter
-    def default_account_id(self, value):
+    async def set_default_account_id(self, value: int) -> None:
         self._default_account_id = value
-        self._dbwallet = (
-            self._session.query(DbWallet)
-            .filter(DbWallet.id == self.wallet_id)
-            .update({DbWallet.default_account_id: value})
-        )
-        self._commit()
+        async with self.db.get_session() as session:
+            await session.execute(
+                update(DbWallet).filter(DbWallet.id == self.wallet_id).values(default_account_id=value)
+            )
+            await session.commit()
 
     @property
     def owner(self):
@@ -761,8 +745,7 @@ class Wallet:
 
         return self._owner
 
-    @owner.setter
-    def owner(self, value):
+    async def set_owner(self, value: str) -> None:
         """
         Set wallet Owner in database
 
@@ -773,12 +756,11 @@ class Wallet:
         """
 
         self._owner = value
-        self._dbwallet = (
-            self._session.query(DbWallet)
-            .filter(DbWallet.id == self.wallet_id)
-            .update({DbWallet.owner: value})
-        )
-        self._commit()
+        async with self.db.get_session() as session:
+            await session.execute(
+                update(DbWallet).filter(DbWallet.id == self.wallet_id).values(owner=value)
+            )
+            await session.commit()
 
     @property
     def name(self):
@@ -790,8 +772,7 @@ class Wallet:
 
         return self._name
 
-    @name.setter
-    def name(self, value):
+    async def set_name(self, value: str) -> None:
         """
         Set wallet name, update in database
 
@@ -801,13 +782,15 @@ class Wallet:
         :return str:
         """
 
-        if wallet_exists(value, db_uri=self.db.db_uri):
+        from fluxwallet.wallets import wallet_exists
+        if await wallet_exists(value, db_uri=self.db_uri):
             raise WalletError("Wallet with name '%s' already exists" % value)
         self._name = value
-        self._session.query(DbWallet).filter(DbWallet.id == self.wallet_id).update(
-            {DbWallet.name: value}
-        )
-        self._commit()
+        async with self.db.get_session() as session:
+            await session.execute(
+                update(DbWallet).filter(DbWallet.id == self.wallet_id).values(name=value)
+            )
+            await session.commit()
 
     async def get_cosigner(self, session: AsyncSession) -> list[Wallet]:
         res = await session.scalars(
@@ -847,14 +830,15 @@ class Wallet:
                 self.key_depth = len(self.key_path) - 1
             self.last_updated = None
 
-    def default_network_set(self, network):
+    async def default_network_set(self, network) -> None:
         if not isinstance(network, Network):
             network = Network(network)
         self.network = network
-        self._session.query(DbWallet).filter(DbWallet.id == self.wallet_id).update(
-            {DbWallet.network_name: network.name}
-        )
-        self._commit()
+        async with self.db.get_session() as session:
+            await session.execute(
+                update(DbWallet).filter(DbWallet.id == self.wallet_id).values(network_name=network.name)
+            )
+            await session.commit()
 
     async def import_master_key(self, hdkey, name="Masterkey (imported)"):
         """
@@ -913,30 +897,31 @@ class Wallet:
                 "witness_type - multisig combination"
             )
         self.key_path = ks[0]["key_path"]
-        self.main_key = await WalletKey.from_hdkey(
-            name,
-            self.wallet_id,
-            self._session,
-            key=hdkey,
-            network=network,
-            account_id=account_id,
-            purpose=self.purpose,
-            key_type="bip32",
-            witness_type=self.witness_type,
-        )
-        self.main_key_id = self.main_key.key_id
-        self._key_objects.update({self.main_key_id: self.main_key})
-        self._session.query(DbWallet).filter(DbWallet.id == self.wallet_id).update(
-            {DbWallet.main_key_id: self.main_key_id}
-        )
+        async with self.db.get_session() as session:
+            self.main_key = await WalletKey.from_hdkey(
+                name,
+                self.wallet_id,
+                session,
+                key=hdkey,
+                network=network,
+                account_id=account_id,
+                purpose=self.purpose,
+                key_type="bip32",
+                witness_type=self.witness_type,
+            )
+            self.main_key_id = self.main_key.key_id
+            self._key_objects.update({self.main_key_id: self.main_key})
+            await session.execute(
+                update(DbWallet).filter(DbWallet.id == self.wallet_id).values(main_key_id=self.main_key_id)
+            )
 
-        for key in await self.keys(is_private=False):
-            kp = key.path.split("/")
-            if kp and kp[0] == "M":
-                kp = self.key_path[: self.depth_public_master + 1] + kp[1:]
-            await self.key_for_path(kp, recreate=True)
+            for key in await self.keys(is_private=False):
+                kp = key.path.split("/")
+                if kp and kp[0] == "M":
+                    kp = self.key_path[: self.depth_public_master + 1] + kp[1:]
+                await self.key_for_path(kp, recreate=True)
 
-        self._commit()
+            await session.commit()
         return self.main_key
 
     async def import_key(
@@ -1084,9 +1069,9 @@ class Wallet:
                 "Unknown key: Can only import a private key for a known public key in multisig wallets"
             )
 
-    def _new_key_multisig(
-        self, public_keys, name, account_id, change, cosigner_id, network, address_index
-    ):
+    async def _new_key_multisig(
+        self, public_keys, name, account_id, change, cosigner_id, network, address_index, session: AsyncSession
+    ) -> WalletKey:
         if self.sort_keys:
             public_keys.sort(key=lambda pubk: pubk.key_public)
         public_key_list = [pubk.key_public for pubk in public_keys]
@@ -1109,12 +1094,12 @@ class Wallet:
             network=network,
         )
         already_found_key = (
-            self._session.query(DbKey)
-            .filter_by(wallet_id=self.wallet_id, address=address.address)
-            .first()
-        )
+            await session.scalars(
+                select(DbKey).filter_by(wallet_id=self.wallet_id, address=address.address)
+            )
+        ).first()
         if already_found_key:
-            return self.key(already_found_key.id)
+            return await self.key(already_found_key.id)
         path = [
             pubk.path
             for pubk in public_keys
@@ -1145,18 +1130,18 @@ class Wallet:
             network_name=network,
             redeem_script=redeemscript,
         )
-        self._session.add(multisig_key)
-        self._commit()
+        session.add(multisig_key)
+        await session.flush()
         for child_id in public_key_ids:
-            self._session.add(
+            session.add(
                 DbKeyMultisigChildren(
                     key_order=public_key_ids.index(child_id),
                     parent_id=multisig_key.id,
                     child_id=int(child_id),
                 )
             )
-        self._commit()
-        return self.key(multisig_key.id)
+        await session.flush()
+        return await self.key(multisig_key.id)
 
     async def new_key(
         self, name="", account_id=None, change=0, cosigner_id=None, network=None
@@ -1927,14 +1912,12 @@ class Wallet:
         # Determine account_id and name
         if account_id is None:
             account_id = 0
-            qr = (
-                self._session.query(DbKey)
-                .filter_by(
-                    wallet_id=self.wallet_id, purpose=self.purpose, network_name=network
-                )
-                .order_by(DbKey.account_id.desc())
-                .first()
-            )
+            async with self.db.get_session() as session:
+                qr = (await session.scalars(
+                    select(DbKey).filter_by(
+                        wallet_id=self.wallet_id, purpose=self.purpose, network_name=network
+                    ).order_by(DbKey.account_id.desc())
+                )).first()
             if qr:
                 account_id = qr.account_id + 1
         if await self.keys(
@@ -2107,15 +2090,17 @@ class Wallet:
                     )
                 public_keys.append(wk)
 
-            return await self._new_key_multisig(
-                public_keys,
-                name,
-                account_id,
-                change,
-                cosigner_id,
-                network,
-                address_index,
-            )
+            async with self.db.get_session() as session:
+                return await self._new_key_multisig(
+                    public_keys,
+                    name,
+                    account_id,
+                    change,
+                    cosigner_id,
+                    network,
+                    address_index,
+                    session,
+                )
 
         # Check for closest ancestor in wallet
         wpath = fullpath
@@ -2580,7 +2565,7 @@ class Wallet:
                 # da fuck is this
                 raise BKeyError("Key '%s' not found" % term)
 
-    def account(self, account_id):
+    async def account(self, account_id: int) -> WalletKey:
         """
         Returns wallet key of specific BIP44 account.
 
@@ -2599,23 +2584,21 @@ class Wallet:
                 "Accounts are not supported for this wallet. Account not found in key path %s"
                 % self.key_path
             )
-        qr = (
-            self._session.query(DbKey)
-            .filter_by(
-                wallet_id=self.wallet_id,
-                purpose=self.purpose,
-                network_name=self.network.name,
-                account_id=account_id,
-                depth=3,
-            )
-            .scalar()
-        )
+        async with self.db.get_session() as session:
+            qr = (await session.scalars(
+                select(DbKey).filter_by(
+                    wallet_id=self.wallet_id,
+                    purpose=self.purpose,
+                    network_name=self.network.name,
+                    account_id=account_id,
+                    depth=3,
+                )
+            )).first()
         if not qr:
             raise WalletError(
                 "Account with ID %d not found in this wallet" % account_id
             )
-        key_id = qr.id
-        return self.key(key_id)
+        return await self.key(qr.id)
 
     async def accounts(self, network=DEFAULT_NETWORK):
         """
@@ -2658,12 +2641,12 @@ class Wallet:
 
         nw_list = [self.network]
         if self.multisig and self.cosigner:
-            keys_qr = (
-                self._session.query(DbKey.network_name)
-                .filter_by(wallet_id=self.wallet_id, depth=self.key_depth)
-                .group_by(DbKey.network_name)
-                .all()
-            )
+            async with self.db.get_session() as session:
+                keys_qr = (await session.execute(
+                    select(DbKey.network_name)
+                    .filter_by(wallet_id=self.wallet_id, depth=self.key_depth)
+                    .group_by(DbKey.network_name)
+                )).all()
             nw_list += [Network(nw[0]) for nw in keys_qr]
         elif self.main_key.key_type != "single":
             wks = await self.keys_networks()
@@ -2952,214 +2935,214 @@ class Wallet:
         _, account_id, _ = await self._get_account_defaults("", account_id, key_id)
 
         single_key = None
-        if key_id:
-            single_key = self._session.query(DbKey).filter_by(id=key_id).scalar()
-            networks = [single_key.network_name]
-            account_id = single_key.account_id
-            rescan_all = False
+        async with self.db.get_session() as session:
+            if key_id:
+                single_key = (await session.scalars(select(DbKey).filter_by(id=key_id))).first()
+                networks = [single_key.network_name]
+                account_id = single_key.account_id
+                rescan_all = False
 
-        if networks is None:
-            networks = await self.network_list()
+            if networks is None:
+                networks = await self.network_list()
 
-        elif not isinstance(networks, list):
-            networks = [networks]
-        elif len(networks) != 1 and utxos is not None:
-            raise WalletError("Please specify maximum 1 network when passing utxo's")
+            elif not isinstance(networks, list):
+                networks = [networks]
+            elif len(networks) != 1 and utxos is not None:
+                raise WalletError("Please specify maximum 1 network when passing utxo's")
 
-        count_utxos = 0
-        for network in networks:
-            # Remove current UTXO's
-            if rescan_all:
-                cur_utxos = (
-                    self._session.query(DbTransactionOutput)
-                    .join(DbTransaction)
-                    .filter(
-                        DbTransactionOutput.spent.is_(False),
-                        DbTransaction.account_id == account_id,
-                        DbTransaction.wallet_id == self.wallet_id,
-                        DbTransaction.network_name == network,
-                    )
-                    .all()
-                )
-                for u in cur_utxos:
-                    self._session.query(DbTransactionOutput).filter_by(
-                        transaction_id=u.transaction_id, output_n=u.output_n
-                    ).update({DbTransactionOutput.spent: True})
-                self._commit()
+            count_utxos = 0
+            for network in networks:
+                # Remove current UTXO's
+                if rescan_all:
+                    cur_utxos = (await session.scalars(
+                        select(DbTransactionOutput)
+                        .join(DbTransaction)
+                        .filter(
+                            DbTransactionOutput.spent.is_(False),
+                            DbTransaction.account_id == account_id,
+                            DbTransaction.wallet_id == self.wallet_id,
+                            DbTransaction.network_name == network,
+                        )
+                    )).all()
+                    for u in cur_utxos:
+                        await session.execute(
+                            update(DbTransactionOutput).filter_by(
+                                transaction_id=u.transaction_id, output_n=u.output_n
+                            ).values(spent=True)
+                        )
+                    await session.commit()
 
-            if account_id is None and not self.multisig:
-                accounts = await self.accounts(network=network)
-            else:
-                accounts = [account_id]
+                if account_id is None and not self.multisig:
+                    accounts = await self.accounts(network=network)
+                else:
+                    accounts = [account_id]
 
-            for account_id in accounts:
-                if depth is None:
-                    depth = self.key_depth
-                if utxos is None:
-                    # Get all UTXO's for this wallet from default Service object
-                    addresslist = self.addresslist(
-                        account_id=account_id,
-                        used=used,
-                        network=network,
-                        key_id=key_id,
-                        change=change,
-                        depth=depth,
-                    )
-                    random.shuffle(addresslist)
+                for account_id in accounts:
+                    if depth is None:
+                        depth = self.key_depth
+                    if utxos is None:
+                        # Get all UTXO's for this wallet from default Service object
+                        addresslist = await self.addresslist(
+                            account_id=account_id,
+                            used=used,
+                            network=network,
+                            key_id=key_id,
+                            change=change,
+                            depth=depth,
+                        )
+                        random.shuffle(addresslist)
 
-                    srv = Service(
-                        network=network,
-                        providers=self.providers,
-                        cache_uri=self.db_cache_uri,
-                    )
-
-                    utxos = []
-                    for address in addresslist:
-                        if rescan_all:
-                            last_txid = ""
-                        else:
-                            last_txid = self.utxo_last(address)
-                            # check return type of this
-                        new_utxos = await srv.getutxos(
-                            address, after_txid=last_txid, limit=max_utxos
+                        srv = Service(
+                            network=network,
+                            providers=self.providers,
+                            cache_uri=self.db_cache_uri,
                         )
 
-                        if new_utxos:
-                            utxos.extend(new_utxos)
+                        utxos = []
+                        for address in addresslist:
+                            if rescan_all:
+                                last_txid = ""
+                            else:
+                                last_txid = await self.utxo_last(address)
+                                # check return type of this
+                            new_utxos = await srv.getutxos(
+                                address, after_txid=last_txid, limit=max_utxos
+                            )
 
-                        elif new_utxos is False:
+                            if new_utxos:
+                                utxos.extend(new_utxos)
+
+                            elif new_utxos is False:
+                                raise WalletError(
+                                    "No response from any service provider, could not update UTXO's. "
+                                    "Errors: %s" % srv.errors
+                                )
+                        if srv.complete:
+                            self.last_updated = datetime.now()
+                        elif utxos and "date" in utxos[-1:][0]:
+                            self.last_updated = utxos[-1:][0]["date"]
+
+                    # If UTXO is new, add to database otherwise update depth (confirmation count)
+                    for utxo in utxos:
+                        key = single_key
+
+                        if not single_key:
+                            key = (await session.scalars(
+                                select(DbKey).filter_by(
+                                    wallet_id=self.wallet_id, address=utxo["address"]
+                                )
+                            )).first()
+
+                        if not key:
                             raise WalletError(
-                                "No response from any service provider, could not update UTXO's. "
-                                "Errors: %s" % srv.errors
+                                "Key with address %s not found in this wallet"
+                                % utxo["address"]
                             )
-                    if srv.complete:
-                        self.last_updated = datetime.now()
-                    elif utxos and "date" in utxos[-1:][0]:
-                        self.last_updated = utxos[-1:][0]["date"]
 
-                # If UTXO is new, add to database otherwise update depth (confirmation count)
-                for utxo in utxos:
-                    key = single_key
+                        key.used = True
+                        status = "unconfirmed"
+                        if utxo["confirmations"]:
+                            status = "confirmed"
 
-                    if not single_key:
-                        key = (
-                            self._session.query(DbKey)
-                            .filter_by(
-                                wallet_id=self.wallet_id, address=utxo["address"]
-                            )
-                            .scalar()
-                        )
-
-                    if not key:
-                        raise WalletError(
-                            "Key with address %s not found in this wallet"
-                            % utxo["address"]
-                        )
-
-                    key.used = True
-                    status = "unconfirmed"
-                    if utxo["confirmations"]:
-                        status = "confirmed"
-
-                    # Update confirmations in db if utxo was already imported
-                    transaction_in_db = self._session.query(DbTransaction).filter_by(
-                        wallet_id=self.wallet_id,
-                        txid=bytes.fromhex(utxo["txid"]),
-                        network_name=network,
-                    )
-
-                    utxo_in_db = (
-                        self._session.query(DbTransactionOutput)
-                        .join(DbTransaction)
-                        .filter(
-                            DbTransaction.wallet_id == self.wallet_id,
-                            DbTransaction.txid == bytes.fromhex(utxo["txid"]),
-                            DbTransactionOutput.output_n == utxo["output_n"],
-                        )
-                    )
-
-                    spent_in_db = (
-                        self._session.query(DbTransactionInput)
-                        .join(DbTransaction)
-                        .filter(
-                            DbTransaction.wallet_id == self.wallet_id,
-                            DbTransactionInput.prev_txid == bytes.fromhex(utxo["txid"]),
-                            DbTransactionInput.output_n == utxo["output_n"],
-                        )
-                    )
-
-                    if utxo_in_db.count():
-                        utxo_record = utxo_in_db.scalar()
-
-                        if not utxo_record.key_id:
-                            count_utxos += 1
-
-                        utxo_record.key_id = key.id
-                        utxo_record.spent = bool(spent_in_db.count())
-
-                        if transaction_in_db.count():
-                            transaction_record = transaction_in_db.scalar()
-                            transaction_record.confirmations = utxo["confirmations"]
-                            transaction_record.status = status
-                    else:
-                        # Add transaction if not exist and then add output
-                        if not transaction_in_db.count():
-                            block_height = None
-                            if block_height in utxo and utxo["block_height"]:
-                                block_height = utxo["block_height"]
-
-                            version = 4 if network == "flux" else 1
-
-                            new_tx = DbTransaction(
+                        # Update confirmations in db if utxo was already imported
+                        tx_record = (await session.scalars(
+                            select(DbTransaction).filter_by(
                                 wallet_id=self.wallet_id,
                                 txid=bytes.fromhex(utxo["txid"]),
-                                version=version,
-                                status=status,
-                                is_complete=False,
-                                block_height=block_height,
-                                account_id=account_id,
-                                confirmations=utxo["confirmations"],
                                 network_name=network,
                             )
-                            self._session.add(new_tx)
-                            # TODO: Get unique id before inserting to increase performance for large utxo-sets
-                            self._commit()
-                            tid = new_tx.id
+                        )).first()
+
+                        utxo_record = (await session.scalars(
+                            select(DbTransactionOutput)
+                            .join(DbTransaction)
+                            .filter(
+                                DbTransaction.wallet_id == self.wallet_id,
+                                DbTransaction.txid == bytes.fromhex(utxo["txid"]),
+                                DbTransactionOutput.output_n == utxo["output_n"],
+                            )
+                        )).first()
+
+                        spent_record = (await session.scalars(
+                            select(DbTransactionInput)
+                            .join(DbTransaction)
+                            .filter(
+                                DbTransaction.wallet_id == self.wallet_id,
+                                DbTransactionInput.prev_txid == bytes.fromhex(utxo["txid"]),
+                                DbTransactionInput.output_n == utxo["output_n"],
+                            )
+                        )).first()
+                        is_spent = spent_record is not None
+
+                        if utxo_record is not None:
+                            if not utxo_record.key_id:
+                                count_utxos += 1
+
+                            utxo_record.key_id = key.id
+                            utxo_record.spent = is_spent
+
+                            if tx_record is not None:
+                                tx_record.confirmations = utxo["confirmations"]
+                                tx_record.status = status
                         else:
-                            tid = transaction_in_db.scalar().id
+                            # Add transaction if not exist and then add output
+                            if tx_record is None:
+                                block_height = None
+                                if block_height in utxo and utxo["block_height"]:
+                                    block_height = utxo["block_height"]
 
-                        script_type = script_type_default(
-                            self.witness_type,
-                            multisig=self.multisig,
-                            locking_script=True,
-                        )
-                        new_utxo = DbTransactionOutput(
-                            transaction_id=tid,
-                            output_n=utxo["output_n"],
-                            value=utxo["value"],
-                            key_id=key.id,
-                            address=utxo["address"],
-                            script=bytes.fromhex(utxo["script"]),
-                            script_type=script_type,
-                            spent=bool(spent_in_db.count()),
-                        )
-                        self._session.add(new_utxo)
-                        count_utxos += 1
+                                version = 4 if network == "flux" else 1
 
-                    self._commit()
+                                new_tx = DbTransaction(
+                                    wallet_id=self.wallet_id,
+                                    txid=bytes.fromhex(utxo["txid"]),
+                                    version=version,
+                                    status=status,
+                                    is_complete=False,
+                                    block_height=block_height,
+                                    account_id=account_id,
+                                    confirmations=utxo["confirmations"],
+                                    network_name=network,
+                                )
+                                session.add(new_tx)
+                                # TODO: Get unique id before inserting to increase performance for large utxo-sets
+                                await session.flush()
+                                tid = new_tx.id
+                            else:
+                                tid = tx_record.id
 
-                _logger.info(
-                    "Got %d new UTXOs for account %s" % (count_utxos, account_id)
-                )
-                self._commit()
-                if update_balance:
-                    await self._balance_update(
-                        account_id=account_id,
-                        network=network,
-                        key_id=key_id,
-                        min_confirms=0,
+                            script_type = script_type_default(
+                                self.witness_type,
+                                multisig=self.multisig,
+                                locking_script=True,
+                            )
+                            new_utxo = DbTransactionOutput(
+                                transaction_id=tid,
+                                output_n=utxo["output_n"],
+                                value=utxo["value"],
+                                key_id=key.id,
+                                address=utxo["address"],
+                                script=bytes.fromhex(utxo["script"]),
+                                script_type=script_type,
+                                spent=is_spent,
+                            )
+                            session.add(new_utxo)
+                            count_utxos += 1
+
+                        await session.commit()
+
+                    _logger.info(
+                        "Got %d new UTXOs for account %s" % (count_utxos, account_id)
                     )
-                utxos = None
+                    await session.commit()
+                    if update_balance:
+                        await self._balance_update(
+                            account_id=account_id,
+                            network=network,
+                            key_id=key_id,
+                            min_confirms=0,
+                        )
+                    utxos = None
         return count_utxos
 
     async def utxos(self, account_id=None, network=None, min_confirms=0, key_id=None):
@@ -3189,29 +3172,32 @@ class Wallet:
             network, account_id, first_key_id
         )
 
-        qr = (
-            self._session.query(
-                DbTransactionOutput,
-                DbKey.address,
-                DbTransaction.confirmations,
-                DbTransaction.txid,
-                DbKey.network_name,
+        async with self.db.get_session() as session:
+            stmt = (
+                select(
+                    DbTransactionOutput,
+                    DbKey.address,
+                    DbTransaction.confirmations,
+                    DbTransaction.txid,
+                    DbKey.network_name,
+                )
+                .join(DbTransaction)
+                .join(DbKey)
+                .filter(
+                    DbTransactionOutput.spent.is_(False),
+                    DbTransaction.account_id == account_id,
+                    DbTransaction.wallet_id == self.wallet_id,
+                    DbTransaction.network_name == network,
+                    DbTransaction.confirmations >= min_confirms,
+                )
             )
-            .join(DbTransaction)
-            .join(DbKey)
-            .filter(
-                DbTransactionOutput.spent.is_(False),
-                DbTransaction.account_id == account_id,
-                DbTransaction.wallet_id == self.wallet_id,
-                DbTransaction.network_name == network,
-                DbTransaction.confirmations >= min_confirms,
-            )
-        )
-        if isinstance(key_id, int):
-            qr = qr.filter(DbKey.id == key_id)
-        elif isinstance(key_id, list):
-            qr = qr.filter(DbKey.id.in_(key_id))
-        utxos = qr.order_by(DbTransaction.confirmations.desc()).all()
+            if isinstance(key_id, int):
+                stmt = stmt.filter(DbKey.id == key_id)
+            elif isinstance(key_id, list):
+                stmt = stmt.filter(DbKey.id.in_(key_id))
+            stmt = stmt.order_by(DbTransaction.confirmations.desc())
+            result = await session.execute(stmt)
+            utxos = result.all()
         res = []
         for utxo in utxos:
             u = utxo[0].__dict__
@@ -3224,7 +3210,7 @@ class Wallet:
             res.append(u)
         return res
 
-    def utxo_add(self, address, value, txid, output_n, confirmations=1, script=""):
+    async def utxo_add(self, address, value, txid, output_n, confirmations=1, script=""):
         """
         Add a single UTXO to the wallet database. To update all utxo's use :func:`utxos_update` method.
 
@@ -3256,9 +3242,9 @@ class Wallet:
             "txid": txid,
             "value": value,
         }
-        return self.utxos_update(utxos=[utxo])
+        return await self.utxos_update(utxos=[utxo])
 
-    def utxo_last(self, address):
+    async def utxo_last(self, address: str) -> str:
         """
         Get transaction ID for latest utxo in database for given address
 
@@ -3271,18 +3257,20 @@ class Wallet:
 
         :return str:
         """
-        to = (
-            self._session.query(DbTransaction.txid, DbTransaction.confirmations)
-            .join(DbTransactionOutput)
-            .join(DbKey)
-            .filter(
-                DbKey.address == address,
-                DbTransaction.wallet_id == self.wallet_id,
-                DbTransactionOutput.spent.is_(False),
+        async with self.db.get_session() as session:
+            result = await session.execute(
+                select(DbTransaction.txid, DbTransaction.confirmations)
+                .join(DbTransactionOutput)
+                .join(DbKey)
+                .filter(
+                    DbKey.address == address,
+                    DbTransaction.wallet_id == self.wallet_id,
+                    DbTransactionOutput.spent.is_(False),
+                )
+                .order_by(DbTransaction.confirmations)
+                .limit(1)
             )
-            .order_by(DbTransaction.confirmations)
-            .first()
-        )
+            to = result.first()
         return "" if not to else to[0].hex()
 
     async def transactions_update_confirmations(self):
