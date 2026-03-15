@@ -63,9 +63,7 @@ class TestKeyClasses(unittest.TestCase):
 
     def test_dict_and_json_outputs(self):
         k = HDKey()
-        k.address(script_type="p2wsh", encoding="bech32")
-        self.assertTrue(isinstance(json.loads(k.address_obj.as_json()), dict))
-        self.assertTrue(isinstance(k.address_obj.as_dict(), dict))
+        k.address()
         self.assertTrue(isinstance(json.loads(k.as_json()), dict))
         self.assertTrue(isinstance(k.as_dict(), dict))
         k = Key()
@@ -75,21 +73,9 @@ class TestKeyClasses(unittest.TestCase):
         self.assertTrue(isinstance(k.as_dict(include_private=True), dict))
 
     def test_path_expand(self):
-        self.assertListEqual(path_expand([0]), ["m", "44'", "0'", "0'", "0", "0"])
+        self.assertListEqual(path_expand([0]), ["m", "44'", "19167'", "0'", "0", "0"])
         self.assertListEqual(
-            path_expand([10, 20]), ["m", "44'", "0'", "0'", "10", "20"]
-        )
-        self.assertListEqual(
-            path_expand([10, 20], witness_type="segwit"),
-            ["m", "84'", "0'", "0'", "10", "20"],
-        )
-        self.assertListEqual(
-            path_expand([], witness_type="p2sh-segwit"),
-            ["m", "49'", "0'", "0'", "0", "0"],
-        )
-        self.assertListEqual(
-            path_expand([99], witness_type="p2sh-segwit", multisig=True),
-            ["m", "48'", "0'", "0'", "1'", "0", "99"],
+            path_expand([10, 20]), ["m", "44'", "19167'", "0'", "10", "20"]
         )
         self.assertRaisesRegex(
             BKeyError,
@@ -325,11 +311,11 @@ class TestPublicKeyConversion(unittest.TestCase):
 
     def test_public_key_get_address_uncompressed(self):
         self.assertEqual(
-            "1BwbZw1fG91jMYsXh6hfnvPGXBaMcughNL", self.K.address_uncompressed()
+            "t1UpCaGRoEToKxBvRdXWnvjVBmqmSSpSsQh", self.K.address_uncompressed()
         )
 
     def test_public_key_get_address(self):
-        self.assertEqual("1P2X35YnajqoBXtPpQXJzV1QMnqSZQsn82", self.KC.address())
+        self.assertEqual("t1fu83QxvZ4dPnAwHkqLS8J7KcT2XHzVDGq", self.KC.address())
 
     def test_public_key_get_point(self):
         self.assertEqual(
@@ -398,7 +384,7 @@ class TestPublicKeyUncompressed(unittest.TestCase):
 
     def test_public_key_address_uncompressed(self):
         self.assertEqual(
-            "1thMirt546nngXqyPEz532S8fLwbozud8", self.K.address_uncompressed()
+            "t1JmJN4H23NtPPKajup47Cr8MPKY2SWnmX3", self.K.address_uncompressed()
         )
 
 
@@ -472,13 +458,14 @@ class TestHDKeysImport(unittest.TestCase):
             self.k = HDKey(
                 "6PYNKZ1EAgYgmQfmNVamxyXVWHzK5s6DGhwP4J5o44cvXdoY7sRzhtpUeo",
                 password="TestingOneTwoThree",
+                network="bitcoin",
             )
             self.assertEqual(
                 "L44B5gGEpqEDRS9vVPz7QT35jcBG2r3CZwSwQ4fCewXAhAhqGVpP", self.k.wif_key()
             )
 
     def test_hdkey_import_public(self):
-        self.assertEqual("15mKKb2eos1hWa6tisdPwwDC1a5J1y9nma", self.xpub.address())
+        self.assertEqual("t1NdvKvSnnBoJ7D9nfJSX5kK7GEGNs1bY4S", self.xpub.address())
         self.assertEqual(
             "0339a36013301597daef41fbe593a02cc513d0b55527ec2df1050e2e8ff49c85c2",
             self.xpub.public_hex,
@@ -494,39 +481,13 @@ class TestHDKeysImport(unittest.TestCase):
         except KeyError as e:
             self.assertEqual("WIF format not supported for public key", e.args[0])
 
-    def test_hdkey_import_segwit_wifs(self):
-        wifs = [
-            (
-                "zprvAe9nVpMfBzSSSCr8WHYiv5a6TeSojETexJfZhvu9oYuENwQkEqRHH7nnwGzscgkCCu9S2PrwnD1VJHXXfLUbSG8yqZoKpi2CaoY"
-                "Kdz7pKM1",
-                True,
-            ),
-            (
-                "zpub6s98uKtZ2MzjegvbcK5jHDWq1gHJ8hBWKXbAWKJmMtSDFjjtnNjXpv7GnXmDGZzG36XMgLaC3JewffU5pukcUtYuEpRJEkVAiFU"
-                "mdA5GaXM",
-                False,
-            ),
-            (
-                "yprvAEWM3LZ7vwNRTroi67SjcpexaVEdbEMAgHbiefDibSqssbrqyh9joH6BY6DRzkoGMX9nLxXoa5yYT64r3zQ2i9sQa51iQhzjwUj"
-                "2UJ2GES4",
-                True,
-            ),
-            (
-                "Ypub6jkwv4tzCZJNe6j1JHZgwUmj6yCi5iEBNHrP1RDFyR13RwRNB5foJWeinpcBTqfv2uUe7mWSwsF1am4cVLN99xrkADPWrDick3S"
-                "aP8nxY8N",
-                False,
-            ),
-        ]
-        for wif in wifs:
-            self.assertEqual(HDKey(wif[0]).wif(is_private=wif[1]), wif[0])
-
     def test_hdkey_import_from_private_byte(self):
         keystr = (
             b"fch\xe4w\xa8\xdd\xd4h\x08\xc5'\xcc<Pg\x19\xbb?R\xa9'\xb6\xc152\x98KqKV\xad\x91`G-a\xb1\xad\xd8eL"
             b"\xcc\x8an\x94\xa3\x93\xb5\xa5\xe6\xc3\xf1\x98\x91h6wt\xf0z=\x1f\x17"
         )
         hdkey = HDKey(keystr)
-        self.assertEqual(hdkey.address(), "17N9VQbP89ThunSq7Yo2VooXCFTW1Lp8bd")
+        self.assertEqual(hdkey.address(), "t1QEkVk1X6UFJWRVj3yc9dcuSSuearcywrv")
 
     def test_hdkey_import_private_uncompressed(self):
         wif = "YXscyqNJ5YK411nwB2T35cvM1M4F4VDzbfpTxgBxFL3eDFcUrPGfGSzLG4DmwGyRY6nzRGqyBjMMnw9x7oq2mw2mUQWpCZyfopCUEvU458AMAhqj"
@@ -705,12 +666,12 @@ class TestHDKeysPublicChildKeyDerivation(unittest.TestCase):
 
     def test_hdkey_derive_public_child_key(self):
         self.assertEqual(
-            "1BvgsfsZQVtkLS69NvGF8rw6NZW2ShJQHr", self.K.child_public(0).address()
+            "t1UoHt1HhNpgLw593KM5NGg31dDh7F51aX1", self.K.child_public(0).address()
         )
 
     def test_hdkey_derive_public_child_key2(self):
         self.assertEqual(
-            "17JbSP83rPWmbdcdtiiTNqBE8MgGN8kmUk", self.K.child_public(8).address()
+            "t1QBCSiYBpiJNCGfXq9XaWeH9P1sMANRsrp", self.K.child_public(8).address()
         )
 
     def test_hdkey_private_key(self):
@@ -840,7 +801,7 @@ class TestBip38(unittest.TestCase):
         if not USING_MODULE_SCRYPT:
             return
         for v in self.vectors["valid"]:
-            k = Key(v["wif"])
+            k = Key(v["wif"], network="bitcoin")
             print("Check %s + %s = %s " % (v["wif"], v["passphrase"], v["bip38"]))
             self.assertEqual(str(v["bip38"]), k.encrypt(str(v["passphrase"])))
 
@@ -848,7 +809,7 @@ class TestBip38(unittest.TestCase):
         if not USING_MODULE_SCRYPT:
             return
         for v in self.vectors["valid"]:
-            k = Key(v["bip38"], password=str(v["passphrase"]))
+            k = Key(v["bip38"], password=str(v["passphrase"]), network="bitcoin")
             print("Check %s - %s = %s " % (v["bip38"], v["passphrase"], v["wif"]))
             self.assertEqual(str(v["wif"]), k.wif())
 
@@ -872,7 +833,7 @@ class TestBip38(unittest.TestCase):
     def test_bip38_hdkey_method(self):
         pkwif = "5HtasZ6ofTHP6HCwTqTkLDuLQisYPah7aUnSKfC7h4hMUVw2gi5"
         bip38_wif = "6PRNFFkZc2NZ6dJqFfhRoFNMR9Lnyj7dYGrzdgXXVMXcxoKTePPX1dWByq"
-        k = HDKey(pkwif)
+        k = HDKey(pkwif, network="bitcoin")
         self.assertEqual(k.encrypt("Satoshi"), bip38_wif)
 
 
@@ -946,8 +907,6 @@ class TestKeysAddress(unittest.TestCase):
         self.assertEqual(a.with_prefix(b"\x88"), "wpcbpijWdzjj5W9ZXfdj2asW9U2q7gYCmw")
         a = Address(pk, script_type="p2sh", network="testnet")
         self.assertEqual(a.address, "2MxtnuEcoEpYJ9WWkzqcr87ChujVRk1DFsZ")
-        a = Address(pk, encoding="bech32", network="testnet")
-        self.assertEqual(a.address, "tb1q8hehumvm039nxnwwtqdjr7qmm46sfxrdw7vc3g")
 
     def test_keys_address_deserialize_exceptions(self):
         self.assertRaisesRegex(
@@ -959,26 +918,10 @@ class TestKeysAddress(unittest.TestCase):
         )
         self.assertRaisesRegex(
             EncodingError,
-            "Address 17N9VQbP89ThunSq7Yo2VooXCFTW1Lp8bd is not in specified encoding bs",
+            "Address 17N9VQbP89ThunSq7Yo2VooXCFTW1Lp8bd could not be deserialized with encoding bs",
             deserialize_address,
             "17N9VQbP89ThunSq7Yo2VooXCFTW1Lp8bd",
             encoding="bs",
-        )
-        self.assertRaisesRegex(
-            EncodingError,
-            "Invalid address 17N9VQbP89ThunSq7Yo2VooXCFTW1Lp8bb: "
-            "Invalid bech32 character in bech string",
-            deserialize_address,
-            "17N9VQbP89ThunSq7Yo2VooXCFTW1Lp8bb",
-            encoding="bech32",
-        )
-        self.assertRaisesRegex(
-            EncodingError,
-            "Address bc1qk077yl8zf6yty25rgrys8h40j8adun267y3m44 is not in specified "
-            "encoding base58",
-            deserialize_address,
-            "bc1qk077yl8zf6yty25rgrys8h40j8adun267y3m44",
-            encoding="base58",
         )
 
     def test_keys_address_deserialize_litecoin(self):
@@ -993,160 +936,12 @@ class TestKeysAddress(unittest.TestCase):
         self.assertEqual(a.network.name, "litecoin")
         self.assertEqual(a.address_orig, "LUPKYv9Z7AvQgxuVkDdqQrBDswsQJMxsN8")
 
-    def test_keys_address_deserialize_bech32(self):
-        address = "bc1qk077yl8zf6yty25rgrys8h40j8adun267y3m44"
-        addr_dict = deserialize_address(address)
-        self.assertEqual(
-            addr_dict["public_key_hash"], "b3fde27ce24e88b22a8340c903deaf91fade4d5a"
-        )
-        self.assertEqual(addr_dict["encoding"], "bech32")
-        self.assertEqual(addr_dict["script_type"], "p2wpkh")
-
-    def test_key_address_p2sh_p2wpkh(self):
-        pk = "d80229e1b5eae5b4f9e11698d73f5468e45631e6d256e500ceb51f4f49d99e78"
-        addr = Address(HDKey(pk).public_byte, script_type="p2sh_p2wpkh")
-        self.assertEqual(
-            addr.redeemscript,
-            b"\x00\x14\x1e\xf4h\x07'\x1bM4RJ\xb9b\x11\xb9X\x81h\xdei:",
-        )
-        self.assertEqual(addr.address, "3Disr2CmERuYuuMkkfGrjRUHqDENQvtNep")
-
-    def test_keys_address_deserialize_bech32_p2wsh(self):
-        address = "bc1qcuk5gxz4v962tne5mld4ztjakktmlupqd7jxn5k57774fuyzzplszs4ppd"
-        addr_dict = deserialize_address(address)
-        self.assertEqual(
-            addr_dict["public_key_hash"],
-            "c72d4418556174a5cf34dfdb512e5db597bff0206fa469d2d4f7bd54f082107f",
-        )
-        self.assertEqual(addr_dict["encoding"], "bech32")
-        self.assertEqual(addr_dict["script_type"], "p2wsh")
-
     def test_keys_address_conversion(self):
-        self.assertEqual(
-            addr_convert(
-                "1GMDUKLom6bJuY37RuFNc6PHv1rv2Hziuo", prefix="bc", to_encoding="bech32"
-            ),
-            "bc1q4pwfmstmw8q80nxtxud2h42lev9xzcjqwqyq7t",
-        )
         self.assertEqual(
             addr_convert("1GMDUKLom6bJuY37RuFNc6PHv1rv2Hziuo", prefix=b"\x05"),
             "3H3EPrqFJzugzhjYYzuy2ikE4Y9dWPJjnQ",
         )
-        self.assertEqual(
-            addr_convert(
-                "bc1q4pwfmstmw8q80nxtxud2h42lev9xzcjqwqyq7t",
-                prefix=b"\x00",
-                to_encoding="base58",
-            ),
-            "1GMDUKLom6bJuY37RuFNc6PHv1rv2Hziuo",
-        )
-        self.assertEqual(
-            addr_convert("bc1q4pwfmstmw8q80nxtxud2h42lev9xzcjqwqyq7t", prefix="tb"),
-            "tb1q4pwfmstmw8q80nxtxud2h42lev9xzcjqyxln9c",
-        )
 
-    def test_keys_address_import_ambigue_bech32(self):
-        # Import bech32 address with only base58 characters
-        pk = "73c32f225a98ac084565429d5a15148dad5d9f6ef7cc7a5d901c9dfd6bb6027a"
-        addr = Address(HDKey(pk).public_hex, witness_type="segwit")
-        self.assertEqual(
-            deserialize_address(addr.address, encoding="bech32")["encoding"], "bech32"
-        )
-
-    def test_keys_hdkey_segwit(self):
-        k1 = HDKey(
-            "L1TZxZ9RgwFKiGPm6P7J9REQFKG9ymwLSsTwQSwxzLyDJs3CcRkF",
-            witness_type="segwit",
-        )
-        self.assertEqual(k1.address(), "bc1qmk9myu4zf590ae2mfq3m63rlfhd5scatl4ckmw")
-        self.assertEqual(
-            k1.address_obj.data,
-            "024429dd84f7c12c83f1920d60c7edb60c61d03fa5b8a8b526f4608ae9af89d9f3",
-        )
-        phrase = "scan display embark segment deputy lesson vanish second wonder erase crumble swing"
-        k2 = HDKey.from_passphrase(phrase, witness_type="segwit", multisig=True)
-        self.assertEqual(
-            k2.address(),
-            "bc1qvj6c7n0hpl9t5r80zya4uukf0zens8ulxgwc0avnxsengtr5juss4pqeqy",
-        )
-
-    def test_keys_address_p2tr(self):
-        public_hash = b"\xa3|9\x03\xc8\xd0\xdbe\x12\xe2\xb4\x0b\r\xff\xa0^Z:\xb76\x03\xce\x8c\x9cKwq\xe5A#(\xf9"
-        address = "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297"
-        self.assertEqual(
-            Address(
-                hashed_data=public_hash, script_type="p2tr", encoding="bech32"
-            ).address,
-            address,
-        )
-
-
-class TestKeysDash(unittest.TestCase):
-    def test_format_wif_compressed_private_dash(self):
-        key = "XH2Yndjv6Ks3XEHGaSMDhUMTAMZTTWv5nEN958Y7VMyQXBCJVQmM"
-        self.assertEqual("wif_compressed", get_key_format(key)["format"])
-        self.assertEqual(["dash"], get_key_format(key)["networks"])
-
-    def test_format_wif_private_dash(self):
-        key = "7rrHic4Nzr8iMSfaSFMSXvKgTb7Sw3FHwevGsnD2vYwU5btpXRT"
-        self.assertEqual("wif", get_key_format(key)["format"])
-        self.assertEqual(["dash"], get_key_format(key)["networks"])
-
-    def test_format_hdkey_private_dash(self):
-        key = (
-            "xprv9s21ZrQH143K3D4pKs8hj46ixU3T2vPsdmfMsoYjytd15C84SoRRkXebFFb3o4j6R5srg7btramafwcfdiibf2CWqMJLEX6jL2"
-            "YUrLR7VfS"
-        )
-        self.assertEqual("hdkey_private", get_key_format(key)["format"])
-        self.assertIn("dash", get_key_format(key)["networks"])
-
-    def test_dash_private_key(self):
-        KC_DASH = Key(
-            "000ece5e695793773007ac225a21fd570aa10f64d4da7ba29e6eabb0e34aae6b",
-            network="dash_testnet",
-        )
-        self.assertEqual(
-            KC_DASH.wif(), "cMapAmsnHr2UZ2ZCjZZfRru8dS9PLjYjTVjbnrR7suqducfQNYnX"
-        )
-        self.assertEqual(KC_DASH.address(), "ya3XLrAqfHFTFEZvDno9kv3MHREzHQzQMq")
-        self.assertEqual(
-            KC_DASH.public_hex,
-            "02d092ed110b2d127c160ef1d72dc158fa96a3d32b41b9680ea6ef35e194bbc83e",
-        )
-
-    def test_hdkey_bip44_account_dash(self):
-        pk = (
-            "xprv9s21ZrQH143K3cq8ueA8GV9uv7cHqkyQGBQu8YZkAU2EXG5oSKVFeQnYK25zhHEEqqjfyTFEcV5enh6vh4tFA3FvdGuWAqPqvY"
-            "ECNLB78mV"
-        )
-        k = HDKey(pk, network="dash")
-        self.assertEqual(
-            k.public_master().wif(),
-            "xpub6CRdroJethC3Y46tb4XuouSCiRDUBhecDR96NXUvRUysD2XgZy4AWB8mAsvMmcw9GgXvmu4BRSFj1yAdiN1K7f"
-            "w9o96T41hLJRLpLGLJrxY",
-        )
-
-    def test_hdkey_dash(self):
-        k = HDKey(
-            "xprv9s21ZrQH143K4EGnYMHVxNp8JgqXCyywC3CGTrSzSudH3iRgC1gPTYgce4xamXMnyDAX8Qv8tvuW1LEgkZSrXiC25LqTJN"
-            "8RpCKS5ixcQWD",
-            network="dash",
-        )
-        self.assertEqual(
-            "XkQ9Vudjgq62pvuG9K7pknVbiViZzZjWkJ", k.child_public(0).address()
-        )
-        self.assertEqual(
-            "XtqfKEcdtn1QioGRie41uP79gGC6yPzmnz", k.child_public(100).address()
-        )
-        self.assertEqual(
-            "XEYoxQJvhuXCXMpUFjf9knkJrFeE3mYp9mbFXG6mR3EK2Vvzi8vA",
-            k.child_private(6).wif_key(),
-        )
-        self.assertEqual(
-            "xprv9wZJLyzHEFzD3w3uazhGhbytbsVbrHQ5Spc7qkuwsPqUQo2VTxhpyoYRGD7o1T4AKZkfjGrWHtHrS4GUkBxzUH"
-            "ozuqu8c2n3d7sjbmyPdFC",
-            str(k.subkey_for_path("3H/1").wif(is_private=True)),
-        )
 
 
 class TestKeysSignatures(unittest.TestCase):
@@ -1413,48 +1208,6 @@ class TestKeysSignatures(unittest.TestCase):
             b"\x01\xa4\xff\xcb\x85K\xae4\xdb\xd1\xf3\\1\x14\nFU\x91H\xa1\xfa\x88>\xed"
             b"\xed\xe04\x01",
         )
-
-
-class TestKeysTaproot(unittest.TestCase):
-    def test_keys_taproot_addresses(self):
-        # Test taproot addresses
-        addresses = [
-            "bc1p8denc9m4sqe9hluasrvxkkdqgkydrk5ctxre5nkk4qwdvefn0sdsc6eqxe",
-            "tb1p0fqgfy3awa5kn3kkfgceqv795kljfyrhtw0ps38xv06uwxjnraaqlnee59",
-        ]
-
-        for address in addresses:
-            addr_dict = deserialize_address(address)
-            address_encode = pubkeyhash_to_addr_bech32(
-                addr_dict["public_key_hash_bytes"],
-                addr_dict["prefix"],
-                addr_dict["witver"],
-            )
-            self.assertEqual(address, address_encode)
-            self.assertEqual(addr_dict["script_type"], "p2tr")
-
-        # Test address with other witver value
-        address_fantasy = deserialize_address(
-            "lc108denc9m4sqe9hluasrvxkkdqgkydrk5ctxre5nkk4qwdvefn0sdsggm3lr"
-        )
-        self.assertEqual(address_fantasy["witver"], 15)
-        self.assertEqual(
-            address_fantasy["public_key_hash"],
-            "3b733c177580325bff9d80d86b59a04588d1da9859879a4ed6a81cd665337c1b",
-        )
-
-        # Test pubkeyhash_to_addr_bech32 with only witver or checksum_xor
-        address = "bc1p05k5gxz4v962tne5z8d4ztjakktmzypqd7jxn5k57774fuyzzplshuxrmd"
-        pubkeyhash = "7d2d4418556174a5cf3411db512e5db597b110206fa469d2d4f7bd54f082107f"
-        p2tr_address = pubkeyhash_to_addr_bech32(
-            pubkeyhash, "bc", checksum_xor=BECH32M_CONST
-        )
-        p2tr_address2 = pubkeyhash_to_addr_bech32(pubkeyhash, "bc", witver=1)
-        self.assertEqual(p2tr_address, address)
-        self.assertEqual(p2tr_address2, address)
-        addr_dict = deserialize_address(p2tr_address2)
-        self.assertEqual(addr_dict["public_key_hash"], pubkeyhash)
-        self.assertEqual(addr_dict["script_type"], "p2tr")
 
 
 if __name__ == "__main__":

@@ -576,6 +576,8 @@ def pubkeyhash_to_addr(pubkeyhash, prefix=None, encoding="base58", witver=None):
     :return str: Base-58 encoded address
 
     """
+    if encoding != "base58":
+        raise EncodingError("Encoding %s not supported" % encoding)
     if prefix is None:
         prefix = b"\x00"
     return pubkeyhash_to_addr_base58(pubkeyhash, prefix)
