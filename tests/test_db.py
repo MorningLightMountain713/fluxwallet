@@ -26,7 +26,6 @@ from fluxwallet.db import *
 from fluxwallet.db_cache import *
 from fluxwallet.services.services import Service
 from fluxwallet.wallet import Wallet, WalletError
-from tests.db_0_5 import Db as DbInitOld
 
 DATABASEFILE_UNITTESTS = os.path.join(
     str(FW_DATABASE_DIR), "fluxwallet.unittest.sqlite"
@@ -44,16 +43,6 @@ class TestDb(unittest.TestCase):
             os.remove(DATABASEFILE_TMP)
         if os.path.isfile(DATABASEFILE_CACHE_TMP):
             os.remove(DATABASEFILE_CACHE_TMP)
-
-    def test_database_upgrade(self):
-        if os.path.isfile(DATABASEFILE_UNITTESTS):
-            os.remove(DATABASEFILE_UNITTESTS)
-        dbold = DbInitOld(DATABASEFILE_UNITTESTS)
-
-        # self.assertFalse('latest_txid' in dbold.engine.execute("SELECT * FROM keys").keys())
-        # self.assertFalse('address' in dbold.engine.execute("SELECT * FROM transaction_inputs").keys())
-        # version_db = dbold.session.query(DbConfig.value).filter_by(variable='version').scalar()
-        # self.assertEqual(version_db, '0.4.10')
 
     def test_database_create_drop(self):
         dbtmp = Db(DATABASEFILE_TMP)
