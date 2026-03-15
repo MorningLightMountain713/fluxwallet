@@ -450,7 +450,7 @@ class TestService(unittest.TestCase, CustomAssertions):
         )
 
     def test_service_gettransactions_addresslist_error(self):
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             ServiceError,
             "Address parameter must be of type text",
             ServiceTest().gettransactions,
@@ -931,7 +931,7 @@ class TestService(unittest.TestCase, CustomAssertions):
         self.assertEqual(srv.resultcount, 1)
 
     def test_service_errors(self):
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             ServiceError,
             "Provider 'unknown_provider' not found in provider definitions",
             Service,

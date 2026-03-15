@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from itertools import groupby
 from operator import itemgetter
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 from enum import Enum
 
@@ -61,18 +61,10 @@ from fluxwallet.wallet.wallet_key import WalletKey
 _logger = logging.getLogger(__name__)
 
 
-GenericKeyType = Union[
-    str,
-    bytes,
-    int,
-    HDKey,
-    WalletKey,
-    list[str],
-    list[bytes],
-    list[int],
-    list[HDKey],
-    list[WalletKey],
-]
+type GenericKeyType = (
+    str | bytes | int | HDKey | WalletKey
+    | list[str] | list[bytes] | list[int] | list[HDKey] | list[WalletKey]
+)
 
 
 # temp until I fix this shit

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 # -*- coding: utf-8 -*-
 #
 #    fluxwallet - Python Cryptocurrency Library
@@ -29,8 +31,6 @@
 #     # from psycopg2cffi import compat  # Use for PyPy support
 #     # compat.register()
 #     pass  # Only necessary when mysql or postgres is used
-from __future__ import annotations
-
 from urllib.parse import urlparse
 
 from sqlalchemy import (

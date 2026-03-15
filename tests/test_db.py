@@ -47,7 +47,7 @@ class TestDb(unittest.TestCase):
     def test_database_create_drop(self):
         dbtmp = Db(DATABASEFILE_TMP)
         Wallet.create("tmpwallet", db_uri=DATABASEFILE_TMP)
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Wallet with name 'tmpwallet' already exists",
             Wallet.create,

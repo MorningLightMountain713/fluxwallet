@@ -232,7 +232,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
         self.assertEqual(len(w2.keys()), 1)
         self.assertEqual(len(w3.keys()), 1)
         # Test exceptions
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Wallet 'unknown_wallet_2' not found",
             wallet_empty,
@@ -245,7 +245,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
             "unempty_wallet_test", network="fluxwallet_test", db_uri=self.DATABASE_URI
         )
         w.utxos_update()
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "still has unspent outputs. Use 'force=True' to delete this wallet",
             wallet_delete,
@@ -257,12 +257,12 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
         )
 
     def test_delete_wallet_exception(self):
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError, "", wallet_delete, "unknown_wallet", db_uri=self.DATABASE_URI
         )
 
     def test_wallet_unknown_error(self):
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Wallet 'test_wallet_create_errors10' not found",
             Wallet,
@@ -310,14 +310,14 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
 
     def test_wallet_create_errors(self):
         Wallet.create("test_wallet_create_errors", db_uri=self.DATABASE_URI)
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Wallet with name 'test_wallet_create_errors' already exists",
             Wallet.create,
             "test_wallet_create_errors",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Only bip32 or single key scheme's are supported at the moment",
             Wallet.create,
@@ -325,21 +325,21 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
             scheme="raar",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Wallet name '123' invalid, please include letter characters",
             Wallet.create,
             "123",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Please enter wallet name",
             Wallet.create,
             "",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Witness type unknown not supported at the moment",
             Wallet.create,
@@ -347,7 +347,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
             witness_type="unknown",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Multisig wallets should use bip32 scheme not single",
             Wallet.create,
@@ -356,7 +356,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
             scheme="single",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Password protected multisig wallets not supported",
             Wallet.create,
@@ -365,7 +365,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
             password="geheim",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Number of keys required to sign is greater then number of keys provided",
             Wallet.create,
@@ -374,7 +374,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
             sigs_required=3,
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Network from key \(dash\) is different then specified network \(bitcoin\)",
             Wallet.create,
@@ -385,7 +385,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
         passphrase = (
             "usual olympic ride small mix follow trend baby stereo sweet lucky lend"
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Please specify network when using passphrase to create a key",
             Wallet.create,
@@ -393,7 +393,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
             keys=passphrase,
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Invalid key or address: zwqrC7h9pRj7SBhLRDG4FnkNBRQgene3y3",
             Wallet.create,
@@ -401,7 +401,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
             keys="zwqrC7h9pRj7SBhLRDG4FnkNBRQgene3y3",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Invalid key or address: zwqrC7h9pRj7SBhLRDG4FnkNBRQgene3y3",
             Wallet.create,
@@ -410,7 +410,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
             db_uri=self.DATABASE_URI,
         )
         k = HDKey(network="litecoin").wif_private()
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Invalid key or address",
             Wallet.create,
@@ -419,7 +419,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
             network="bitcoin",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Segwit is not supported for Dash wallets",
             Wallet.create,
@@ -429,7 +429,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
             db_uri=self.DATABASE_URI,
         )
         k = HDKey().subkey_for_path("m/1/2/3/4/5/6/7")
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Depth of provided public master key 7 does not correspond with key path",
             Wallet.create,
@@ -445,7 +445,7 @@ class TestWalletCreate(TestWalletMixin, unittest.TestCase):
         def test_func():
             w2.name = "test_wallet_rename_duplicate1"
 
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Wallet with name 'test_wallet_rename_duplicate1' already exists",
             test_func,
@@ -577,7 +577,7 @@ class TestWalletImport(TestWalletMixin, unittest.TestCase):
 
     def test_wallet_import_key_network_error(self):
         w = Wallet.create(name="Wallet Error", db_uri=self.DATABASE_URI)
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Network litecoin not available in this wallet, please create an account "
             "for this network first.",
@@ -665,20 +665,20 @@ class TestWalletImport(TestWalletMixin, unittest.TestCase):
             db_uri=self.DATABASE_URI,
         )
         self.assertFalse(w.main_key.is_private)
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Please supply a valid private BIP32 master key with key depth 0",
             w.import_master_key,
             k.public(),
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Network of Wallet class, main account key and the imported private "
             "key must use the same network",
             w.import_master_key,
             HDKey(network="litecoin"),
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "This key does not correspond to current public master key",
             w.import_master_key,
@@ -694,14 +694,14 @@ class TestWalletImport(TestWalletMixin, unittest.TestCase):
             scheme="single",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Main key is already a private key, cannot import key",
             w2.import_master_key,
             k2,
         )
         w2.main_key = None
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Main wallet key is not an WalletKey instance",
             w2.import_master_key,
@@ -715,7 +715,7 @@ class TestWalletImport(TestWalletMixin, unittest.TestCase):
             scheme="single",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Current main key is not a valid BIP32 public master key",
             w3.import_master_key,
@@ -888,7 +888,7 @@ class TestWalletKeys(TestWalletMixin, unittest.TestCase):
             "test_wallet_keys_single_key", wk, scheme="single", db_uri=self.DATABASE_URI
         )
         self.assertEqual(w.new_key(), w.new_key())
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Single wallet has only one \(master\)key. Use get_key\(\) or main_key\(\) method",
             w.get_keys,
@@ -918,7 +918,7 @@ class TestWalletKeys(TestWalletMixin, unittest.TestCase):
             network="testnet",
             db_uri=self.DATABASE_URI,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             AssertionError,
             "",
             Wallet,
@@ -1025,7 +1025,7 @@ class TestWalletKeys(TestWalletMixin, unittest.TestCase):
         )
         wk1 = WalletKey.from_key("key1", w1.wallet_id, w1._session, key=k1.address_obj)
         self.assertEqual(wk1.network.name, "dash")
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Specified network and key network should be the same",
             WalletKey.from_key,
@@ -1040,7 +1040,7 @@ class TestWalletKeys(TestWalletMixin, unittest.TestCase):
         )
         wk2 = WalletKey.from_key("key1", w2.wallet_id, w2._session, key=k1)
         self.assertEqual(wk2.network.name, "dash")
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Specified network and key network should be the same",
             WalletKey.from_key,
@@ -1066,10 +1066,10 @@ class TestWalletKeys(TestWalletMixin, unittest.TestCase):
 
     def test_wallet_key_exceptions(self):
         w = Wallet.create("test_wallet_key_not_found", db_uri=self.DATABASE_URI)
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError, "Key with id 1000000 not found", WalletKey, 1000000, w._session
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             BKeyError,
             "Specified key \['litecoin', 'litecoin_legacy'\] is from different "
             "network then specified: bitcoin",
@@ -1079,7 +1079,7 @@ class TestWalletKeys(TestWalletMixin, unittest.TestCase):
             w._session,
             "T3Er8TQUMjkor8JBGm6aPqg1FA2L98MSK52htgNDeSJmfhLYTpgN",
         )
-        self.assertRaisesRegexp(WalletError, "", w.get_key, cosigner_id=10)
+        self.assertRaisesRegex(WalletError, "", w.get_key, cosigner_id=10)
 
     def test_wallet_key_public_leaks(self):
         w = wallet_create_or_open(
@@ -1241,7 +1241,7 @@ class TestWalletMultiCurrency(TestWalletMixin, unittest.TestCase):
             "Network fluxwallet_test not available in this wallet, please create an account for this network "
             "first."
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError, error_str, self.wallet.import_key, pk_dashtest
         )
 
@@ -1334,7 +1334,7 @@ class TestWalletMultiNetworksMultiAccount(TestWalletMixin, unittest.TestCase):
             "wallet-bip44-code-error", network="testnet", db_uri=self.DATABASE_URI
         )
         error_str = "Can not create new account for network litecoin_testnet with same BIP44 cointype"
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError, error_str, wlt.new_account, network="litecoin_testnet"
         )
 
@@ -1418,7 +1418,7 @@ class TestWalletfluxwalletTestnet(TestWalletMixin, unittest.TestCase):
         w.new_key()
         w.utxos_update()
         balance = w.balance()
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Not enough unspent transaction outputs found",
             w.send_to,
@@ -1441,7 +1441,7 @@ class TestWalletfluxwalletTestnet(TestWalletMixin, unittest.TestCase):
             w.sweep("21DBmFUMQMP7A6KeENXgZQ4wJdSCeGc2zFo", offline=False).error
         )
         self.assertEqual(w.utxos(), [])
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Cannot sweep wallet, no UTXO's found",
             w.sweep,
@@ -1507,7 +1507,7 @@ class TestWalletMultisig(TestWalletMixin, unittest.TestCase):
         wl1_key = wl1.new_key()
         wl2_key = wl2.new_key(cosigner_id=wl1.cosigner_id)
         self.assertEqual(wl1_key.address, wl2_key.address)
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError, "Accounts are not supported for this wallet", wl1.account, 10
         )
 
@@ -2085,7 +2085,7 @@ class TestWalletMultisig(TestWalletMixin, unittest.TestCase):
         hdkey0 = HDKey(k0).public_master_multisig()
         hdkey1 = HDKey(k1, key_type="single")
         hdkey2 = HDKey(k2, key_type="single")
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "This wallet does not contain any private keys, please specify cosigner_id for "
             "this wallet",
@@ -2197,7 +2197,7 @@ class TestWalletMultisig(TestWalletMixin, unittest.TestCase):
             k.public_master(multisig=True) for k in key_list if k is not key_list[pk_n]
         ]
         key_list_wallet = [key_list[pk_n]] + key_list_cosigners
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Redeemscripts with more then 15 keys are non-standard and could "
             "result in locked up funds",
@@ -2753,7 +2753,7 @@ class TestWalletTransactions(TestWalletMixin, unittest.TestCase, CustomAssertion
         )
         to_key = wlt.get_key()
         wlt.utxos_update()
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Fee per kB of 666 is lower then minimal network fee of 1000",
             wlt.send_to,
@@ -2761,7 +2761,7 @@ class TestWalletTransactions(TestWalletMixin, unittest.TestCase, CustomAssertion
             50000000,
             fee=150,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Fee per kB of 1333333 is higher then maximum network fee of 1000000",
             wlt.send_to,
@@ -2970,7 +2970,7 @@ class TestWalletTransactions(TestWalletMixin, unittest.TestCase, CustomAssertion
         )
         self.assertEqual(t.inputs[0].address, keys[1].address)
         self.assertTrue(t.verified)
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Not enough unspent transaction outputs found",
             w.send_to,
@@ -3036,7 +3036,7 @@ class TestWalletTransactions(TestWalletMixin, unittest.TestCase, CustomAssertion
             db_uri=self.DATABASE_URI,
         )
         wlt.utxos_update()
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Output array must be a list of tuples with address and amount. "
             "Use 'send_to' method to send to one address",
@@ -3044,7 +3044,7 @@ class TestWalletTransactions(TestWalletMixin, unittest.TestCase, CustomAssertion
             "217rBycQpv9rjhiLcg94vdZ7muMVLJ9yysJ",
         )
         inps = wlt.select_inputs(150000000)
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Input array contains 2 UTXO's but max_utxos=1 parameter specified",
             wlt.transaction_create,
@@ -3055,7 +3055,7 @@ class TestWalletTransactions(TestWalletMixin, unittest.TestCase, CustomAssertion
         wallet_empty(
             "test_wallet_transaction_create_exceptions", db_uri=self.DATABASE_URI
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "UTXO",
             wlt.transaction_create,
@@ -3291,7 +3291,7 @@ class TestWalletTransactions(TestWalletMixin, unittest.TestCase, CustomAssertion
             },
         ]
         w.utxos_update(utxos=utxos)
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "",
             w.send_to,
@@ -3605,7 +3605,7 @@ class TestWalletSegwit(TestWalletMixin, unittest.TestCase):
 
     def test_wallet_segwit_uncompressed_error(self):
         k = HDKey(compressed=False, network="fluxwallet_test")
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             BKeyError,
             "Uncompressed keys are non-standard",
             wallet_create_or_open,
@@ -3805,14 +3805,14 @@ class TestWalletSegwit(TestWalletMixin, unittest.TestCase):
         w.new_account()
         w.new_account()
         w.new_account(account_id=100)
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Account with ID 100 already exists for this wallet",
             w.new_account,
             "test",
             100,
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Account with ID 1001 not found in this wallet",
             w.account,
@@ -3900,13 +3900,13 @@ class TestWalletKeyStructures(TestWalletMixin, unittest.TestCase):
             ["m", "44'", "0'", "1'", "2", "3"],
         )
         self.assertListEqual(wlt.path_expand([100], -2), ["m", "44'", "0'", "100'"])
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             BKeyError,
             "Please provide value for 'address_index'",
             wlt.path_expand,
             ["m", 45, "cosigner_index", 55, "address_index"],
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             BKeyError,
             "Variable bestaatnie not found in Key structure definitions in main.py",
             wlt.path_expand,
@@ -3959,7 +3959,7 @@ class TestWalletKeyStructures(TestWalletMixin, unittest.TestCase):
         self.assertEqual(
             normalize_path("m/48h/0p/100H/1200'/1234555"), "m/48'/0'/100'/1200'/1234555"
         )
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "Could not parse path. Index is empty.",
             normalize_path,
@@ -3988,7 +3988,7 @@ class TestWalletReadonlyAddress(TestWalletMixin, unittest.TestCase):
             ],
         )
         self.assertGreaterEqual(w.balance(), 4532991)
-        self.assertRaisesRegexp(
+        self.assertRaisesRegex(
             WalletError,
             "No unspent",
             w.send_to,
