@@ -15,7 +15,6 @@ from fluxwallet.db import (
     DbTransactionOutput,
     DbWallet,
 )
-from fluxwallet.encoding import *
 from fluxwallet.keys import (
     Address,
     BKeyError,

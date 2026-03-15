@@ -63,7 +63,9 @@ from sqlalchemy.orm import (
     relationship,
 )
 
-from fluxwallet.main import *
+import enum
+
+from fluxwallet.config.config import DEFAULT_DATABASE_CACHE
 
 # _logger = logging.getLogger(__name__)
 

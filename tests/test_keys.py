@@ -18,11 +18,29 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+import hashlib
 import json
 import os
 import unittest
 
-from fluxwallet.keys import *
+from fluxwallet.keys import (
+    Address,
+    BKeyError,
+    EncodingError,
+    HDKey,
+    Key,
+    RFC6979,
+    Signature,
+    USE_FASTECDSA,
+    addr_convert,
+    deserialize_address,
+    get_key_format,
+    path_expand,
+    secp256k1_n,
+    sign,
+    to_bytes,
+)
+from fluxwallet.encoding import USING_MODULE_SCRYPT
 from fluxwallet.networks import NETWORK_DEFINITIONS
 
 # Number of bulktests for generation of private, public keys and HDKeys. Set to 0 to disable

@@ -18,10 +18,13 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+import os
 import pickle
 import unittest
+from io import BytesIO
 
-from fluxwallet.blocks import *
+from fluxwallet.blocks import Block
+from fluxwallet.encoding import to_bytes
 from tests.test_custom import CustomAssertions
 
 

@@ -19,7 +19,12 @@
 #
 
 from fluxwallet.config.secp256k1 import secp256k1_n
-from fluxwallet.encoding import *
+import hashlib
+import os
+from pathlib import Path
+
+from fluxwallet.config.config import DEFAULT_LANGUAGE, FW_INSTALL_DIR, TYPE_TEXT
+from fluxwallet.encoding import change_base, normalize_string, to_bytes
 
 
 class Mnemonic(object):

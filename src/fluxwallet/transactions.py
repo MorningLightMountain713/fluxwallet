@@ -30,8 +30,26 @@ from datetime import datetime
 from io import BytesIO
 from typing import TYPE_CHECKING
 
-from fluxwallet.config.opcodes import *
-from fluxwallet.encoding import *
+import logging
+
+from fluxwallet.config.config import (
+    DEFAULT_NETWORK,
+    DEFAULT_WITNESS_TYPE,
+    SEQUENCE_LOCKTIME_MASK,
+    SEQUENCE_LOCKTIME_TYPE_FLAG,
+    SEQUENCE_REPLACE_BY_FEE,
+    SIGHASH_ALL,
+)
+from fluxwallet.encoding import (
+    double_sha256,
+    hash160,
+    read_varbyteint,
+    to_bytes,
+    to_hexstring,
+    varbyteint_to_int,
+    varstr,
+)
+from fluxwallet.main import script_type_default
 from fluxwallet.flux_transaction import OutPoint, SaplingTx
 from fluxwallet.flux_transaction import Script as FluxScript
 from fluxwallet.flux_transaction import TxIn, TxOut

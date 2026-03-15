@@ -20,10 +20,13 @@
 
 from io import BytesIO
 
-from fluxwallet.config.opcodes import *
-from fluxwallet.encoding import *
+import hashlib
+import logging
+
+from fluxwallet.config.config import SIGHASH_ALL
+from fluxwallet.config.opcodes import OP_N_CODES, op, opcodenames
+from fluxwallet.encoding import hash160, ripemd160
 from fluxwallet.keys import Key, Signature
-from fluxwallet.main import *
 
 _logger = logging.getLogger(__name__)
 

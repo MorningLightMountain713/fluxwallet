@@ -33,13 +33,24 @@ except ImportError as e:
     # from psycopg2cffi import compat  # Use for PyPy support
     # compat.register()
     pass  # Only necessary when mysql or postgres is used
-from fluxwallet.encoding import USE_FASTECDSA
-from fluxwallet.keys import BKeyError, HDKey
-from fluxwallet.mnemonic import Mnemonic
-from fluxwallet.values import Value
-from fluxwallet.wallet import *
-from tests.test_custom import CustomAssertions
 from fluxwallet.config.config import FW_DATABASE_DIR, UNITTESTS_FULL_DATABASE_TEST
+from fluxwallet.db import Db
+from fluxwallet.encoding import USE_FASTECDSA, USING_MODULE_SCRYPT
+from fluxwallet.keys import Address, BKeyError, HDKey
+from fluxwallet.mnemonic import Mnemonic
+from fluxwallet.transactions import FluxTransaction as Transaction, Input, Output
+from fluxwallet.values import Value
+from fluxwallet.wallet import Wallet, WalletError, WalletKey, WalletTransaction
+from fluxwallet.wallets import (
+    normalize_path,
+    wallet_create_or_open,
+    wallet_delete,
+    wallet_delete_if_exists,
+    wallet_empty,
+    wallet_exists,
+    wallets_list,
+)
+from tests.test_custom import CustomAssertions
 
 DATABASEFILE_UNITTESTS = os.path.join(
     str(FW_DATABASE_DIR), "fluxwallet.unittest.sqlite"

@@ -19,7 +19,8 @@
 #
 
 from fluxwallet.config.config import NETWORK_DENOMINATORS
-from fluxwallet.networks import *
+from fluxwallet.config.config import DEFAULT_NETWORK
+from fluxwallet.networks import NETWORK_DEFINITIONS, Network
 
 
 def value_to_satoshi(value, network=None):

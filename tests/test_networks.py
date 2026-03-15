@@ -7,7 +7,15 @@
 
 import unittest
 
-from fluxwallet.networks import *
+from fluxwallet.networks import (
+    Network,
+    NetworkError,
+    network_by_value,
+    network_defined,
+    network_values_for,
+    print_value,
+    wif_prefix_search,
+)
 
 
 class TestNetworks(unittest.TestCase):

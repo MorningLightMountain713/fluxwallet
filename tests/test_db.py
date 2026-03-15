@@ -18,12 +18,14 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+import os
 import unittest
 
 from sqlalchemy.exc import OperationalError
 
-from fluxwallet.db import *
-from fluxwallet.db_cache import *
+from fluxwallet.config.config import FW_DATABASE_DIR
+from fluxwallet.db import Db
+from fluxwallet.db_cache import DbCache
 from fluxwallet.services.services import Service
 from fluxwallet.wallet import Wallet, WalletError
 

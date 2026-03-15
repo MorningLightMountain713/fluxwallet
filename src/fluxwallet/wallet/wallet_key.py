@@ -5,7 +5,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fluxwallet.config.config import DEFAULT_WITNESS_TYPE
 from fluxwallet.db import Db, DbKey, DbNetwork
-from fluxwallet.encoding import *
 from fluxwallet.keys import Address, HDKey
 from fluxwallet.networks import Network
 from fluxwallet.values import Value

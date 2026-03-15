@@ -21,8 +21,24 @@
 import unittest
 
 from fluxwallet.config.opcodes import op
-from fluxwallet.encoding import *
-from fluxwallet.encoding import _codestring_to_array
+from fluxwallet.encoding import (
+    EncodingError,
+    Quantity,
+    _codestring_to_array,
+    addr_base58_to_pubkeyhash,
+    addr_to_pubkeyhash,
+    change_base,
+    convert_der_sig,
+    der_encode_sig,
+    int_to_varbyteint,
+    normalize_string,
+    pubkeyhash_to_addr,
+    pubkeyhash_to_addr_base58,
+    to_bytes,
+    to_hexstring,
+    varbyteint_to_int,
+    varstr,
+)
 
 
 class TestEncodingMethodsChangeBase(unittest.TestCase):

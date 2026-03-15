@@ -24,7 +24,9 @@ from urllib.parse import urlencode
 import requests
 
 from fluxwallet.keys import Address
-from fluxwallet.main import *
+import logging
+
+from fluxwallet.config.config import FLUXWALLET_VERSION, TIMEOUT_REQUESTS
 from fluxwallet.networks import Network
 
 _logger = logging.getLogger(__name__)

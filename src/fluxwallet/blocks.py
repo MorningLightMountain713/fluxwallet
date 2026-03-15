@@ -20,7 +20,14 @@
 
 from io import BytesIO
 
-from fluxwallet.encoding import *
+from fluxwallet.config.config import DEFAULT_NETWORK
+from fluxwallet.encoding import (
+    double_sha256,
+    int_to_varbyteint,
+    read_varbyteint,
+    read_varbyteint_return,
+    to_bytes,
+)
 from fluxwallet.networks import Network
 from fluxwallet.transactions import FluxTransaction
 

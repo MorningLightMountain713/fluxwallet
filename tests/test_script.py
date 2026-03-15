@@ -7,7 +7,17 @@
 
 import unittest
 
-from fluxwallet.scripts import *
+from fluxwallet.scripts import (
+    Key,
+    Script,
+    ScriptError,
+    Stack,
+    data_pack,
+    decode_num,
+    encode_num,
+    op,
+)
+from fluxwallet.encoding import varstr
 from tests.test_custom import CustomAssertions
 
 

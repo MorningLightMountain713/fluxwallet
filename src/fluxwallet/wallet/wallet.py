@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import IntegrityError
 
-from fluxwallet.config.config import DEFAULT_DATABASE, DEFAULT_WITNESS_TYPE
+from fluxwallet.config.config import DEFAULT_DATABASE, DEFAULT_WITNESS_TYPE, MAX_TRANSACTIONS
 from fluxwallet.db import (
     Db,
     DbKey,
@@ -32,7 +32,11 @@ from fluxwallet.db import (
     DbTransactionOutput,
     DbWallet,
 )
-from fluxwallet.encoding import *
+from pathlib import Path
+
+from fluxwallet.config.config import DEFAULT_NETWORK, FW_DATA_DIR, WALLET_KEY_STRUCTURES
+from fluxwallet.encoding import int_to_varbyteint, to_bytes, to_hexstring, varstr
+from fluxwallet.main import get_encoding_from_witness, script_type_default
 from fluxwallet.keys import (
     Address,
     BKeyError,

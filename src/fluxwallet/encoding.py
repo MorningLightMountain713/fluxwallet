@@ -24,7 +24,11 @@ import numbers
 import unicodedata
 from copy import deepcopy
 
-from fluxwallet.main import *
+import logging
+import os
+import sys
+
+from fluxwallet.config.config import TYPE_TEXT
 
 _logger = logging.getLogger(__name__)
 

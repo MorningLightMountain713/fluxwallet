@@ -9,10 +9,12 @@
 import random
 import time
 
-from fluxwallet.keys import *
-from fluxwallet.mnemonic import *
-from fluxwallet.transactions import *
-from fluxwallet.wallet import *
+from fluxwallet.encoding import change_base
+from fluxwallet.keys import HDKey, Key
+from fluxwallet.mnemonic import Mnemonic
+from fluxwallet.transactions import FluxTransaction as Transaction
+from fluxwallet.wallet import Wallet
+from fluxwallet.wallets import wallet_delete_if_exists
 
 try:
     wallet_method = Wallet

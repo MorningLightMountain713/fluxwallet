@@ -20,7 +20,7 @@
 
 import unittest
 
-from fluxwallet.values import *
+from fluxwallet.values import Value
 
 
 class TestValue(unittest.TestCase):

@@ -19,13 +19,51 @@
 #
 
 import collections
+import hashlib
 import hmac
 import json
+import numbers
 import random
 import time
+from copy import deepcopy
 
-from fluxwallet.config.secp256k1 import *
-from fluxwallet.encoding import *
+import logging
+import os
+
+from fluxwallet.config.config import (
+    DEFAULT_NETWORK,
+    DEFAULT_WITNESS_TYPE,
+    SIGHASH_ALL,
+    SUPPORTED_ADDRESS_ENCODINGS,
+    TYPE_TEXT,
+    WALLET_KEY_STRUCTURES,
+)
+from fluxwallet.config.secp256k1 import (
+    secp256k1_Gx,
+    secp256k1_Gy,
+    secp256k1_a,
+    secp256k1_b,
+    secp256k1_n,
+    secp256k1_p,
+)
+from fluxwallet.encoding import (
+    EncodingError,
+    addr_to_pubkeyhash,
+    base58encode,
+    bip38_decrypt,
+    bip38_encrypt,
+    change_base,
+    convert_der_sig,
+    der_encode_sig,
+    double_sha256,
+    hash160,
+    pubkeyhash_to_addr,
+    pubkeyhash_to_addr_base58,
+    to_bytes,
+    to_hexstring,
+    USE_FASTECDSA,
+)
+from fluxwallet.main import get_encoding_from_witness, script_type_default
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import (
     Network,
