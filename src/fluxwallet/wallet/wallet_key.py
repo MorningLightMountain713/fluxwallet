@@ -4,7 +4,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fluxwallet.config.config import DEFAULT_WITNESS_TYPE
-from fluxwallet.db_new import Db, DbKey, DbNetwork
+from fluxwallet.db import Db, DbKey, DbNetwork
 from fluxwallet.encoding import *
 from fluxwallet.keys import Address, HDKey
 from fluxwallet.networks import Network

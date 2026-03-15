@@ -15,14 +15,14 @@ from typing import TypeVar
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from fluxwallet.db_new import (
+from fluxwallet.db import (
     DbKey,
     DbTransaction,
     DbTransactionInput,
     DbTransactionOutput,
 )
 
-# from fluxwallet.db_new import
+# from fluxwallet.db import
 from fluxwallet.encoding import *
 from fluxwallet.keys import Address, HDKey, check_network_and_key
 from fluxwallet.mnemonic import Mnemonic

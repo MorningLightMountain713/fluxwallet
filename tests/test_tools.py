@@ -19,7 +19,7 @@ try:
 except ImportError:
     pass  # Only necessary when mysql or postgres is used
 
-from fluxwallet.db import FW_DATABASE_DIR
+from fluxwallet.config.config import FW_DATABASE_DIR
 from fluxwallet.encoding import normalize_string
 from fluxwallet.main import UNITTESTS_FULL_DATABASE_TEST
 

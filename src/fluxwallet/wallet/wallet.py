@@ -22,7 +22,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import IntegrityError
 
 from fluxwallet.config.config import DEFAULT_DATABASE, DEFAULT_WITNESS_TYPE
-from fluxwallet.db_new import (
+from fluxwallet.db import (
     Db,
     DbKey,
     DbKeyMultisigChildren,

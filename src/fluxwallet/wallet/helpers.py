@@ -2,7 +2,7 @@ import logging
 
 from sqlalchemy import delete, select, update
 
-from fluxwallet.db_new import (
+from fluxwallet.db import (
     Db,
     DbKey,
     DbKeyMultisigChildren,
