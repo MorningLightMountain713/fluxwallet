@@ -92,11 +92,10 @@ async def wallet_exists(wallet, db_uri=None):
     :return bool: True if wallet exists otherwise False
     """
 
-    if wallet in [x["name"] for x in wallets_list(db_uri)]:
+    wl = await wallets_list(db_uri)
+    if wallet in [x["name"] for x in wl]:
         return True
-    if isinstance(wallet, int) and wallet in [
-        x["id"] for x in await wallets_list(db_uri)
-    ]:
+    if isinstance(wallet, int) and wallet in [x["id"] for x in wl]:
         return True
     return False
 
@@ -187,8 +186,8 @@ async def wallet_delete(
             await wallet_delete(cw.id, db_uri=db_uri, force=force)
 
         # Delete keys from this wallet and update transactions (remove key_id)
-        ks = await session.scalars(select(DbKey).filter_by(wallet_id=wallet_id))
-        if bool([k for k in ks if k.balance and k.is_private]) and not force:
+        ks = (await session.scalars(select(DbKey).filter_by(wallet_id=wallet_id))).all()
+        if any(k.balance and k.is_private for k in ks) and not force:
             raise WalletError(
                 "Wallet still has unspent outputs. Use 'force=True' to delete this wallet"
             )
@@ -221,7 +220,7 @@ async def wallet_delete(
             )
         )
 
-        statements.append(delete(DbKey).where(DbKey.wallet_id == wallet))
+        statements.append(delete(DbKey).where(DbKey.wallet_id == wallet_id))
 
         for statement in statements:
             await session.execute(statement)
