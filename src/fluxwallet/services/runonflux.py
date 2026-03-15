@@ -1,462 +1,349 @@
-# -*- coding: utf-8 -*-
-#
-#    fluxwallet - Python Cryptocurrency Library
-#    BitGo Client
-#    © 2017-2019 July - 1200 Web Development <http://1200wd.com/>
-#
-#    This program is free software: you can redistribute it and/or modify
-#    it under the terms of the GNU Affero General Public License as
-#    published by the Free Software Foundation, either version 3 of the
-#    License, or (at your option) any later version.
-#
-#    This program is distributed in the hope that it will be useful,
-#    but WITHOUT ANY WARRANTY; without even the implied warranty of
-#    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#    GNU Affero General Public License for more details.
-#
-#    You should have received a copy of the GNU Affero General Public License
-#    along with this program.  If not, see <http://www.gnu.org/licenses/>.
-#
+"""
+Flux service provider using the Insight API (bitcore-node compatible).
 
-import asyncio
-import binascii
+Primary endpoint: explorer.runonflux.io (same backend as SSP wallet).
+"""
+
+from __future__ import annotations
+
 import logging
-from collections.abc import Iterator
-from contextlib import aclosing
-from datetime import datetime
 from decimal import Decimal
 
 import httpx
 
-from fluxwallet.config.config import FLUXWALLET_VERSION
-from fluxwallet.main import MAX_TRANSACTIONS
-from fluxwallet.services.baseclient import BaseClient, ClientError
-from fluxwallet.transactions import BaseTransaction, FluxTransaction
+from fluxwallet.config.config import TIMEOUT_REQUESTS
+from fluxwallet.networks import Network
+from fluxwallet.transactions import FluxTransaction, Input, Output
 
 _logger = logging.getLogger(__name__)
 
 PROVIDERNAME = "flux"
-LIMIT_TX = 49
 
 
-class FluxClient(BaseClient):
-    def __init__(self, network: str, base_url: str, denominator: int, *args):
-        super().__init__(network, PROVIDERNAME, base_url, denominator, *args)
+class ClientError(Exception):
+    """Error raised by the Flux service client."""
 
-    def load_tx(self, tx: dict) -> FluxTransaction:
-        """Load a transaction from the api into a python object
+    def __init__(self, msg: str = ""):
+        self.msg = msg
+        _logger.warning(msg)
 
-        Args:
-            tx (dict): The result from API call
+    def __str__(self) -> str:
+        return self.msg
 
-        Returns:
-            Transaction: a parsed transaction
-        """
 
-        confirmations = tx.get("confirmations", 0)
-        status = "unconfirmed"
-        if confirmations:
-            status = "confirmed"
-        witness_type = "legacy"
+class FluxClient:
+    """Async client for the Flux Insight API.
 
-        coinbase = bool(tx.get("isCoinBase", False))
-        fee = tx.get("fees", 0)
-        value_in = tx.get("valueIn", 0)
+    Uses the same Insight-compatible API as the SSP wallet
+    (explorer.runonflux.io). All methods are async.
+    """
 
-        t = FluxTransaction(
-            locktime=tx["locktime"],
-            version=tx["version"],
-            network="flux",
-            fee=fee,
-            size=tx["size"],
-            txid=tx["txid"],
-            date=None if not confirmations else datetime.utcfromtimestamp(tx["time"]),
-            confirmations=confirmations,
-            block_height=tx["blockheight"],
-            status=status,
-            input_total=value_in,
-            coinbase=coinbase,
-            output_total=tx["valueOut"],
-            witness_type=witness_type,
-            expiry_height=tx["nExpiryHeight"],
+    def __init__(
+        self,
+        network: str,
+        base_url: str,
+        denominator: int,
+        api_key: str = "",
+        provider_coin_id: str = "",
+        network_overrides: dict | None = None,
+        timeout: int = TIMEOUT_REQUESTS,
+        latest_block: int | None = None,
+        strict: bool = True,
+    ):
+        if not isinstance(network, Network):
+            self.network = Network(network)
+        else:
+            self.network = network
+        self.base_url = base_url.rstrip("/")
+        self.provider = PROVIDERNAME
+        self.units = denominator
+        self.timeout = timeout
+        self.latest_block = latest_block
+        self._client = httpx.AsyncClient(
+            timeout=timeout,
+            headers={"Accept": "application/json"},
         )
 
-        if coinbase:
-            t.add_input(prev_txid=b"\00" * 32, output_n=0, value=0)
-        else:
-            index_n = 0
-            for ti in tx["vin"]:
-                t.add_input(
-                    prev_txid=binascii.unhexlify(ti["txid"]),
-                    output_n=ti["vout"],
-                    unlocking_script=ti["scriptSig"]["hex"],
-                    index_n=index_n,
-                    value=ti["valueSat"],
-                    address=ti["addr"],
-                    sequence=ti["sequence"],
-                    strict=True,
-                )
-                index_n += 1
+    async def _get(self, path: str) -> dict | list | int | str:
+        """Make a GET request to the Insight API.
 
-        for to in tx["vout"]:
+        :param path: API path (appended to base_url/api)
+        :returns: Parsed JSON response
+        :raises ClientError: On HTTP errors or connection failures
+        """
+        url = f"{self.base_url}/api{path}"
+        try:
+            response = await self._client.get(url)
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPStatusError as e:
+            msg = str(e)
             try:
-                addr = to["scriptPubKey"]["addresses"][0]
-            except KeyError:
-                addr = ""
+                msg = e.response.text
+            except Exception:
+                pass
+            raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}")
+        except httpx.RequestError as e:
+            raise ClientError(f"Request failed for {url}: {e}")
 
-            t.add_output(
-                value=int(Decimal(to["value"]) * 100000000),
-                address=addr,
-                lock_script=to["scriptPubKey"]["hex"],
-                spent=bool(to["spentTxId"]),
-                output_n=to["n"],
-                spending_txid=to["spentTxId"],
-                spending_index_n=to["spentIndex"],
-                strict=True,
+    async def _post(self, path: str, data: dict) -> dict:
+        """Make a POST request to the Insight API.
+
+        :param path: API path (appended to base_url/api)
+        :param data: JSON body
+        :returns: Parsed JSON response
+        :raises ClientError: On HTTP errors or connection failures
+        """
+        url = f"{self.base_url}/api{path}"
+        try:
+            response = await self._client.post(url, json=data)
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPStatusError as e:
+            msg = str(e)
+            try:
+                msg = e.response.text
+            except Exception:
+                pass
+            raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}")
+        except httpx.RequestError as e:
+            raise ClientError(f"Request failed for {url}: {e}")
+
+    # --- Blockchain queries ---
+
+    async def blockcount(self) -> int:
+        """Get the current block height.
+
+        Uses /api/sync which returns {height, status, ...}.
+
+        :returns: Current block height
+        """
+        result = await self._get("/sync")
+        height = result.get("height")
+        if height is None:
+            raise ClientError("No height in /api/sync response")
+        return int(height)
+
+    async def getblock(
+        self, block_hash: str, parse_transactions: bool = False
+    ) -> dict:
+        """Get block data by hash.
+
+        :param block_hash: Block hash
+        :param parse_transactions: If True, parse transaction objects
+        :returns: Block data dict
+        """
+        return await self._get(f"/block/{block_hash}")
+
+    async def getblockhash(self, height: int) -> str:
+        """Get block hash by height.
+
+        :param height: Block height
+        :returns: Block hash string
+        """
+        result = await self._get(f"/block-index/{height}")
+        return result["blockHash"]
+
+    # --- Address queries ---
+
+    async def getbalance(self, addresslist: str | list[str]) -> int:
+        """Get balance for an address in satoshis.
+
+        :param addresslist: Single address string or list of addresses
+        :returns: Balance in satoshis
+        """
+        if isinstance(addresslist, list):
+            total = 0
+            for addr in addresslist:
+                total += await self.getbalance(addr)
+            return total
+        result = await self._get(f"/addr/{addresslist}/balance")
+        return int(result)
+
+    async def getutxos(
+        self,
+        address: str,
+        after_txid: str = "",
+        limit: int = 0,
+    ) -> list[dict]:
+        """Get unspent transaction outputs for an address.
+
+        :param address: Flux address (t1... or t3...)
+        :param after_txid: Only return UTXOs after this txid (unused, for API compat)
+        :param limit: Maximum number of UTXOs to return (0 = unlimited)
+        :returns: List of UTXO dicts in wallet-expected format
+        """
+        raw_utxos = await self._get(f"/addr/{address}/utxo")
+        if not isinstance(raw_utxos, list):
+            raise ClientError(f"Unexpected UTXO response type: {type(raw_utxos)}")
+
+        utxos = []
+        for u in raw_utxos:
+            utxos.append({
+                "address": u.get("address", address),
+                "txid": u["txid"],
+                "output_n": u["vout"],
+                "value": u["satoshis"],
+                "script": u.get("scriptPubKey", ""),
+                "confirmations": u.get("confirmations", 0),
+            })
+            if limit and len(utxos) >= limit:
+                break
+
+        return utxos
+
+    # --- Transaction queries ---
+
+    async def gettransaction(self, txid: str) -> FluxTransaction:
+        """Get a transaction by txid.
+
+        Fetches the raw hex and parses it into a FluxTransaction object.
+
+        :param txid: Transaction ID
+        :returns: Parsed FluxTransaction
+        """
+        # Get decoded tx for metadata
+        tx_data = await self._get(f"/tx/{txid}")
+
+        # Get raw hex for proper parsing
+        raw_data = await self._get(f"/rawtx/{txid}")
+        raw_hex = raw_data.get("rawtx", "")
+
+        if raw_hex:
+            t = FluxTransaction.parse_hex(
+                raw_hex,
+                network=self.network.name,
             )
+        else:
+            # Fallback: construct from decoded data
+            t = self._build_transaction_from_insight(tx_data)
+
+        t.txid = txid
+        t.date = None
+        t.confirmations = tx_data.get("confirmations", 0)
+        t.status = "confirmed" if t.confirmations else "unconfirmed"
+        t.block_height = tx_data.get("blockheight")
+        t.fee = int(Decimal(str(tx_data.get("fees", 0))) * self.units)
 
         return t
 
-    async def getutxos(
-        self, address: str, after_txid: str = "", limit: int = MAX_TRANSACTIONS
-    ):
-        utxos = []
-
-        query_params = {"address": address}
-        res = await self.do_get("explorer/utxo", params=query_params)
-
-        after_height = 0
-
-        for utxo in res["data"]:
-            if utxo["txid"] == after_txid:
-                after_height = int(utxo["height"])
-
-            # need to go look up the tx to get size / fee etc etc.
-            utxos.append(
-                {
-                    "address": utxo["address"],
-                    "txid": utxo["txid"],
-                    "confirmations": utxo["confirmations"],
-                    "output_n": utxo["vout"],
-                    "input_n": 0,
-                    "block_height": int(utxo["height"]),
-                    # "fee": None,
-                    # "size": 0,
-                    "value": utxo["satoshis"],
-                    "script": utxo["scriptPubKey"],
-                }
-            )
-        after_tx_filter = (
-            lambda x: x["block_height"] >= after_height and x["txid"] != after_txid
-        )
-        utxos = list(filter(after_tx_filter, utxos))
-
-        return utxos[::-1][:limit]
-
-    async def estimatefee(self, blocks):
-        # Fix this
-        return 3
-
-    async def blockcount(self) -> int:
-        # return self.compose_request("daemon/getblockcount")["data"]
-        # res: dict = await anext(self.do_get("daemon/getblockcount"))
-        # daemon is slower to update that explorer, so using explorer
-        res: dict = await anext(
-            self.do_get("sync", base_url="https://explorer.runonflux.io/api/")
-        )
-        print(res)
-        return res.get("height")
-        # return res.get("data", 0)
-
-    async def sendrawtransaction(self, rawtx: str) -> dict[str, dict]:
-        # res = self.compose_request(
-        #     "daemon/sendrawtransaction",
-        #     post_data={"hexstring": rawtx},
-        #     http_verb="post",
-        # )
-        res = await self.do_post(
-            "daemon/sendrawtransaction", post_data={"hexstring": rawtx}
-        )
-
-        try:
-            res.raise_for_status()
-        except httpx.RequestError:
-            return
-
-        tx_res = res.json()
-
-        print(tx_res)
-
-        return {
-            "txid": tx_res["data"],
-        }
-
-    # async def gettransaction(self, txid: str):
-    #     # variables = {"txid": txid}
-    #     # res = self.compose_request("daemon", "getrawtransaction", variables=variables)
-    #     base = "https://explorer.runonflux.io/"
-    #     res = self.compose_request(f"api/tx/{txid}", base=base)
-
-    #     tx = self.load_tx(res)
-    #     # pprint(tx.as_dict())
-    #     return tx
-
-    async def get_transactions(self, txids: list[str]):
-        txs: list[dict] = []
-
-        paths = [f"tx/{txid}" for txid in txids]
-
-        tx_gen = self.do_get(paths, base_url="https://explorer.runonflux.io/api/")
-        # {'status': 404, 'url': '/api/tx/', 'error': 'Not found'}
-        async for tx_group in tx_gen:
-            txs.extend(tx_group)
-
-        txs = sorted(txs, key=lambda x: x["blockheight"])
-        tx_objects = [self.load_tx(tx) for tx in txs]
-
-        return tx_objects
-
-    async def get_transactions_by_address(
-        self, address: str, after_tx_index: int = 0, limit: int = 0
-    ) -> Iterator[list[FluxTransaction]]:
-        # get lastest txid and count
-        params = {"from": 0, "to": 1, "noAsm": 1}
-
-        # https://explorer.runonflux.io/api/addrs/t1XvGeQCfYMhfagYb3GmbKRajNEjpPRZHkB/txs?from=0&to=1&noAsm=1&noScriptSig=1
-
-        # don't use generator for single items, or just use for to get the single item so we don't have to use aclosing
-        async with aclosing(
-            self.do_get(
-                f"/api/addrs/{address}/txs",
-                base_url="https://explorer.runonflux.io",
-                params=params,
-            )
-        ) as gen:
-            res: dict = await anext(gen)
-
-        first_tx: list[dict] = res.get("items", [])
-        tx_count: int = res.get("totalItems", 0)
-
-        if not first_tx:
-            return
-
-        # this should always be greater than 0, but, you konw
-        new_txs = max(0, tx_count - after_tx_index)
-
-        if not new_txs:
-            return
-
-        if new_txs == 1:
-            yield [self.load_tx(first_tx[0])]
-
-        # this is always 1, we already have 0
-        from_tx = 1
-
-        tx_generator = self.do_get(
-            paths=f"/api/addrs/{address}/txs",
-            base_url="https://explorer.runonflux.io",
-            pages=(from_tx, new_txs),
-            chunksize=1,
-            params={"noAsm": 1},
-        )
-
-        async for batch in tx_generator:
-            txs = []
-            # fix this
-            if first_tx:
-                txs.append(first_tx[0])
-                first_tx = None
-
-            for result in batch:
-                txs.extend(result.get("items"))
-
-            yield [self.load_tx(tx) for tx in txs]
-
-    # async def get_pages_for_item(
-    #     self,
-    #     item: str,
-    #     client: httpx.AsyncClient,
-    #     endpoint: str,
-    #     params: dict,
-    #     pages: int,
-    # ) -> list:
-    #     results = []
-    #     tasks = [
-    #         client.send(
-    #             client.build_request(
-    #                 "GET",
-    #                 endpoint,
-    #                 params=params | {"pageNum": page},
-    #             )
-    #         )
-    #         for page in range(2, pages + 1)
-    #     ]
-
-    #     to_retry = []
-    #     for coro in asyncio.as_completed(tasks):
-    #         try:
-    #             result = await coro
-    #         except httpx.RequestError as e:
-    #             pprint(type(e))
-    #             pprint(e.request)
-    #             # retry
-    #             # add to missing... then retry them all
-    #             print(f"Failure... Adding {e.request.url} to be retried")
-    #             to_retry.append(e.request.url)
-    #         else:
-    #             data: dict = result.json()
-
-    #         results.extend(data.get(item))
-
-    #     retries = [
-    #         client.send(client.build_request("GET", page_url)) for page_url in to_retry
-    #     ]
-    #     # this is highly regarded
-    #     for coro in asyncio.as_completed(retries):
-    #         result = await coro
-    #         data: dict = result.json()
-    #         results.extend(data.get(item))
-
-    #     return results
-
-    async def do_post(
+    async def gettransactions(
         self,
-        endpoint: str,
-        *,
-        base_url: str | None = None,
-        post_data: dict[str, str] | None = None,
-    ) -> httpx.Response:
-        if not base_url:
-            base_url = self.base_url
+        address: str,
+        after_txid: str = "",
+        limit: int = 50,
+    ) -> list[FluxTransaction]:
+        """Get transactions for an address.
 
-        headers = {
-            "User-Agent": f"fluxwallet/{FLUXWALLET_VERSION}",
-            "Accept": "application/json",
-        }
-        transport = httpx.AsyncHTTPTransport(retries=5)
+        :param address: Flux address
+        :param after_txid: Only return transactions after this txid
+        :param limit: Maximum number of transactions
+        :returns: List of FluxTransaction objects
+        """
+        transactions = []
+        page = 0
+        found_after = not bool(after_txid)
 
-        async with httpx.AsyncClient(
-            base_url=base_url, headers=headers, transport=transport
-        ) as client:
-            # need to retry if failure or do something
-            return await client.post(endpoint, data=post_data)
+        while True:
+            result = await self._get(f"/txs/?address={address}&pageNum={page}")
+            txs = result.get("txs", [])
+            if not txs:
+                break
 
-    async def do_get(
-        self,
-        paths: list[str] | str,
-        *,
-        base_url: str | None = None,
-        params: dict[str, str] | None = None,
-        chunksize: int = 10,
-        pages: int | tuple[int] | None = None,
-    ) -> Iterator[list[dict]]:
-        if not base_url:
-            base_url = self.base_url
+            for tx_data in txs:
+                txid = tx_data.get("txid", "")
+                if not found_after:
+                    if txid == after_txid:
+                        found_after = True
+                    continue
 
-        if not params:
-            params = {}
+                t = self._build_transaction_from_insight(tx_data)
+                t.txid = txid
+                t.confirmations = tx_data.get("confirmations", 0)
+                t.status = "confirmed" if t.confirmations else "unconfirmed"
+                t.block_height = tx_data.get("blockheight")
+                t.fee = int(Decimal(str(tx_data.get("fees", 0))) * self.units)
+                transactions.append(t)
 
-        headers = {
-            "User-Agent": f"fluxwallet/{FLUXWALLET_VERSION}",
-            "Accept": "application/json",
-        }
+                if len(transactions) >= limit:
+                    return transactions
 
-        transport = httpx.AsyncHTTPTransport(retries=6)
-        timeout = httpx.Timeout(10.0, connect=5.0)
+            pages_total = result.get("pagesTotal", 1)
+            page += 1
+            if page >= pages_total:
+                break
 
-        async with httpx.AsyncClient(
-            base_url=base_url, headers=headers, transport=transport, timeout=timeout
-        ) as client:
-            # this doesn't mix in the client options (have to build request)
-            # req = httpx.Request(http_verb, uri)
+        return transactions
 
-            single_result = False
-            if isinstance(paths, str):
-                paths = [paths]
-                single_result = True
+    def _build_transaction_from_insight(self, tx_data: dict) -> FluxTransaction:
+        """Build a FluxTransaction from Insight API decoded transaction data.
 
-            # this is really implementation dependent. Should be passed in from
-            # upper layer i.e. pageNum and from/to
-            if not pages:
-                tasks = [client.get(path, params=params) for path in paths]
-            else:
-                # this is super fucking ugly
-                # don't think this is used anymore??!??
-                if isinstance(pages, int):
-                    ...
-                    # tasks = [
-                    #     client.get(
-                    #         paths[0],
-                    #         params=params | {"pageNum": page},
-                    #     )
-                    #     # this doesn't make sense - it's coupled with a particular api
-                    #     for page in range(2, pages + 1)
-                    # ]
-                else:  # tuple (from, to)
-                    single_result = False
-                    RESPONSE_SIZE = 20
+        :param tx_data: Decoded transaction dict from /api/tx/:txid
+        :returns: FluxTransaction object
+        """
+        inputs = []
+        for vin in tx_data.get("vin", []):
+            inp = Input(
+                prev_txid=vin.get("txid", ""),
+                output_n=vin.get("vout", 0),
+                value=int(Decimal(str(vin.get("value", 0))) * self.units),
+                address=vin.get("addr", ""),
+                witness_type="legacy",
+            )
+            inputs.append(inp)
 
-                    from_tx, to_tx = pages
+        outputs = []
+        for vout in tx_data.get("vout", []):
+            script_pub_key = vout.get("scriptPubKey", {})
+            addresses = script_pub_key.get("addresses", [])
+            addr = addresses[0] if addresses else ""
+            value = int(Decimal(str(vout.get("value", 0))) * self.units)
+            out = Output(
+                value=value,
+                address=addr,
+                lock_script=bytes.fromhex(script_pub_key.get("hex", "")),
+                network=self.network.name,
+                output_n=vout.get("n", 0),
+            )
+            outputs.append(out)
 
-                    increments = list(range(from_tx, to_tx, RESPONSE_SIZE))
+        return FluxTransaction(
+            inputs=inputs,
+            outputs=outputs,
+            network=self.network.name,
+            version=tx_data.get("version", 4),
+            locktime=tx_data.get("locktime", 0),
+        )
 
-                    if to_tx % RESPONSE_SIZE:
-                        increments.append(to_tx)
+    # --- Broadcasting ---
 
-                    windows = [*zip(increments, increments[1::])]
+    async def sendrawtransaction(self, rawtx: str) -> dict[str, str]:
+        """Broadcast a raw transaction.
 
-                    tasks = [
-                        client.get(
-                            paths[0],
-                            params=params | {"from": window[0], "to": window[1]},
-                        )
-                        for window in windows
-                    ]
+        :param rawtx: Transaction hex string
+        :returns: Dict with 'txid' key
+        :raises ClientError: If broadcast fails
+        """
+        result = await self._post("/tx/send", {"rawtx": rawtx})
+        txid = result.get("txid")
+        if not txid:
+            raise ClientError(f"No txid in broadcast response: {result}")
+        return {"txid": txid}
 
-            results = []
-            to_retry = []
-            count = 0
+    # --- Fee estimation ---
 
-            for coro in asyncio.as_completed(tasks):
-                try:
-                    result = await coro
-                except (httpx.RequestError, httpx.ReadError) as e:
-                    print("REQUEST / READ ERROR")
-                    to_retry.append(e.request.url)
-                else:
-                    result = result.json()
-                    if single_result:
-                        # print("HTTX RESULT")
-                        # pprint(result)
-                        yield result
+    async def estimatefee(self, blocks: int = 1) -> int:
+        """Estimate fee rate for Flux transactions.
 
-                    results.append(result)
+        Flux uses a fixed fee rate of 1 sat/byte.
 
-                    pages_total = result.get("pagesTotal", 0)
+        :param blocks: Target confirmation blocks (unused for Flux)
+        :returns: Fee rate in satoshis per KB
+        """
+        return 1000  # 1 sat/byte = 1000 sat/KB
 
-                    if not pages and pages_total:
-                        async for result in self.do_get(
-                            paths, base_url=base_url, params=params, pages=pages_total
-                        ):
-                            yield result
+    # --- Cleanup ---
 
-                    count += 1
-
-                if count == chunksize:
-                    yield results
-                    count = 0
-                    results = []
-
-            if count > 0:
-                yield results
-
-            if to_retry:
-                print(f"Warning: Retrying {len(to_retry)} endpoints")
-                if len(to_retry) == 1:
-                    print(f"Retrying: {to_retry[0]}")
-
-                if single_result:
-                    to_retry = str(to_retry[0])  # it's a URL object
-
-                async for result in self.do_get(to_retry):
-                    yield result
+    async def close(self) -> None:
+        """Close the underlying HTTP client."""
+        await self._client.aclose()

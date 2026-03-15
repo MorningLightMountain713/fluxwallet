@@ -299,25 +299,18 @@ class Service(metaclass=SingletonNetwork):
                 _logger.debug("Executed method %s from provider %s" % (method, sp))
                 self.resultcount += 1
             except Exception as e:
-                # remember to fix this!
-                raise
-
-                if not isinstance(e, AttributeError):
-                    try:
-                        err = e.msg
-                    except AttributeError:
-                        err = e
-                    self.errors.update({sp: err})
-                    _logger.debug("Error %s on provider %s" % (e, sp))
-                    # -- Use this to debug specific Services errors --
-                    # from pprint import pprint
-                    # pprint(self.errors)
+                try:
+                    err = e.msg
+                except AttributeError:
+                    err = str(e)
+                self.errors[sp] = err
+                _logger.warning("Error from provider %s: %s" % (sp, err))
 
                 if len(self.errors) >= self.max_errors:
                     _logger.warning(
                         "Aborting, max errors exceeded: %s" % list(self.errors.keys())
                     )
-                    if len(self.results):
+                    if self.results:
                         return list(self.results.values())[0]
                     else:
                         return False
