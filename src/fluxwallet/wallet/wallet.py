@@ -16,7 +16,6 @@ from enum import Enum
 from dataclasses import dataclass
 
 import numpy as np
-from rich.pretty import pprint
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload

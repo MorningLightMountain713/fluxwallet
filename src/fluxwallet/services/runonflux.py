@@ -27,7 +27,6 @@ from datetime import datetime
 from decimal import Decimal
 
 import httpx
-from rich.pretty import pprint
 
 from fluxwallet.config.config import FLUXWALLET_VERSION
 from fluxwallet.main import MAX_TRANSACTIONS
