@@ -6,11 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fluxwallet.config.config import DEFAULT_WITNESS_TYPE
 from fluxwallet.db import Db, DbKey, DbNetwork
 from fluxwallet.keys import Address, HDKey
+from fluxwallet.main import script_type_default
 from fluxwallet.networks import Network
 from fluxwallet.values import Value
 from fluxwallet.wallet.errors import WalletError
-
-DEFAULT_WITNESS_TYPE: str
 
 _logger = logging.getLogger(__name__)
 

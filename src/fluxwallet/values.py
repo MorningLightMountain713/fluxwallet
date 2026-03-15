@@ -18,6 +18,8 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+import math
+
 from fluxwallet.config.config import NETWORK_DENOMINATORS
 from fluxwallet.config.config import DEFAULT_NETWORK
 from fluxwallet.networks import NETWORK_DEFINITIONS, Network
