@@ -89,6 +89,10 @@ def network_values_for(field):
     )
 
 
+def prefix_len_by_network(network: str) -> int:
+    return len(bytes.fromhex(NETWORK_DEFINITIONS[network]["prefix_address"]))
+
+
 def network_by_value(field, value):
     """
     Return all networks for field and (prefix) value.

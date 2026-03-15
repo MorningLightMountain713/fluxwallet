@@ -27,7 +27,12 @@ import time
 from fluxwallet.config.secp256k1 import *
 from fluxwallet.encoding import *
 from fluxwallet.mnemonic import Mnemonic
-from fluxwallet.networks import Network, network_by_value, wif_prefix_search
+from fluxwallet.networks import (
+    Network,
+    network_by_value,
+    wif_prefix_search,
+    prefix_len_by_network,
+)
 
 rfc6979_warning_given = False
 if USE_FASTECDSA:
@@ -290,7 +295,7 @@ def deserialize_address(address, encoding=None, network=None):
                 networks_p2sh = network_by_value(
                     "prefix_address_p2sh", address_prefix.hex()
                 )
-                public_key_hash = key_hash[2:]
+
                 script_type = ""
                 witness_type = ""
                 networks = []
@@ -309,6 +314,11 @@ def deserialize_address(address, encoding=None, network=None):
                         )
                 elif len(networks) >= 1:
                     network = networks[0]
+
+                prefix_len = prefix_len_by_network(network)
+                address_prefix = key_hash[0:prefix_len]
+                public_key_hash = key_hash[prefix_len:]
+
                 return {
                     "address": address,
                     "encoding": "base58",
