@@ -22,7 +22,7 @@ import unittest
 
 from fluxwallet.config.opcodes import op
 from fluxwallet.encoding import *
-from fluxwallet.encoding import _bech32_polymod, _codestring_to_array
+from fluxwallet.encoding import _codestring_to_array
 
 
 class TestEncodingMethodsChangeBase(unittest.TestCase):
@@ -126,9 +126,6 @@ class TestEncodingMethodsChangeBase(unittest.TestCase):
         self.assertRaisesRegexp(TypeError, "String value expected", normalize_string, 100)
         self.assertRaisesRegexp(EncodingError, "Encoding base32 not supported", pubkeyhash_to_addr, '123',
                                 encoding='base32')
-        addr = 'qc1qy8qmc6262m68ny0ftlexs4h9paud8sgce3sf84'
-        self.assertRaisesRegexp(EncodingError, "Invalid bech32 address. Prefix 'qc', prefix expected is 'bc'",
-                                addr_bech32_to_pubkeyhash, addr, prefix='bc')
 
 
 class TestEncodingMethodsAddressConversion(unittest.TestCase):
@@ -152,15 +149,6 @@ class TestEncodingMethodsAddressConversion(unittest.TestCase):
     def test_pkh_to_addr_conversion_2(self):
         self.assertEqual('1111111111111111111114oLvT2',
                          pubkeyhash_to_addr('00' * 20))
-
-    def test_address_to_pkh_bech32(self):
-        addr = 'bc1qy8qmc6262m68ny0ftlexs4h9paud8sgce3sf84'
-        self.assertEqual(addr_to_pubkeyhash(addr), b'!\xc1\xbciZV\xf4y\x91\xe9_\xf2hV\xe5\x0fx\xd3\xc1\x18')
-        self.assertEqual(addr_to_pubkeyhash(addr, as_hex=True), '21c1bc695a56f47991e95ff26856e50f78d3c118')
-
-    def test_pkh_to_bech32_address(self):
-        addr = pubkeyhash_to_addr('45d093a97d5710c80363c69618e826efad42edb1', encoding='bech32')
-        self.assertEqual(addr, 'bc1qghgf82ta2ugvsqmrc6tp36pxa7k59md3czjhjc')
 
     def test_address_base58_zero_prefixes(self):
         self.assertEqual(pubkeyhash_to_addr_base58('00003acd8f60b766e48e9db32093b419c21de7e9'),
@@ -243,150 +231,7 @@ class TestEncodingMethodsStructures(unittest.TestCase):
         self.assertEqual(to_hexstring(der_encode_sig(r, s)), der_sig)
 
 
-VALID_CHECKSUM = [
-    "A12UEL5L",
-    "an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1tt5tgs",
-    "abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw",
-    "11qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqc8247j",
-    "split1checkupstagehandshakeupstreamerranterredcaperred2y9e3w",
-]
-
-INVALID_CHECKSUM = [
-    " 1nwldj5",
-    "\x7F" + "1axkwrx",
-    "an84characterslonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1569pvx",
-    "pzry9x0s0muk",
-    "1pzry9x0s0muk",
-    "x1b4n0q5v",
-    "li1dgmt3",
-    "de1lg7wt\xff",
-]
-
-VALID_ADDRESS = [
-    ["BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4", "0014751e76e8199196d454941c45d1b3a323f1433bd6"],
-    ["tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7",
-     "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"],
-    # Invalid checksum according to new bech32m definition
-    # ["bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7k7grplx",
-    #  "5128751e76e8199196d454941c45d1b3a323f1433bd6751e76e8199196d454941c45d1b3a323f1433bd6"],
-    # ["BC1SW50QA3JX3S", "6002751e"],
-    # ["bc1zw508d6qejxtdg4y5r3zarvaryvg6kdaj", "5210751e76e8199196d454941c45d1b3a323"],
-    ["tb1qqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesrxh6hy",
-     "0020000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433"],
-]
-
-INVALID_ADDRESS = [
-    "tc1qw508d6qejxtdg4y5r3zarvary0c5xw7kg3g4ty",
-    "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5",
-    "BC13W508D6QEJXTDG4Y5R3ZARVARY0C5XW7KN40WF2",
-    "bc1rw5uspcuh",
-    "bc10w508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kw5rljs90",
-    "BC1QR508D6QEJXTDG4Y5R3ZARVARYV98GJ9P",
-    "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sL5k7",
-    "bc1zw508d6qejxtdg4y5r3zarvaryvqyzf3du",
-    "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3pjxtptv",
-    "bc1gmk9yu",
-]
-
-INVALID_ADDRESS_ENC = [
-    ("BC", 0, 20),
-    ("bc", 0, 21),
-    ("bc", 17, 32),
-    ("bc", 1, 1),
-    ("bc", 16, 41),
-]
-
-BECH32M_VALID = [
-    ('BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4', '0014751e76e8199196d454941c45d1b3a323f1433bd6'),
-    ('tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7',
-     '00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262'),
-    ('bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kt5nd6y',
-     '5128751e76e8199196d454941c45d1b3a323f1433bd6751e76e8199196d454941c45d1b3a323f1433bd6'),
-    ('BC1SW50QGDZ25J', '6002751e'),
-    ('bc1zw508d6qejxtdg4y5r3zarvaryvaxxpcs', '5210751e76e8199196d454941c45d1b3a323'),
-    ('tb1qqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesrxh6hy',
-     '0020000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433'),
-    ('tb1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesf3hn0c',
-     '5120000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433'),
-    ('bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0',
-     '512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'),
-]
-
-BECH32M_INVALID = [
-    ('bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd', 'Invalid checksum (Bech32 instead of Bech32m)'),
-    ('tb1z0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqglt7rf', 'Invalid checksum (Bech32 instead of Bech32m)'),
-    ('BC1S0XLXVLHEMJA6C4DQV22UAPCTQUPFHLXM9H8Z3K2E72Q4K9HCZ7VQ54WELL', 'Invalid checksum (Bech32 instead of Bech32m)'),
-    ('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kemeawh', 'Invalid checksum (Bech32m instead of Bech32)'),
-    ('tb1q0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq24jc47', 'Invalid checksum (Bech32m instead of Bech32)'),
-    ('bc1p38j9r5y49hruaue7wxjce0updqjuyyx0kh56v8s25huc6995vvpql3jow4', "Character '111' not found in codebase"),
-    ('BC130XLXVLHEMJA6C4DQV22UAPCTQUPFHLXM9H8Z3K2E72Q4K9HCZ7VQ7ZWS8R', 'Invalid witness version'),
-    ('bc1pw5dgrnzv', 'Invalid decoded data length, must be between 2 and 40'),
-    ('bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7v8n0nx0muaewav253zgeav',
-     'Invalid decoded data length, must be between 2 and 40'),
-    ('BC1QR508D6QEJXTDG4Y5R3ZARVARYV98GJ9P', 'Invalid decoded data length, must be 20 or 32 bytes'),
-    ('bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7v07qwwzcrf', "cannot convert 'NoneType' object to bytes"),
-    ('tb1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vpggkg4j', "cannot convert 'NoneType' object to bytes"),
-    ('bc1gmk9yu', 'Invalid checksum (Bech32 instead of Bech32m)'),
-]
-
-BECH32M_INVALID_PUBKEYHASH = [
-    ('612079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798', 'Witness version must be between 0 and '
-                                                                             '16'),
-    ('511979be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798', 'Incorrect pubkeyhash length'),
-    ('0013751e76e8199196d454941c45d1b3a323f1433bd6', 'Incorrect pubkeyhash length'),
-    ('6614751e76e8199196d454941c45d1b3a323f1433bd6', 'Witness version must be between 0 and 16')
-]
-
-
-class TestEncodingBech32SegwitAddresses(unittest.TestCase):
-    """
-    Reference tests for bech32 segwit adresses
-
-    Copyright (c) 2017 Pieter Wuille
-    Source: https://github.com/sipa/bech32/tree/master/ref/python
-    """
-
-    def test_valid_checksum(self):
-        """Test checksum creation and validation."""
-        for test in VALID_CHECKSUM:
-            pos = test.rfind('1')
-            test = test.lower()
-            hrp = test[:pos]
-            data = _codestring_to_array(test[pos + 1:], 'bech32')
-            hrp_expanded = [ord(x) >> 5 for x in hrp] + [0] + [ord(x) & 31 for x in hrp]
-            self.assertEqual(_bech32_polymod(hrp_expanded + data), 1, msg="Invalid checksum for address %s" % test)
-            test = test[:pos+1] + chr(ord(test[pos + 1]) ^ 1) + test[pos+2:]
-            try:
-                self.assertFalse(addr_bech32_to_pubkeyhash(test, hrp))
-            except EncodingError:
-                continue
-
-    def test_invalid_checksum(self):
-        """Test validation of invalid checksums."""
-        for test in INVALID_CHECKSUM:
-            try:
-                pos = test.rfind('1')
-                hrp = test[:pos]
-                self.assertRaises(EncodingError, addr_bech32_to_pubkeyhash, test, hrp)
-            except EncodingError as e:
-                self.assertIn("not found in codebase", e.msg)
-
-    def test_valid_address(self):
-        """Test whether valid addresses decode to the correct output."""
-        for (address, hexscript) in VALID_ADDRESS:
-            try:
-                scriptpubkey = addr_bech32_to_pubkeyhash(address, include_witver=True)
-            except EncodingError:
-                scriptpubkey = addr_bech32_to_pubkeyhash(address, prefix='tb', include_witver=True)
-            self.assertEqual(scriptpubkey, bytes.fromhex(hexscript))
-            addr = pubkeyhash_to_addr_bech32(scriptpubkey, address[:2].lower())
-            self.assertEqual(address.lower(), addr)
-
-    def test_invalid_address(self):
-        """Test whether invalid addresses fail to decode."""
-        for test in INVALID_ADDRESS:
-            self.assertRaises(EncodingError, addr_bech32_to_pubkeyhash, "bc", test)
-            self.assertRaises(EncodingError, addr_bech32_to_pubkeyhash, "tb", test)
+class TestEncodingQuantity(unittest.TestCase):
 
     def test_quantity_class(self):
         self.assertEqual(str(Quantity(121608561109507200000, 'H/s', precision=10)), '121.6085611095 EH/s')
@@ -397,30 +242,6 @@ class TestEncodingBech32SegwitAddresses(unittest.TestCase):
         self.assertEqual(str(Quantity(1/1216085611095072000000000000000, precision=10)), '0.0000008223 y')
         self.assertEqual(str(Quantity(10, 'pound', precision=0)), '10 pound')
         self.assertEqual(str(Quantity(0)), '0.000')
-
-    # Source: https://github.com/bitcoin/bips/blob/master/bip-0350.mediawiki
-    def test_bech32m_valid(self):
-        for addr, pubkeyhash in BECH32M_VALID:
-            assert(pubkeyhash == addr_bech32_to_pubkeyhash(addr, include_witver=True).hex())
-            prefix = addr.split('1')[0].lower()
-            witver = change_base(addr.split('1')[1][0], 'bech32', 10)
-            checksum_xor = addr_bech32_checksum(addr)
-            addrc = pubkeyhash_to_addr_bech32(pubkeyhash, prefix, witver, checksum_xor=checksum_xor)
-            assert(addr.lower() == addrc)
-
-    def test_bech32_invalid(self):
-        for addr, err in BECH32M_INVALID:
-            try:
-                addr_bech32_to_pubkeyhash(addr)
-            except (EncodingError, TypeError) as e:
-                assert (str(e) == err)
-
-    def test_bech32_invalid_pubkeyhash(self):
-        for pubkeyhash, err in BECH32M_INVALID_PUBKEYHASH:
-            try:
-                pubkeyhash_to_addr_bech32(pubkeyhash)
-            except (EncodingError, TypeError) as e:
-                assert (str(e) == err)
 
 
 class TestEncodingConfig(unittest.TestCase):

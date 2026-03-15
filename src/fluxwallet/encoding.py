@@ -119,7 +119,6 @@ code_strings = {
     32: b"abcdefghijklmnopqrstuvwxyz234567",
     58: b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz",
     256: b"".join([bytes((csx,)) for csx in range(256)]),
-    "bech32": b"qpzry9x8gf2tvdw0s3jn54khce6mua7l",
 }
 
 
@@ -514,29 +513,19 @@ def der_encode_sig(r, s):
 
 def addr_to_pubkeyhash(address, as_hex=False, encoding=None):
     """
-    Convert base58 or bech32 address to public key hash
-
-    Wrapper for the :func:`addr_base58_to_pubkeyhash` and :func:`addr_bech32_to_pubkeyhash` method
+    Convert base58 address to public key hash
 
     :param address: Crypto currency address in base-58 format
     :type address: str
     :param as_hex: Output as hexstring
     :type as_hex: bool
-    :param encoding: Address encoding used: base58 or bech32. Default is base58. Try to derive from address if encoding=None is provided
+    :param encoding: Address encoding used. Only base58 is supported.
     :type encoding: str
 
     :return bytes, str: public key hash
     """
 
-    if encoding == "base58" or encoding is None:
-        try:
-            pkh = addr_base58_to_pubkeyhash(address, as_hex)
-        except EncodingError:
-            pkh = None
-        if pkh is not None:
-            return pkh
-    if encoding == "bech32" or encoding is None:
-        return addr_bech32_to_pubkeyhash(address, as_hex=as_hex)
+    return addr_base58_to_pubkeyhash(address, as_hex)
 
 
 def addr_base58_to_pubkeyhash(address, as_hex=False):
@@ -573,116 +562,23 @@ def addr_base58_to_pubkeyhash(address, as_hex=False):
         return pkh[1:]
 
 
-def addr_bech32_to_pubkeyhash(bech, prefix=None, include_witver=False, as_hex=False):
-    """
-    Decode bech32 / segwit address to public key hash
-
-    >>> addr_bech32_to_pubkeyhash('bc1qy8qmc6262m68ny0ftlexs4h9paud8sgce3sf84', as_hex=True)
-    '21c1bc695a56f47991e95ff26856e50f78d3c118'
-
-    Validate the bech32 string, and determine HRP and data. Only standard data size of 20 and 32 bytes are excepted
-
-    :param bech: Bech32 address to convert
-    :type bech: str
-    :param prefix: Address prefix called Human-readable part. Default is None and tries to derive prefix, for bitcoin specify 'bc' and for bitcoin testnet 'tb'
-    :type prefix: str
-    :param include_witver: Include witness version in output? Default is False
-    :type include_witver: bool
-    :param as_hex: Output public key hash as hex or bytes. Default is False
-    :type as_hex: bool
-
-    :return str: Public Key Hash
-    """
-    if (any(ord(x) < 33 or ord(x) > 126 for x in bech)) or (
-        bech.lower() != bech and bech.upper() != bech
-    ):
-        raise EncodingError("Invalid bech32 character in bech string")
-    bech = bech.lower()
-    pos = bech.rfind("1")
-    if pos < 1 or pos + 7 > len(bech) or len(bech) > 90:
-        raise EncodingError("Invalid bech32 string length")
-    if prefix and prefix != bech[:pos]:
-        raise EncodingError(
-            "Invalid bech32 address. Prefix '%s', prefix expected is '%s'"
-            % (bech[:pos], prefix)
-        )
-    hrp = bech[:pos]
-    data = _codestring_to_array(bech[pos + 1 :], "bech32")
-    hrp_expanded = [ord(x) >> 5 for x in hrp] + [0] + [ord(x) & 31 for x in hrp]
-    check = _bech32_polymod(hrp_expanded + data)
-    if not (check == 1 or check == BECH32M_CONST):
-        raise EncodingError("Bech polymod check failed")
-    if data[0] == 0 and check != 1:
-        raise EncodingError("Invalid checksum (Bech32m instead of Bech32)")
-    if data[0] != 0 and check != BECH32M_CONST:
-        raise EncodingError("Invalid checksum (Bech32 instead of Bech32m)")
-    data = data[:-6]
-    decoded = bytes(convertbits(data[1:], 5, 8, pad=False))
-    if decoded is None or len(decoded) < 2 or len(decoded) > 40:
-        raise EncodingError("Invalid decoded data length, must be between 2 and 40")
-    if data[0] > 16:
-        raise EncodingError("Invalid witness version")
-    if data[0] == 0 and len(decoded) not in [20, 32]:
-        raise EncodingError("Invalid decoded data length, must be 20 or 32 bytes")
-    prefix = b""
-    if include_witver:
-        datalen = len(decoded)
-        prefix = bytes([data[0] + 0x50 if data[0] else 0, datalen])
-    if as_hex:
-        return (prefix + decoded).hex()
-    return prefix + decoded
-
-
-def addr_bech32_checksum(bech):
-    """
-    Get bech32 checksum. Returns 1 for bech32 addresses and 0x2bc830a3 for bech32m addresses.
-    More info https://github.com/bitcoin/bips/blob/master/bip-0350.mediawiki
-
-    >>> addr_bech32_checksum('bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kt5nd6y')
-    734539939
-
-    :param bech: Bech32 address to convert
-    :type bech: str
-
-    :return bool: Bech32 checksum
-    """
-
-    bech = bech.lower()
-    pos = bech.rfind("1")
-    hrp = bech[:pos]
-    data = _codestring_to_array(bech[pos + 1 :], "bech32")
-    hrp_expanded = [ord(x) >> 5 for x in hrp] + [0] + [ord(x) & 31 for x in hrp]
-    return _bech32_polymod(hrp_expanded + data)
-
-
-def pubkeyhash_to_addr(pubkeyhash, prefix=None, encoding="base58", witver=0):
+def pubkeyhash_to_addr(pubkeyhash, prefix=None, encoding="base58", witver=None):
     """
     Convert public key hash to base58 encoded address
-
-    Wrapper for the :func:`pubkeyhash_to_addr_base58` and :func:`pubkeyhash_to_addr_bech32` method
 
     :param pubkeyhash: Public key hash
     :type pubkeyhash: bytes, str
     :param prefix: Prefix version byte of network, default is bitcoin '\x00'
     :type prefix: str, bytes
-    :param encoding: Encoding of address to calculate: base58 or bech32. Default is base58
+    :param encoding: Address encoding. Only base58 is supported.
     :type encoding: str
-    :param witver: Witness version used. Currently used for Taproot addresses with witver=1. Ignored for base58 addresses
-    :type witver: int
 
-    :return str: Base58 or bech32 encoded address
+    :return str: Base-58 encoded address
 
     """
-    if encoding == "base58":
-        if prefix is None:
-            prefix = b"\x00"
-        return pubkeyhash_to_addr_base58(pubkeyhash, prefix)
-    elif encoding == "bech32":
-        if prefix is None:
-            prefix = "bc"
-        return pubkeyhash_to_addr_bech32(pubkeyhash, prefix, witver)
-    else:
-        raise EncodingError("Encoding %s not supported" % encoding)
+    if prefix is None:
+        prefix = b"\x00"
+    return pubkeyhash_to_addr_base58(pubkeyhash, prefix)
 
 
 def pubkeyhash_to_addr_base58(pubkeyhash, prefix=b"\x00"):
@@ -702,118 +598,6 @@ def pubkeyhash_to_addr_base58(pubkeyhash, prefix=b"\x00"):
     key = to_bytes(prefix) + to_bytes(pubkeyhash)
     addr256 = key + double_sha256(key)[:4]
     return base58encode(addr256)
-
-
-def pubkeyhash_to_addr_bech32(
-    pubkeyhash, prefix="bc", witver=0, separator="1", checksum_xor=1
-):
-    """
-    Encode public key hash as bech32 encoded (segwit) address
-
-    >>> pubkeyhash_to_addr_bech32('21c1bc695a56f47991e95ff26856e50f78d3c118')
-    'bc1qy8qmc6262m68ny0ftlexs4h9paud8sgce3sf84'
-
-    Format of address is prefix/hrp + seperator + bech32 address + checksum
-
-    For more information see BIP173 proposal at https://github.com/bitcoin/bips/blob/master/bip-0173.mediawiki
-
-    :param pubkeyhash: Public key hash
-    :type pubkeyhash: str, bytes
-    :param prefix: Address prefix or Human-readable part. Default is 'bc' an abbreviation of Bitcoin. Use 'tb' for testnet.
-    :type prefix: str
-    :param witver: Witness version between 0 and 16
-    :type witver: int
-    :param separator: Separator char between hrp and data, should always be left to '1' otherwise it's not standard.
-    :type separator: str
-    :param checksum_xor: checksum 1 for bech32 v0 addresses and 0x2bc830a3 for bech32m v1+ addresses
-    :type checksum_xor: int
-
-    :return str: Bech32 encoded address
-    """
-
-    pubkeyhash = list(to_bytes(pubkeyhash))
-
-    # To simplify and speedup: assume pubkeyhash of size 20, 32 and 40 does not contain witness version and size byte
-    if len(pubkeyhash) not in [20, 32, 40]:
-        if pubkeyhash[0] != 0:
-            witver = pubkeyhash[0] - 0x50
-        if pubkeyhash[1] != len(pubkeyhash[2:]):
-            raise EncodingError("Incorrect pubkeyhash length")
-        pubkeyhash = pubkeyhash[2:]
-
-    if witver > 16:
-        raise EncodingError("Witness version must be between 0 and 16")
-
-    if checksum_xor == BECH32M_CONST and not witver:
-        witver = 1
-    elif witver > 0:
-        checksum_xor = BECH32M_CONST
-
-    data = [witver] + convertbits(pubkeyhash, 8, 5)
-
-    # Expand the HRP into values for checksum computation
-    hrp_expanded = [ord(x) >> 5 for x in prefix] + [0] + [ord(x) & 31 for x in prefix]
-    polymod = _bech32_polymod(hrp_expanded + data + [0, 0, 0, 0, 0, 0]) ^ checksum_xor
-    checksum = [(polymod >> 5 * (5 - i)) & 31 for i in range(6)]
-
-    return (
-        prefix
-        + separator
-        + _array_to_codestring(data, "bech32")
-        + _array_to_codestring(checksum, "bech32")
-    )
-
-
-def _bech32_polymod(values):
-    """
-    Internal function that computes the Bech32 checksum
-    """
-    generator = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
-    chk = 1
-    for value in values:
-        top = chk >> 25
-        chk = (chk & 0x1FFFFFF) << 5 ^ value
-        for i in range(5):
-            chk ^= generator[i] if ((top >> i) & 1) else 0
-    return chk
-
-
-def convertbits(data, frombits, tobits, pad=True):
-    """
-    'General power-of-2 base conversion'
-
-    Source: https://github.com/sipa/bech32/tree/master/ref/python
-
-    :param data: Data values to convert
-    :type data: list
-    :param frombits: Number of bits in source data
-    :type frombits: int
-    :param tobits: Number of bits in result data
-    :type tobits: int
-    :param pad: Use padding zero's or not. Default is True
-    :type pad: bool
-
-    :return list: Converted values
-    """
-    acc = 0
-    bits = 0
-    ret = []
-    maxv = (1 << tobits) - 1
-    max_acc = (1 << (frombits + tobits - 1)) - 1
-    for value in data:
-        if value < 0 or (value >> frombits):
-            return None
-        acc = ((acc << frombits) | value) & max_acc
-        bits += frombits
-        while bits >= tobits:
-            bits -= tobits
-            ret.append((acc >> bits) & maxv)
-    if pad:
-        if bits:
-            ret.append((acc << (tobits - bits)) & maxv)
-    elif bits >= frombits or ((acc << (tobits - bits)) & maxv):
-        return None
-    return ret
 
 
 def varstr(string):

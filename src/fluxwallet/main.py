@@ -57,16 +57,13 @@ if ENABLE_fluxwallet_LOGGING:
 
 def script_type_default(witness_type=None, multisig=False, locking_script=False):
     """
-    Determine default script type for provided witness type and key type combination used in this library.
+    Determine default script type for witness type and key type combination.
 
-    >>> script_type_default('segwit', locking_script=True)
-    'p2wpkh'
-
-    :param witness_type: Witness type used: standard, p2sh-segwit or segwit
+    :param witness_type: Witness type, only 'legacy' is supported for Flux
     :type witness_type: str
     :param multisig: Multi-signature key or not, default is False
     :type multisig: bool
-    :param locking_script: Limit search to locking_script. Specify False for locking scripts and True for unlocking scripts
+    :param locking_script: True for locking scripts, False for unlocking scripts
     :type locking_script: bool
 
     :return str: Default script type
@@ -78,36 +75,19 @@ def script_type_default(witness_type=None, multisig=False, locking_script=False)
         return "p2pkh" if locking_script else "sig_pubkey"
     elif witness_type == "legacy" and multisig:
         return "p2sh" if locking_script else "p2sh_multisig"
-    elif witness_type == "segwit" and not multisig:
-        return "p2wpkh" if locking_script else "sig_pubkey"
-    elif witness_type == "segwit" and multisig:
-        return "p2wsh" if locking_script else "p2sh_multisig"
-    elif witness_type == "p2sh-segwit" and not multisig:
-        return "p2sh" if locking_script else "p2sh_p2wpkh"
-    elif witness_type == "p2sh-segwit" and multisig:
-        return "p2sh" if locking_script else "p2sh_p2wsh"
     else:
         raise ValueError(
-            "Wallet and key type combination not supported: %s / %s"
-            % (witness_type, multisig)
+            "Only legacy witness type is supported. Got: %s" % witness_type
         )
 
 
 def get_encoding_from_witness(witness_type=None):
     """
-    Derive address encoding (base58 or bech32) from transaction witness type.
+    Derive address encoding from witness type. Flux only supports base58.
 
-    Returns 'base58' for legacy and p2sh-segwit witness type and 'bech32' for segwit
-
-    :param witness_type: Witness type: legacy, p2sh-segwit or segwit
+    :param witness_type: Witness type
     :type witness_type: str
 
     :return str:
     """
-
-    if witness_type == "segwit":
-        return "bech32"
-    elif witness_type in [None, "legacy", "p2sh-segwit"]:
-        return "base58"
-    else:
-        raise ValueError("Unknown witness type %s" % witness_type)
+    return "base58"

@@ -73,12 +73,9 @@ def get_unlocking_script_type(
     """
     Specify locking script type and get corresponding script type for unlocking script
 
-    >>> get_unlocking_script_type('p2wsh')
-    'p2sh_multisig'
-
-    :param locking_script_type: Locking script type. I.e.: p2pkh, p2sh, p2wpkh, p2wsh
+    :param locking_script_type: Locking script type. I.e.: p2pkh, p2sh
     :type locking_script_type: str
-    :param witness_type: Type of witness: legacy or segwit. Default is legacy
+    :param witness_type: Type of witness: legacy. Default is legacy
     :type witness_type: str
     :param multisig: Is multisig script or not? Default is False
     :type multisig: bool
@@ -86,9 +83,9 @@ def get_unlocking_script_type(
     :return str: Unlocking script type such as sig_pubkey or p2sh_multisig
     """
 
-    if locking_script_type in ["p2pkh", "p2wpkh"]:
+    if locking_script_type == "p2pkh":
         return "sig_pubkey"
-    elif locking_script_type == "p2wsh" or (witness_type == "legacy" and multisig):
+    elif multisig:
         return "p2sh_multisig"
     elif locking_script_type == "p2sh":
         if not multisig:
@@ -297,8 +294,6 @@ class Input:
         self.witness_type = witness_type
         if encoding is None:
             self.encoding = "base58"
-            if self.witness_type == "segwit":
-                self.encoding = "bech32"
         else:
             self.encoding = encoding
         self.valid = None
@@ -343,38 +338,14 @@ class Input:
                 self.script_type = self.script.script_types[0]
             elif self.script.script_types == ["signature_multisig", "multisig"]:
                 self.script_type = "p2sh_multisig"
-            # TODO: Check if this if is necessary
-            if "p2wpkh" in self.script.script_types:
-                self.script_type = "p2sh_p2wpkh"
-                self.witness_type = "p2sh-segwit"
-            elif "p2wsh" in self.script.script_types:
-                self.script_type = "p2sh_p2wsh"
-                self.witness_type = "p2sh-segwit"
         if self.unlocking_script_unsigned and not self.signatures:
             ls = Script.parse_bytes(self.unlocking_script_unsigned, strict=strict)
             self.public_hash = (
                 self.public_hash if not ls.public_hash else ls.public_hash
             )
-            if ls.script_types[0] in ["p2wpkh", "p2wsh"]:
-                self.witness_type = "segwit"
         self.sigs_required = sigs_required if sigs_required else 1
 
-        if self.script_type is None and self.witness_type is None and self.witnesses:
-            self.witness_type = "segwit"
-        if self.witness_type is None or self.witness_type == "legacy":
-            # if self.script_type in ['p2wpkh', 'p2wsh', 'p2sh_p2wpkh', 'p2sh_p2wsh']:
-            if self.script_type in ["p2wpkh", "p2wsh"]:
-                self.witness_type = "segwit"
-            elif self.script_type in ["p2sh_p2wpkh", "p2sh_p2wsh"]:
-                self.witness_type = "p2sh-segwit"
-            else:
-                self.witness_type = "legacy"
-        elif (
-            self.witness_type == "segwit"
-            and self.script_type == "sig_pubkey"
-            and encoding is None
-        ):
-            self.encoding = "bech32"
+        self.witness_type = "legacy"
         if not self.script_type:
             self.script_type = "sig_pubkey"
 
@@ -412,32 +383,17 @@ class Input:
                 if sig.hash_type:
                     self.hash_type = sig.hash_type
 
-        # fixme: p2wpkh == p2sh_p2wpkh
-        if (
-            self.script_type in ["sig_pubkey", "p2sh_p2wpkh", "p2wpkh"]
-            and self.witnesses
-            and not self.signatures
-            and self.script_type in ["sig_pubkey", "p2sh_p2wpkh"]
-            and len(self.witnesses) == 2
-            and b"\0" not in self.witnesses
-        ):
-            self.signatures = [Signature.parse_bytes(self.witnesses[0])]
-            self.hash_type = self.signatures[0].hash_type
-            self.keys = [Key(self.witnesses[1], network=self.network)]
-
         self.update_scripts(hash_type=self.hash_type)
 
     @classmethod
     def parse(
-        cls, raw, witness_type="segwit", index_n=0, strict=True, network=DEFAULT_NETWORK
+        cls, raw, index_n=0, strict=True, network=DEFAULT_NETWORK, **kwargs
     ):
         """
         Parse raw BytesIO string and return Input object
 
         :param raw: Input
         :type raw: BytesIO
-        :param witness_type: Specify witness/signature position: 'segwit' or 'legacy'. Derived from script if not specified.
-        :type witness_type: str
         :param index_n: Index number of input
         :type index_n: int
         :param strict: Raise exception when input is malformed, incomplete or not understood
@@ -455,20 +411,13 @@ class Input:
         output_n = raw.read(4)[::-1]
         unlocking_script_size = read_varbyteint(raw)
         unlocking_script = raw.read(unlocking_script_size)
-        # TODO - handle non-standard input script b'\1\0',
-        #  see tx 38cf5779d1c5ca32b79cd5052b54e824102e878f041607d3b962038f5a8cf1ed
-        # if unlocking_script_size == 1 and unlocking_script == b'\0':
-
-        inp_type = "legacy"
-        if witness_type == "segwit" and not unlocking_script_size:
-            inp_type = "segwit"
         sequence_number = raw.read(4)
 
         return Input(
             prev_txid=prev_hash,
             output_n=output_n,
             unlocking_script=unlocking_script,
-            witness_type=inp_type,
+            witness_type="legacy",
             sequence=sequence_number,
             index_n=index_n,
             strict=strict,
@@ -490,11 +439,7 @@ class Input:
 
         addr_data = b""
         unlock_script = b""
-        if self.script_type in [
-            "sig_pubkey",
-            "p2sh_p2wpkh",
-            "p2wpkh",
-        ]:  # fixme: p2wpkh == p2sh_p2wpkh
+        if self.script_type == "sig_pubkey":
             if not self.public_hash and self.keys:
                 self.public_hash = self.keys[0].hash160
             if not self.keys and not self.public_hash:
@@ -503,23 +448,16 @@ class Input:
             self.unlocking_script_unsigned = self.script_code
             addr_data = self.public_hash
             if self.signatures and self.keys:
-                self.witnesses = [
-                    self.signatures[0].as_der_encoded() if hash_type else b"",
-                    self.keys[0].public_byte,
-                ]
-                unlock_script = b"".join([bytes(varstr(w)) for w in self.witnesses])
+                unlock_script = b"".join(
+                    [
+                        bytes(varstr(self.signatures[0].as_der_encoded() if hash_type else b"")),
+                        bytes(varstr(self.keys[0].public_byte)),
+                    ]
+                )
             if not self.unlocking_script or self.strict:
-                if self.witness_type == "p2sh-segwit":
-                    self.unlocking_script = varstr(b"\0" + varstr(self.public_hash))
-                elif self.witness_type == "segwit":
-                    self.unlocking_script = b""
-                elif unlock_script != b"":
+                if unlock_script != b"":
                     self.unlocking_script = unlock_script
-        elif self.script_type in [
-            "p2sh_multisig",
-            "p2sh_p2wsh",
-            "p2wsh",
-        ]:  # fixme: p2sh_p2wsh == p2wsh
+        elif self.script_type == "p2sh_multisig":
             if not self.redeemscript and self.keys:
                 self.redeemscript = Script(
                     script_types=["multisig"],
@@ -527,10 +465,7 @@ class Input:
                     sigs_required=self.sigs_required,
                 ).serialize()
             if self.redeemscript:
-                if self.witness_type == "segwit" or self.witness_type == "p2sh-segwit":
-                    self.public_hash = hashlib.sha256(self.redeemscript).digest()
-                else:
-                    self.public_hash = hash160(self.redeemscript)
+                self.public_hash = hash160(self.redeemscript)
             addr_data = self.public_hash
             self.unlocking_script_unsigned = self.redeemscript
 
@@ -557,25 +492,8 @@ class Input:
                         sigs_required=self.sigs_required,
                         redeemscript=self.redeemscript,
                     )
-                    if self.witness_type in ["segwit", "p2sh-segwit"]:
-                        unlock_script = unlock_script_obj.serialize_list()
-                    else:
-                        unlock_script = unlock_script_obj.serialize()
-                if self.witness_type == "segwit":
-                    script_code = b""
-                    for k in self.keys:
-                        script_code += varstr(k.public_byte) + b"\xad\xab"
-                    if len(script_code) > 3:
-                        script_code = script_code[:-2] + b"\xac"
-                    self.script_code = script_code
-                    if signatures:
-                        self.witnesses = unlock_script
-                elif self.witness_type == "p2sh-segwit":
-                    self.unlocking_script = varstr(b"\0" + varstr(self.public_hash))
-                    self.script_code = self.unlocking_script
-                    if signatures:
-                        self.witnesses = unlock_script
-                elif unlock_script != b"" and self.strict:
+                    unlock_script = unlock_script_obj.serialize()
+                if unlock_script != b"" and self.strict:
                     self.unlocking_script = unlock_script
         elif self.script_type == "signature":
             if self.keys:
@@ -827,8 +745,6 @@ class Output(object):
                 if not self.script.script_types
                 else self.script.script_types[0]
             )
-            if self.script_type in ["p2wpkh", "p2wsh", "p2tr"]:
-                self.encoding = "bech32"
             self.public_hash = self.script.public_hash
             if self.script.keys:
                 self.public_key = self.script.keys[0].public_hex
@@ -863,13 +779,9 @@ class Output(object):
             self.public_hash = address_dict["public_key_hash_bytes"]
         if not self.encoding:
             self.encoding = "base58"
-            if self.script_type in ["p2wpkh", "p2wsh", "p2tr"]:
-                self.encoding = "bech32"
 
         if self.script_type is None:
             self.script_type = "p2pkh"
-            if self.encoding == "bech32":
-                self.script_type = "p2wpkh"
         # if self.public_hash and not self._address:
         #     self.address_obj = Address(hashed_data=self.public_hash, script_type=self.script_type,
         #                                encoding=self.encoding, network=self.network)
@@ -1233,9 +1145,9 @@ class BaseTransaction(ABC):
         self.change = 0
         self.calc_weight_units()
 
-        if self.witness_type not in ["legacy", "segwit"]:
+        if self.witness_type != "legacy":
             raise TransactionError(
-                "Please specify a valid witness type: legacy or segwit"
+                "Please specify a valid witness type: legacy"
             )
         if not self.txid:
             self.txid = self.signature_hash()[::-1].hex()
@@ -1942,10 +1854,7 @@ class BaseTransaction(ABC):
 
     def estimate_size(self, number_of_change_outputs=0):
         """
-        Get estimated vsize in for current transaction based on transaction type and number of inputs and outputs.
-
-        For old-style legacy transaction the vsize is the length of the transaction. In segwit transaction the
-        witness data has less weight. The formula used is: math.ceil(((est_size-witness_size) * 3 + est_size) / 4)
+        Get estimated vsize for current transaction based on transaction type and number of inputs and outputs.
 
         :param number_of_change_outputs: Number of change outputs, default is 0
         :type number_of_change_outputs: int
@@ -1956,34 +1865,21 @@ class BaseTransaction(ABC):
         # if self.input_total and self.output_total + self.fee == self.input_total:
         #     add_change_output = False
         est_size = 10
-        witness_size = 2
-        if self.witness_type != "legacy":
-            est_size += 2
         # TODO: if no inputs assume 1 input
         if not self.inputs:
             est_size += 125
-            witness_size += 72
         for inp in self.inputs:
             est_size += 40
             scr_size = 0
-            if inp.witness_type != "legacy":
-                est_size += 1
             if inp.unlocking_script and len(inp.signatures) >= inp.sigs_required:
                 scr_size += len(varstr(inp.unlocking_script))
-                if inp.witness_type == "p2sh-segwit":
-                    scr_size += sum([1 + len(w) for w in inp.witnesses])
             else:
                 if inp.script_type == "sig_pubkey":
                     scr_size += 107
                     if not inp.compressed:
                         scr_size += 33
-                    if inp.witness_type == "p2sh-segwit":
-                        scr_size += 24
-                # elif inp.script_type in ['p2sh_multisig', 'p2sh_p2wpkh', 'p2sh_p2wsh']:
                 elif inp.script_type == "p2sh_multisig":
                     scr_size += 9 + (len(inp.keys) * 34) + (inp.sigs_required * 72)
-                    if inp.witness_type == "p2sh-segwit":
-                        scr_size += 17 * inp.sigs_required
                 elif inp.script_type == "signature":
                     scr_size += 9 + 72
                 else:
@@ -1992,7 +1888,6 @@ class BaseTransaction(ABC):
                         % inp.script_type
                     )
             est_size += scr_size
-            witness_size += scr_size
         for outp in self.outputs:
             est_size += 8
             if outp.lock_script:
@@ -2008,36 +1903,21 @@ class BaseTransaction(ABC):
                 else False
             )
             co_size = 8
-            if not self.inputs or self.inputs[0].witness_type == "legacy":
-                co_size += 24 if is_multisig else 26
-            elif self.inputs[0].witness_type == "p2sh-segwit":
-                co_size += 24
-            else:
-                co_size += 33 if is_multisig else 23
+            co_size += 24 if is_multisig else 26
             est_size += number_of_change_outputs * co_size
         self.size = est_size
         self.vsize = est_size
-        if self.witness_type == "legacy":
-            return est_size
-        else:
-            self.vsize = math.ceil(
-                (((est_size - witness_size) * 3 + est_size) / 4) - 1.5
-            )
-            return self.vsize
+        return est_size
 
     def calc_weight_units(self):
         """
-        Calculate weight units and vsize for this Transaction. Weight units are used to determine fee.
+        Calculate weight units and vsize for this Transaction.
 
         :return int:
         """
         if not self.size:
             return None
-        witness_data_size = len(self.witness_data())
         wu = self.size * 4
-        if self.witness_type == "segwit" and witness_data_size > 1:
-            wu = wu - 6  # for segwit marker and flag
-            wu = wu - witness_data_size * 3
         self.vsize = math.ceil(wu / 4)
         return wu
 
@@ -2170,344 +2050,6 @@ class BaseTransaction(ABC):
     @abstractmethod
     def parse_bytesio(self):
         pass
-
-
-class BitcoinTransaction(BaseTransaction):
-    """
-    Transaction Class
-
-    Contains 1 or more Input class object with UTXO's to spent and 1 or more Output class objects with destinations.
-    Besides the transaction class contains a locktime and version.
-
-    Inputs and outputs can be included when creating the transaction, or can be added later with add_input and
-    add_output respectively.
-
-    A verify method is available to check if the transaction Inputs have valid unlocking scripts.
-
-    Each input in the transaction can be signed with the sign method provided a valid private key.
-    """
-
-    @classmethod
-    def parse_bytesio(cls, rawtx, strict=True, network=DEFAULT_NETWORK):
-        """
-        Parse a raw transaction and create a Transaction object
-
-        :param rawtx: Raw transaction string
-        :type rawtx: BytesIO
-        :param strict: Raise exception when transaction is malformed, incomplete or not understood
-        :type strict: bool
-        :param network: Network, leave empty for default network
-        :type network: str, Network
-
-        :return Transaction:
-        """
-        coinbase = False
-        flag = None
-        witness_type = "legacy"
-        network = network
-        if not isinstance(network, Network):
-            cls.network = Network(network)
-        raw_bytes = b""
-
-        try:
-            pos_start = rawtx.tell()
-        except AttributeError:
-            raise TransactionError(
-                "Provide raw transaction as BytesIO. Use parse, parse_bytes, parse_hex to parse "
-                "other data types"
-            )
-
-        version = rawtx.read(4)[::-1]
-        if rawtx.read(1) == b"\0":
-            flag = rawtx.read(1)
-            if flag == b"\1":
-                witness_type = "segwit"
-        else:
-            rawtx.seek(-1, 1)
-
-        n_inputs = read_varbyteint(rawtx)
-        inputs = []
-        for n in range(0, n_inputs):
-            inp = Input.parse(
-                rawtx,
-                index_n=n,
-                witness_type=witness_type,
-                strict=strict,
-                network=network,
-            )
-            if inp.prev_txid == 32 * b"\0":
-                coinbase = True
-            inputs.append(inp)
-
-        outputs = []
-        output_total = 0
-        n_outputs = read_varbyteint(rawtx)
-        for n in range(0, n_outputs):
-            o = Output.parse(rawtx, output_n=n, strict=strict, network=network)
-            outputs.append(o)
-            output_total += o.value
-        if not outputs:
-            raise TransactionError("Error no outputs found in this transaction")
-
-        if witness_type == "segwit":
-            for n in range(0, len(inputs)):
-                n_items = read_varbyteint(rawtx)
-                if not n_items:
-                    continue
-                script = Script()
-                for m in range(0, n_items):
-                    item_size = read_varbyteint(rawtx)
-                    witness = rawtx.read(item_size)
-                    inputs[n].witnesses.append(witness)
-                    s = Script.parse_bytes(varstr(witness), strict=strict)
-                    script += s
-
-                inputs[n].script = (
-                    script if not inputs[n].script else inputs[n].script + script
-                )
-                inputs[n].keys = script.keys
-                inputs[n].signatures = script.signatures
-                if (
-                    script.script_types[0][:13] == "p2sh_multisig"
-                    or script.script_types[0] == "signature_multisig"
-                ):  # , 'p2sh_p2wsh'
-                    inputs[n].script_type = "p2sh_multisig"
-                    inputs[n].redeemscript = inputs[n].witnesses[-1]
-                elif inputs[n].script_type == "p2wpkh":
-                    inputs[n].script_type = "p2sh_p2wpkh"
-                    inputs[n].witness_type = "p2sh-segwit"
-                elif (
-                    inputs[n].script_type == "p2wpkh"
-                    or inputs[n].script_type == "p2wsh"
-                ):
-                    inputs[n].script_type = "p2sh_p2wsh"
-                    inputs[n].witness_type = "p2sh-segwit"
-
-                inputs[n].update_scripts()
-
-        locktime = int.from_bytes(rawtx.read(4)[::-1], "big")
-        raw_len = len(raw_bytes)
-        if not raw_bytes:
-            pos_end = rawtx.tell()
-            raw_len = pos_end - pos_start
-            rawtx.seek(pos_start)
-            raw_bytes = rawtx.read(raw_len)
-
-        return BitcoinTransaction(
-            inputs=inputs,
-            outputs=outputs,
-            locktime=locktime,
-            version=version,
-            network=network,
-            size=raw_len,
-            output_total=output_total,
-            coinbase=coinbase,
-            flag=flag,
-            witness_type=witness_type,
-            rawtx=raw_bytes,
-        )
-
-    def __repr__(self):
-        return (
-            "<BitcoinTransaction(id=%s, inputs=%d, outputs=%d, status=%s, network=%s)>"
-            % (
-                self.txid,
-                len(self.inputs),
-                len(self.outputs),
-                self.status,
-                self.network.name,
-            )
-        )
-
-    def signature_hash(
-        self, sign_id=None, hash_type=SIGHASH_ALL, witness_type=None, as_hex=False
-    ):
-        """
-        Double SHA256 Hash of Transaction signature
-
-        :param sign_id: Index of input to sign
-        :type sign_id: int
-        :param hash_type: Specific hash type, default is SIGHASH_ALL
-        :type hash_type: int
-        :param witness_type: Legacy or Segwit witness type? Leave empty to use Transaction witness type
-        :type witness_type: str
-        :param as_hex: Return value as hexadecimal string. Default is False
-        :type as_hex: bool
-
-        :return bytes: Transaction signature hash
-        """
-        return double_sha256(
-            self.signature(sign_id, hash_type, witness_type), as_hex=as_hex
-        )
-
-    def signature(self, sign_id=None, hash_type=SIGHASH_ALL, witness_type=None):
-        """
-        Serializes transaction and calculates signature for Legacy or Segwit transactions
-
-        :param sign_id: Index of input to sign
-        :type sign_id: int
-        :param hash_type: Specific hash type, default is SIGHASH_ALL
-        :type hash_type: int
-        :param witness_type: Legacy or Segwit witness type? Leave empty to use Transaction witness type
-        :type witness_type: str
-
-        :return bytes: Transaction signature
-        """
-        if witness_type is None:
-            witness_type = self.witness_type
-        if witness_type == "legacy" or sign_id is None:
-            return self.raw(sign_id, hash_type, "legacy")
-        elif witness_type in ["segwit", "p2sh-segwit"]:
-            return self.signature_segwit(sign_id, hash_type)
-        else:
-            raise TransactionError("Witness_type %s not supported" % self.witness_type)
-
-    def signature_segwit(self, sign_id, hash_type=SIGHASH_ALL):
-        """
-        Serialize transaction signature for segregated witness transaction
-
-        :param sign_id: Index of input to sign
-        :type sign_id: int
-        :param hash_type: Specific hash type, default is SIGHASH_ALL
-        :type hash_type: int
-
-        :return bytes: Segwit transaction signature
-        """
-        assert self.witness_type == "segwit"
-        prevouts_serialized = b""
-        sequence_serialized = b""
-        outputs_serialized = b""
-        hash_prevouts = b"\0" * 32
-        hash_sequence = b"\0" * 32
-        hash_outputs = b"\0" * 32
-
-        for i in self.inputs:
-            prevouts_serialized += i.prev_txid[::-1] + i.output_n[::-1]
-            sequence_serialized += i.sequence.to_bytes(4, "little")
-        if not hash_type & SIGHASH_ANYONECANPAY:
-            hash_prevouts = double_sha256(prevouts_serialized)
-            if (hash_type & 0x1F) != SIGHASH_SINGLE and (
-                hash_type & 0x1F
-            ) != SIGHASH_NONE:
-                hash_sequence = double_sha256(sequence_serialized)
-        if (hash_type & 0x1F) != SIGHASH_SINGLE and (hash_type & 0x1F) != SIGHASH_NONE:
-            for o in self.outputs:
-                outputs_serialized += int(o.value).to_bytes(8, "little")
-                outputs_serialized += varstr(o.lock_script)
-            hash_outputs = double_sha256(outputs_serialized)
-        elif (hash_type & 0x1F) != SIGHASH_SINGLE and sign_id < len(self.outputs):
-            outputs_serialized += int(self.outputs[sign_id].value).to_bytes(8, "little")
-            outputs_serialized += varstr(self.outputs[sign_id].lock_script)
-            hash_outputs = double_sha256(outputs_serialized)
-
-        is_coinbase = self.inputs[sign_id].script_type == "coinbase"
-        if not self.inputs[sign_id].value and not is_coinbase:
-            raise TransactionError(
-                "Need value of input %d to create transaction signature, value can not be 0"
-                % sign_id
-            )
-
-        if not self.inputs[sign_id].redeemscript:
-            self.inputs[sign_id].redeemscript = self.inputs[sign_id].script_code
-
-        if (
-            (
-                not self.inputs[sign_id].redeemscript
-                or self.inputs[sign_id].redeemscript == b"\0"
-            )
-            and self.inputs[sign_id].redeemscript != "unknown"
-            and not is_coinbase
-        ):
-            raise TransactionError("Redeem script missing")
-
-        ser_tx = (
-            self.version[::-1]
-            + hash_prevouts
-            + hash_sequence
-            + self.inputs[sign_id].prev_txid[::-1]
-            + self.inputs[sign_id].output_n[::-1]
-            + varstr(self.inputs[sign_id].redeemscript)
-            + int(self.inputs[sign_id].value).to_bytes(8, "little")
-            + self.inputs[sign_id].sequence.to_bytes(4, "little")
-            + hash_outputs
-            + self.locktime.to_bytes(4, "little")
-            + hash_type.to_bytes(4, "little")
-        )
-        return ser_tx
-
-    def raw(self, sign_id=None, hash_type=SIGHASH_ALL, witness_type=None):
-        """
-        Serialize raw transaction
-
-        Return transaction with signed inputs if signatures are available
-
-        :param sign_id: Create raw transaction which can be signed by transaction with this input ID
-        :type sign_id: int, None
-        :param hash_type: Specific hash type, default is SIGHASH_ALL
-        :type hash_type: int
-        :param witness_type: Serialize transaction with other witness type then default. Use to create legacy raw transaction for segwit transaction to create transaction signature ID's
-        :type witness_type: str
-
-        :return bytes:
-        """
-        if witness_type is None:
-            witness_type = self.witness_type
-
-        r = self.version[::-1]
-        if sign_id is None and witness_type == "segwit":
-            r += b"\x00"  # marker (BIP 141)
-            r += b"\x01"  # flag (BIP 141)
-
-        r += int_to_varbyteint(len(self.inputs))
-        r_witness = b""
-
-        for i in self.inputs:
-            r += i.prev_txid[::-1] + i.output_n[::-1]
-            if i.witnesses and i.witness_type != "legacy":
-                r_witness += int_to_varbyteint(len(i.witnesses)) + b"".join(
-                    [bytes(varstr(w)) for w in i.witnesses]
-                )
-            else:
-                r_witness += b"\0"
-            if sign_id is None:
-                r += varstr(i.unlocking_script)
-            elif sign_id == i.index_n:
-                r += varstr(i.unlocking_script_unsigned)
-            else:
-                r += b"\0"
-            r += i.sequence.to_bytes(4, "little")
-
-        r += int_to_varbyteint(len(self.outputs))
-        for o in self.outputs:
-            if o.value < 0:
-                raise TransactionError("Output value < 0 not allowed")
-            r += int(o.value).to_bytes(8, "little")
-            r += varstr(o.lock_script)
-
-        if sign_id is None and witness_type == "segwit":
-            r += r_witness
-
-        r += self.locktime.to_bytes(4, "little")
-        if sign_id is not None:
-            r += hash_type.to_bytes(4, "little")
-        else:
-            if not self.size and b"" not in [i.unlocking_script for i in self.inputs]:
-                self.size = len(r)
-                self.calc_weight_units()
-        return r
-
-    def witness_data(self):
-        """
-        Get witness data for all inputs of this transaction
-
-        :return bytes:
-        """
-        witness_data = b""
-        for i in self.inputs:
-            witness_data += int_to_varbyteint(len(i.witnesses)) + b"".join(
-                [bytes(varstr(w)) for w in i.witnesses]
-            )
-        return witness_data
 
 
 class FluxTransaction(BaseTransaction):

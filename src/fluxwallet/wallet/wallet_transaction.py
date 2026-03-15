@@ -31,7 +31,6 @@ from fluxwallet.scripts import Script
 from fluxwallet.services.services import Service
 from fluxwallet.transactions import (
     BaseTransaction,
-    BitcoinTransaction,
     FluxTransaction,
     Input,
     Output,
@@ -47,7 +46,7 @@ _logger = logging.getLogger(__name__)
 #     OUTBOUND = "OUTBOUND"
 
 
-GenericTransaction = TypeVar("GenericTransaction", FluxTransaction, BitcoinTransaction)
+GenericTransaction = TypeVar("GenericTransaction", bound=FluxTransaction)
 
 
 class WalletTransaction:
@@ -292,13 +291,7 @@ class WalletTransaction:
                 )
             )
 
-        match network.name:
-            case "flux":
-                klass = FluxTransaction
-            case _:
-                klass = BitcoinTransaction
-
-        tx = klass(
+        tx = FluxTransaction(
             inputs=inputs,
             outputs=outputs,
             locktime=db_tx.locktime,

@@ -46,7 +46,6 @@ from fluxwallet.scripts import Script
 from fluxwallet.services.services import Service
 from fluxwallet.transactions import (
     BaseTransaction,
-    BitcoinTransaction,
     FluxTransaction,
     Input,
     Output,
@@ -4326,13 +4325,7 @@ class Wallet:
         # Create transaction and add outputs
         amount_total_output = 0
 
-        match network:
-            case "flux":
-                Klass = FluxTransaction
-            case _:
-                Klass = BitcoinTransaction
-
-        tx = Klass(
+        tx = FluxTransaction(
             network=network,
             locktime=locktime,
             expiry_height=expiry_height,

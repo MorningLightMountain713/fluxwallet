@@ -91,7 +91,6 @@ SEQUENCE_ENABLE_LOCKTIME = 0xFFFFFFFE
 SEQUENCE_REPLACE_BY_FEE = 0xFFFFFFFD
 
 SIGNATURE_VERSION_STANDARD = 0
-SIGNATURE_VERSION_SEGWIT = 1
 
 # Mnemonics
 DEFAULT_LANGUAGE = "english"
@@ -134,10 +133,8 @@ elif locale.getpreferredencoding() != "UTF-8":
     )
 
 # Keys / Addresses
-SUPPORTED_ADDRESS_ENCODINGS = ["base58", "bech32"]
-ENCODING_BECH32_PREFIXES = ["bc", "tb", "ltc", "tltc", "tdash", "tdash", "blt"]
+SUPPORTED_ADDRESS_ENCODINGS = ["base58"]
 DEFAULT_WITNESS_TYPE = "legacy"
-BECH32M_CONST = 0x2BC830A3
 
 # Wallets
 WALLET_KEY_STRUCTURES = [
@@ -177,11 +174,11 @@ WALLET_KEY_STRUCTURES = [
     },
     {
         "purpose": 48,
-        "script_type": "p2sh-p2wsh",
-        "witness_type": "p2sh-segwit",
+        "script_type": "p2sh",
+        "witness_type": "legacy",
         "multisig": True,
         "encoding": "base58",
-        "description": "Segwit multisig wallet using pay-to-wallet-script-hash scripts nested in p2sh scripts",
+        "description": "Multisig wallet using BIP48 with pay-to-script-hash (t3 addresses)",
         "key_path": [
             "m",
             "purpose'",
@@ -192,64 +189,6 @@ WALLET_KEY_STRUCTURES = [
             "address_index",
         ],
     },
-    {
-        "purpose": 48,
-        "script_type": "p2wsh",
-        "witness_type": "segwit",
-        "multisig": True,
-        "encoding": "bech32",
-        "description": "Segwit multisig wallet using native segwit pay-to-wallet-script-hash scripts",
-        "key_path": [
-            "m",
-            "purpose'",
-            "coin_type'",
-            "account'",
-            "script_type'",
-            "change",
-            "address_index",
-        ],
-    },
-    {
-        "purpose": 49,
-        "script_type": "p2sh-p2wpkh",
-        "witness_type": "p2sh-segwit",
-        "multisig": False,
-        "encoding": "base58",
-        "description": "Segwit wallet using pay-to-wallet-public-key-hash scripts nested in p2sh scripts",
-        "key_path": [
-            "m",
-            "purpose'",
-            "coin_type'",
-            "account'",
-            "change",
-            "address_index",
-        ],
-    },
-    {
-        "purpose": 84,
-        "script_type": "p2wpkh",
-        "witness_type": "segwit",
-        "multisig": False,
-        "encoding": "bech32",
-        "description": "Segwit multisig wallet using native segwit pay-to-wallet-public-key-hash scripts",
-        "key_path": [
-            "m",
-            "purpose'",
-            "coin_type'",
-            "account'",
-            "change",
-            "address_index",
-        ],
-    },
-    # {
-    #     'purpose': 86,
-    #     'script_type': 'p2tr',
-    #     'witness_type': 'segwit',
-    #     'multisig': False,
-    #     'encoding': 'bech32',
-    #     'description': 'Taproot single key wallet using P2TR transactions',
-    #     'key_path': ["m", "purpose'", "coin_type'", "account'", "change", "address_index"]
-    # },
 ]
 
 # UNITTESTS

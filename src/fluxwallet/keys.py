@@ -74,8 +74,8 @@ def check_network_and_key(
     this method tries to extract the network from the key. If no network can be extracted from the key the
     default network will be returned.
 
-    >>> check_network_and_key('L4dTuJf2ceEdWDvCPsLhYf8GiiuYqXtqfbcKdC21BPDvEM1ykJRC')
-    'bitcoin'
+    >>> check_network_and_key('5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ')
+    'flux'
 
     A BKeyError will be raised if key does not correspond with network or if multiple network are found.
 
@@ -85,7 +85,7 @@ def check_network_and_key(
     :type network: str, None
     :param kf_networks: Optional list of networks which is returned by get_key_format. If left empty the get_key_format function will be called.
     :type kf_networks: list, None
-    :param default_network: Specify different default network, leave empty for default (bitcoin)
+    :param default_network: Specify different default network, leave empty for default
     :type default_network: str, None
 
     :return str: Network name
@@ -123,14 +123,8 @@ def get_key_format(key, is_private=None):
 
     This method does not validate if a key is valid.
 
-    >>> get_key_format('L4dTuJf2ceEdWDvCPsLhYf8GiiuYqXtqfbcKdC21BPDvEM1ykJRC')
-    {'format': 'wif_compressed', 'networks': ['bitcoin', 'regtest'], 'is_private': True, 'script_types': [], 'witness_types': ['legacy'], 'multisig': [False]}
-
     >>> get_key_format('becc7ac3b383cd609bd644aa5f102a811bac49b6a34bbd8afe706e32a9ac5c5e')
     {'format': 'hex', 'networks': None, 'is_private': True, 'script_types': [], 'witness_types': ['legacy'], 'multisig': [False]}
-
-    >>> get_key_format('Zpub6vZyhw1ShkEwNxtqfjk7jiwoEbZYMJdbWLHvEwo6Ns2fFc9rdQn3SerYFQXYxtZYbA8a1d83shW3g4WbsnVsymy2L8m7wpeApiuPxug3ARu')
-    {'format': 'hdkey_public', 'networks': ['bitcoin', 'regtest'], 'is_private': False, 'script_types': ['p2wsh'], 'witness_types': ['segwit'], 'multisig': [True]}
 
     :param key: Any private or public key
     :type key: str, int, bytes
@@ -264,14 +258,14 @@ def deserialize_address(address, encoding=None, network=None):
 
     If more networks and or script types are found you can find these in the 'networks' field.
 
-    >>> deserialize_address('1Khyc5eUddbhYZ8bEZi9wiN8TrmQ8uND4j')
-    {'address': '1Khyc5eUddbhYZ8bEZi9wiN8TrmQ8uND4j', 'encoding': 'base58', 'public_key_hash': 'cd322766c02e7c37c3e3f9b825cd41ffbdcd17d7', 'public_key_hash_bytes': b"\\xcd2'f\\xc0.|7\\xc3\\xe3\\xf9\\xb8%\\xcdA\\xff\\xbd\\xcd\\x17\\xd7", 'prefix': b'\\x00', 'network': 'bitcoin', 'script_type': 'p2pkh', 'witness_type': 'legacy', 'networks': ['bitcoin', 'regtest'], 'witver': None}
+    >>> deserialize_address('t1UYux2gMjCkyENfMgdKoQ7rdDMvMHa3uR8')
+    {'address': 't1UYux2gMjCkyENfMgdKoQ7rdDMvMHa3uR8', 'encoding': 'base58', 'public_key_hash': '...', 'public_key_hash_bytes': b'...', 'prefix': b'\\x1c\\xb8', 'network': 'flux', 'script_type': 'p2pkh', 'witness_type': 'legacy', 'networks': ['flux'], 'witver': None}
 
-    :param address: A base58 or bech32 encoded address
+    :param address: A base58 encoded address
     :type address: str
-    :param encoding: Encoding scheme used for address encoding. Attempts to guess encoding if not specified.
+    :param encoding: Encoding scheme used for address encoding. Default is base58.
     :type encoding: str
-    :param network: Specify network filter, i.e.: bitcoin, testnet, litecoin, etc. Wil trigger check if address is valid for this network
+    :param network: Specify network filter, i.e.: flux, etc. Will trigger check if address is valid for this network
     :type network: str
 
     :return dict: with information about this address
@@ -333,64 +327,33 @@ def deserialize_address(address, encoding=None, network=None):
                     "networks": networks,
                     "witver": None,
                 }
-    if encoding == "bech32" or encoding is None:
-        try:
-            pkh_incl = addr_bech32_to_pubkeyhash(address, include_witver=True)
-            public_key_hash = pkh_incl[2:]
-            witver = pkh_incl[0] - 0x50 if pkh_incl[0] else 0
-            prefix = address[: address.rfind("1")]
-            networks = network_by_value("prefix_bech32", prefix)
-            witness_type = "segwit" if not witver else "taproot"
-            if len(public_key_hash) == 20:
-                script_type = "p2wpkh"
-            else:
-                script_type = "p2wsh" if not witver else "p2tr"
-            return {
-                "address": address,
-                "encoding": "bech32",
-                "public_key_hash": "" if not public_key_hash else public_key_hash.hex(),
-                "public_key_hash_bytes": public_key_hash,
-                "prefix": prefix,
-                "network": "" if not networks else networks[0],
-                "script_type": script_type,
-                "witness_type": witness_type,
-                "networks": networks,
-                "witver": witver,
-            }
-        except EncodingError as err:
-            raise EncodingError("Invalid address %s: %s" % (address, err))
-    else:
-        raise EncodingError(
-            "Address %s is not in specified encoding %s" % (address, encoding)
-        )
+    raise EncodingError(
+        "Address %s could not be deserialized with encoding %s" % (address, encoding)
+    )
 
 
 def addr_convert(addr, prefix, encoding=None, to_encoding=None):
     """
-    Convert address to another encoding and/or address with another prefix.
-
-    >>> addr_convert('1GMDUKLom6bJuY37RuFNc6PHv1rv2Hziuo', prefix='bc', to_encoding='bech32')
-    'bc1q4pwfmstmw8q80nxtxud2h42lev9xzcjqwqyq7t'
+    Convert address to another address with another prefix.
 
     :param addr: Base58 address
     :type addr: str
     :param prefix: New address prefix
     :type prefix: str, bytes
-    :param encoding: Encoding of original address: base58 or bech32. Leave empty to extract from address
+    :param encoding: Encoding of original address. Default is base58.
     :type encoding: str
-    :param to_encoding: Encoding of converted address: base58 or bech32. Leave empty use same encoding as original address
+    :param to_encoding: Encoding of converted address. Default is base58.
     :type to_encoding: str
 
     :return str: New converted address
     """
 
     if encoding is None:
-        da = deserialize_address(addr)
-        encoding = da["encoding"]
+        encoding = "base58"
     pkh = addr_to_pubkeyhash(addr, encoding=encoding)
     if to_encoding is None:
-        to_encoding = encoding
-    if isinstance(prefix, TYPE_TEXT) and to_encoding == "base58":
+        to_encoding = "base58"
+    if isinstance(prefix, TYPE_TEXT):
         prefix = to_hexstring(prefix)
     return pubkeyhash_to_addr(pkh, prefix=prefix, encoding=to_encoding)
 
@@ -411,8 +374,8 @@ def path_expand(
     """
     Create key path. Specify part of key path and path settings
 
-    >>> path_expand([10, 20], witness_type='segwit')
-    ['m', "84'", "0'", "0'", '10', '20']
+    >>> path_expand([10, 20], witness_type='legacy')
+    ['m', "44'", "0'", "0'", '10', '20']
 
     :param path: Part of path, for example [0, 2] for change=0 and address_index=2
     :type path: list, str
@@ -430,7 +393,7 @@ def path_expand(
     :type address_index: int
     :param change: Change key = 1 or normal = 0, normally provided to 'path' argument
     :type change: int
-    :param witness_type: Witness type for paths with a script ID, specify 'p2sh-segwit' or 'segwit'
+    :param witness_type: Witness type, only 'legacy' is supported for Flux
     :type witness_type: str
     :param multisig: Is path for multisig keys?
     :type multisig: bool
@@ -480,8 +443,7 @@ def path_expand(
         new_path = deepcopy(path)
 
     # Replace variable names in path with corresponding values
-    # network, account_id, _ = self._get_account_defaults(network, account_id)
-    script_type_id = 1 if witness_type == "p2sh-segwit" else 2
+    script_type_id = 0
     var_defaults = {
         "network": network,
         "account": account_id,
@@ -538,17 +500,13 @@ class Address(object):
     ):
         """
         Import an address to the Address class. Specify network if available, otherwise it will be
-        derived form the address.
-
-        >>> addr = Address.parse('bc1qyftqrh3hm2yapnhh0ukaht83d02a7pda8l5uhkxk9ftzqsmyu7pst6rke3')
-        >>> addr.as_dict()
-        {'network': 'bitcoin', '_data': None, 'script_type': 'p2wsh', 'encoding': 'bech32', 'compressed': None, 'witver': 0, 'witness_type': 'segwit', 'depth': None, 'change': None, 'address_index': None, 'prefix': 'bc', 'redeemscript': '', '_hashed_data': None, 'address': 'bc1qyftqrh3hm2yapnhh0ukaht83d02a7pda8l5uhkxk9ftzqsmyu7pst6rke3', 'address_orig': 'bc1qyftqrh3hm2yapnhh0ukaht83d02a7pda8l5uhkxk9ftzqsmyu7pst6rke3'}
+        derived from the address.
 
         :param address: Address to import
         :type address: str
         :param compressed: Is key compressed or not, default is None
         :type compressed: bool
-        :param encoding: Address encoding. Default is base58 encoding, for native segwit addresses specify bech32 encoding. Leave empty to derive from address
+        :param encoding: Address encoding. Default is base58 encoding.
         :type encoding: str
         :param depth: Level of depth in BIP32 key path
         :type depth: int
@@ -556,15 +514,15 @@ class Address(object):
         :type change: int
         :param address_index: Index of address. Used in BIP32 key paths
         :type address_index: int
-        :param network: Specify network filter, i.e.: bitcoin, testnet, litecoin, etc. Wil trigger check if address is valid for this network
+        :param network: Specify network filter, i.e.: flux, etc. Will trigger check if address is valid for this network
         :type network: str
         :param network_overrides: Override network settings for specific prefixes, i.e.: {"prefix_address_p2sh": "32"}. Used by settings in providers.json
         :type network_overrides: dict
 
         :return Address:
         """
-        if encoding is None and address[:3].split("1")[0] in ENCODING_BECH32_PREFIXES:
-            encoding = "bech32"
+        if encoding is None:
+            encoding = "base58"
         addr_dict = deserialize_address(address, encoding=encoding, network=network)
         public_key_hash_bytes = addr_dict["public_key_hash_bytes"]
         prefix = addr_dict["prefix"]
@@ -602,10 +560,6 @@ class Address(object):
         """
         Initialize an Address object. Specify a public key, redeemscript or a hash.
 
-        >>> addr = Address('03715219f51a2681b7642d1e0e35f61e5288ff59b87d275be9eaf1a5f481dcdeb6', encoding='bech32', script_type='p2wsh')
-        >>> addr.address
-        'bc1qaehsuffn0stxmugx3z69z9hm6gnjd9qzeqlfv92cpf5adw63x4tsfl7vwl'
-
         :param data: Public key, redeem script or other type of script.
         :type data: str, bytes
         :param hashed_data: Hash of a public key or script. Will be generated if 'data' parameter is provided
@@ -614,11 +568,11 @@ class Address(object):
         :type prefix: str, bytes
         :param script_type: Type of script, i.e. p2sh or p2pkh.
         :type script_type: str
-        :param encoding: Address encoding. Default is base58 encoding, for native segwit addresses specify bech32 encoding
+        :param encoding: Address encoding. Default is base58 encoding.
         :type encoding: str
-        :param witness_type: Specify 'legacy', 'segwit' or 'p2sh-segwit'. Legacy for old-style bitcoin addresses, segwit for native segwit addresses and p2sh-segwit for segwit embedded in a p2sh script. Leave empty to derive automatically from script type if possible
+        :param witness_type: Witness type. Only 'legacy' is supported for Flux.
         :type witness_type: str
-        :param network: Bitcoin, testnet, litecoin or other network
+        :param network: Flux network
         :type network: str, Network
         :param network_overrides: Override network settings for specific prefixes, i.e.: {"prefix_address_p2sh": "32"}. Used by settings in providers.json
         :type network_overrides: dict
@@ -638,61 +592,30 @@ class Address(object):
         self.compressed = compressed
         self.witver = 0
         if witness_type is None:
-            if self.script_type in ["p2wpkh", "p2wsh"]:
-                witness_type = "segwit"
-            elif self.script_type in ["p2sh_p2wpkh", "p2sh_p2wsh"]:
-                witness_type = "p2sh-segwit"
-            elif self.script_type == "p2tr":
-                witness_type = "taproot"
-                self.witver = 1
+            witness_type = "legacy"
         self.witness_type = witness_type
         self.depth = depth
         self.change = change
         self.address_index = address_index
 
         if self.encoding is None:
-            if (
-                self.script_type in ["p2wpkh", "p2wsh", "p2tr"]
-                or self.witness_type == "segwit"
-            ):
-                self.encoding = "bech32"
-            else:
-                self.encoding = "base58"
+            self.encoding = "base58"
         self.hash_bytes = to_bytes(hashed_data)
         self.prefix = prefix
         self.redeemscript = b""
         if not self.hash_bytes:
-            if (
-                self.encoding == "bech32"
-                and self.script_type in ["p2sh", "p2sh_multisig", "p2tr"]
-            ) or self.script_type in ["p2wsh", "p2sh_p2wsh"]:
-                self.hash_bytes = hashlib.sha256(self.data_bytes).digest()
-            else:
-                self.hash_bytes = hash160(self.data_bytes)
+            self.hash_bytes = hash160(self.data_bytes)
         self._hashed_data = None
         if self.encoding == "base58":
             if self.script_type is None:
                 self.script_type = "p2pkh"
-            if self.witness_type == "p2sh-segwit":
-                self.redeemscript = b"\0" + varstr(self.hash_bytes)
-                # overwrite hash_bytes with hash of redeemscript
-                self.hash_bytes = hash160(self.redeemscript)
             if self.prefix is None:
-                if (
-                    self.script_type
-                    in ["p2sh", "p2sh_p2wpkh", "p2sh_p2wsh", "p2sh_multisig"]
-                    or self.witness_type == "p2sh-segwit"
-                ):
+                if self.script_type in ["p2sh", "p2sh_multisig"]:
                     self.prefix = self.network.prefix_address_p2sh
                 else:
                     self.prefix = self.network.prefix_address
             else:
                 self.prefix = to_bytes(prefix)
-        elif self.encoding == "bech32":
-            if self.script_type is None:
-                self.script_type = "p2wpkh"
-            if self.prefix is None:
-                self.prefix = self.network.prefix_bech32
         else:
             raise BKeyError("Encoding %s not supported" % self.encoding)
         self.address = pubkeyhash_to_addr(
@@ -766,7 +689,7 @@ class Address(object):
 
 class Key(object):
     """
-    Class to generate, import and convert public cryptographic key pairs used for bitcoin.
+    Class to generate, import and convert public cryptographic key pairs.
 
     If no key is specified when creating class a cryptographically secure Private Key is
     generated using the os.urandom() function.
@@ -779,7 +702,7 @@ class Key(object):
 
         :param wif: Private key in WIF format
         :type wif: str
-        :param network: Bitcoin, testnet, litecoin or other network
+        :param network: Network name
         :type network: str, Network
 
         :return Key:
@@ -826,7 +749,7 @@ class Key(object):
 
         :param import_key: If specified import given private or public key. If not specified a new private key is generated.
         :type import_key: str, int, bytes
-        :param network: Bitcoin, testnet, litecoin or other network
+        :param network: Network name
         :type network: str, Network
         :param compressed: Is key compressed or not, default is True
         :type compressed: bool
@@ -1272,10 +1195,10 @@ class Key(object):
         :type prefix: str, bytes
         :param script_type: Type of script, i.e. p2sh or p2pkh.
         :type script_type: str
-        :param encoding: Address encoding. Default is base58 encoding, for segwit you can specify bech32 encoding
+        :param encoding: Address encoding. Default is base58 encoding.
         :type encoding: str
 
-        :return str: Base58 or Bech32 encoded address
+        :return str: Base58 encoded address
         """
         if (self.compressed and compressed is None) or compressed:
             data = self.public_byte
@@ -1288,10 +1211,6 @@ class Key(object):
                 encoding = self._address_obj.encoding
             else:
                 encoding = "base58"
-        if not self.compressed and encoding == "bech32":
-            raise BKeyError(
-                "Uncompressed keys are non-standard for segwit/bech32 encoded addresses"
-            )
         if self._address_obj and script_type is None:
             script_type = self._address_obj.script_type
         if not (
@@ -1317,7 +1236,7 @@ class Key(object):
         :type prefix: str, bytes
         :param script_type: Type of script, i.e. p2sh or p2pkh.
         :type script_type: str
-        :param encoding: Address encoding. Default is base58 encoding, for segwit you can specify bech32 encoding
+        :param encoding: Address encoding. Default is base58 encoding.
         :type encoding: str
 
         :return str: Base58 encoded address
@@ -1386,9 +1305,9 @@ class HDKey(Key):
         :type network: str, Network
         :param compressed: Is key compressed or not, default is True
         :type compressed: bool
-        :param encoding: Encoding used for address, i.e.: base58 or bech32. Default is base58 or derive from witness type
+        :param encoding: Encoding used for address. Default is base58.
         :type encoding: str
-        :param witness_type: Witness type used when creating scripts: legacy, p2sh-segwit or segwit.
+        :param witness_type: Witness type used when creating scripts. Only 'legacy' is supported.
         :type witness_type: str
         :param multisig: Specify if key is part of multisig wallet, used when creating key representations such as WIF and addresses
         :type multisig: bool
@@ -1439,11 +1358,11 @@ class HDKey(Key):
         :type key_type: str
         :param compressed: Is key compressed or not, default is True
         :type compressed: bool
-        :param encoding: Encoding used for address, i.e.: base58 or bech32. Default is base58 or derive from witness type
+        :param encoding: Encoding used for address. Default is base58.
         :type encoding: str
-        :param witness_type: Witness type used when creating scripts: legacy, p2sh-segwit or segwit.
+        :param witness_type: Witness type used when creating scripts. Only 'legacy' is supported.
         :type witness_type: str
-        :param multisig: Specify if key is part of multisig wallet, used when creating key representations such as WIF and addreses
+        :param multisig: Specify if key is part of multisig wallet, used when creating key representations such as WIF and addresses
         :type multisig: bool
 
         :return HDKey:
@@ -1576,11 +1495,11 @@ class HDKey(Key):
         :type password: str
         :param compressed: Is key compressed or not, default is True
         :type compressed: bool
-        :param encoding: Encoding used for address, i.e.: base58 or bech32. Default is base58 or derive from witness type
+        :param encoding: Encoding used for address. Default is base58.
         :type encoding: str
-        :param witness_type: Witness type used when creating scripts: legacy, p2sh-segwit or segwit.
+        :param witness_type: Witness type used when creating scripts. Only 'legacy' is supported.
         :type witness_type: str
-        :param multisig: Specify if key is part of multisig wallet, used when creating key representations such as WIF and addreses
+        :param multisig: Specify if key is part of multisig wallet, used when creating key representations such as WIF and addresses
         :type multisig: bool
 
         :return HDKey:
@@ -1819,7 +1738,7 @@ class HDKey(Key):
         :type child_index: int
         :param prefix: Specify version prefix in hexstring or bytes. Normally doesn't need to be specified, method uses default prefix from network settings
         :type prefix: str, bytes
-        :param witness_type: Specify witness type, default is legacy. Use 'segwit' for segregated witness.
+        :param witness_type: Specify witness type, default is legacy.
         :type witness_type: str
         :param multisig: Key is part of a multisignature wallet?
         :type multisig: bool
@@ -1882,7 +1801,7 @@ class HDKey(Key):
 
         :param prefix: Specify version prefix in hexstring or bytes. Normally doesn't need to be specified, method uses default prefix from network settings
         :type prefix: str, bytes
-        :param witness_type: Specify witness type, default is legacy. Use 'segwit' for segregated witness.
+        :param witness_type: Specify witness type, default is legacy.
         :type witness_type: str
         :param multisig: Key is part of a multisignature wallet?
         :type multisig: bool
@@ -1902,7 +1821,7 @@ class HDKey(Key):
 
         :param prefix: Specify version prefix in hexstring or bytes. Normally doesn't need to be specified, method uses default prefix from network settings
         :type prefix: str, bytes
-        :param witness_type: Specify witness type, default is legacy. Use 'segwit' for segregated witness.
+        :param witness_type: Specify witness type, default is legacy.
         :type witness_type: str
         :param multisig: Key is part of a multi signature wallet?
         :type multisig: bool
@@ -1928,7 +1847,7 @@ class HDKey(Key):
         :type prefix: str, bytes
         :param script_type: Type of script, i.e. p2sh or p2pkh.
         :type script_type: str
-        :param encoding: Address encoding. Default is base58 encoding, for segwit you can specify bech32 encoding
+        :param encoding: Address encoding. Default is base58 encoding.
         :type encoding: str
 
         :return str: Base58 or Bech32 encoded address
@@ -2019,11 +1938,11 @@ class HDKey(Key):
 
         :param account_id: Account ID. Leave empty for account 0
         :type account_id: int
-        :param purpose: BIP standard used, i.e. 44 for default, 45 for multisig, 84 for segwit. Derived from witness_type and multisig arguments if not provided
+        :param purpose: BIP standard used, i.e. 44 for default, 45 for multisig. Derived from witness_type and multisig arguments if not provided
         :type purpose: int
         :param multisig: Key is part of a multisignature wallet?
         :type multisig: bool
-        :param witness_type: Specify witness type, default is legacy. Use 'segwit' or 'p2sh-segwit' for segregated witness.
+        :param witness_type: Specify witness type, default is legacy.
         :type witness_type: str
         :param as_private: Return private key if available. Default is to return public key
 
@@ -2075,9 +1994,9 @@ class HDKey(Key):
 
         :param account_id: Account ID. Leave empty for account 0
         :type account_id: int
-        :param purpose: BIP standard used, i.e. 44 for default, 45 for multisig, 84 for segwit.
+        :param purpose: BIP standard used, i.e. 44 for default, 45 for multisig.
         :type purpose: int
-        :param witness_type: Specify witness type, default is legacy. Use 'segwit' or 'p2sh-segwit' for segregated witness.
+        :param witness_type: Specify witness type, default is legacy.
         :type witness_type: str
         :param as_private: Return private key if available. Default is to return public key
 

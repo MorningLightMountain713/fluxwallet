@@ -61,7 +61,6 @@ from fluxwallet.db_cache import (
 from fluxwallet.encoding import int_to_varbyteint, to_bytes, varstr
 from fluxwallet.networks import Network
 from fluxwallet.transactions import (
-    BitcoinTransaction,
     FluxTransaction,
     transaction_update_spents,
 )
@@ -804,8 +803,7 @@ class Service(metaclass=SingletonNetwork):
             if parse_transactions and self.min_providers <= 1:
                 order_n = (page - 1) * limit
                 for tx in block.transactions:
-                    if isinstance(tx, BitcoinTransaction):
-                        self.cache.store_transaction(tx, order_n, commit=False)
+                    self.cache.store_transaction(tx, order_n, commit=False)
                     order_n += 1
                 self.cache.commit()
             self.complete = True if len(block.transactions) == block.tx_count else False
@@ -979,12 +977,7 @@ class Cache:
     @staticmethod
     def _parse_db_transaction(db_tx: DbCacheTransaction):
         # probably store this on provider or something
-        if db_tx.network_name == "flux":
-            klass = FluxTransaction
-        else:
-            klass = BitcoinTransaction
-
-        t = klass(
+        t = FluxTransaction(
             locktime=db_tx.locktime,
             version=db_tx.version,
             network=db_tx.network_name,
