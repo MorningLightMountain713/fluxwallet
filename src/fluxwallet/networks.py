@@ -23,7 +23,7 @@ import json
 import logging
 from pathlib import Path
 
-from fluxwallet.config.config import DEFAULT_NETWORK, FW_DATA_DIR
+from fluxwallet.config.config import DEFAULT_NETWORK, FW_DATA_DIR, FW_INSTALL_DIR
 from fluxwallet.encoding import change_base
 from fluxwallet.main import script_type_default
 
@@ -45,20 +45,21 @@ class NetworkError(Exception):
 
 def _read_network_definitions():
     """
-    Returns network definitions from json file in settings dir
+    Returns network definitions from json file in settings dir.
+    Tries user config path first, falls back to bundled data.
 
     :return dict: Network definitions
     """
 
-    fn = Path(FW_DATA_DIR, "networks.json")
-    f = fn.open("rb")
-
-    try:
-        network_definitions = json.loads(f.read())
-    except json.decoder.JSONDecodeError as e:
-        raise NetworkError("Error reading provider definitions from %s: %s" % (fn, e))
-    f.close()
-    return network_definitions
+    for base_dir in (FW_DATA_DIR, Path(FW_INSTALL_DIR, "data")):
+        fn = Path(base_dir, "networks.json")
+        if fn.exists():
+            try:
+                with fn.open("rb") as f:
+                    return json.loads(f.read())
+            except json.decoder.JSONDecodeError as e:
+                raise NetworkError("Error reading network definitions from %s: %s" % (fn, e))
+    raise NetworkError("networks.json not found in user config or bundled data")
 
 
 NETWORK_DEFINITIONS = _read_network_definitions()

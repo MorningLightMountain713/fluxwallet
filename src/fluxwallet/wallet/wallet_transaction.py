@@ -251,70 +251,70 @@ class WalletTransaction:
                     else:
                         inp_keys = key.key()
 
-        inputs.append(
-            Input(
-                prev_txid=inp.prev_txid,
-                output_n=inp.output_n,
-                keys=inp_keys,
-                unlocking_script=inp.script,
-                script_type=inp.script_type,
-                sequence=sequence,
-                index_n=inp.index_n,
-                value=inp.value,
-                double_spend=inp.double_spend,
-                witness_type=inp.witness_type,
-                network=network,
-                address=inp.address,
-                witnesses=inp.witnesses,
-            )
-        )
-
-        outputs = []
-        for out in db_tx.outputs:
-            address = ""
-            public_key = b""
-
-            if out.key_id:
-                key = await hdwallet.key(out.key_id)
-                address = key.address
-
-                if key.key_type != "multisig":
-                    if key.key() and not isinstance(key.key(), Address):
-                        public_key = key.key().public_hex
-
-            outputs.append(
-                Output(
-                    value=out.value,
-                    address=address,
-                    public_key=public_key,
-                    lock_script=out.script,
-                    spent=out.spent,
-                    output_n=out.output_n,
-                    script_type=out.script_type,
-                    network=network,
+                inputs.append(
+                    Input(
+                        prev_txid=inp.prev_txid,
+                        output_n=inp.output_n,
+                        keys=inp_keys,
+                        unlocking_script=inp.script,
+                        script_type=inp.script_type,
+                        sequence=sequence,
+                        index_n=inp.index_n,
+                        value=inp.value,
+                        double_spend=inp.double_spend,
+                        witness_type=inp.witness_type,
+                        network=network,
+                        address=inp.address,
+                        witnesses=inp.witnesses,
+                    )
                 )
-            )
 
-        tx = FluxTransaction(
-            inputs=inputs,
-            outputs=outputs,
-            locktime=db_tx.locktime,
-            version=db_tx.version,
-            network=network,
-            fee=db_tx.fee,
-            fee_per_kb=fee_per_kb,
-            size=db_tx.size,
-            txid=to_hexstring(txid),
-            date=db_tx.date,
-            confirmations=db_tx.confirmations,
-            block_height=db_tx.block_height,
-            input_total=db_tx.input_total,
-            output_total=db_tx.output_total,
-            rawtx=db_tx.raw,
-            status=db_tx.status,
-            coinbase=db_tx.coinbase,
-            verified=db_tx.verified,
-        )
+            outputs = []
+            for out in db_tx.outputs:
+                address = ""
+                public_key = b""
+
+                if out.key_id:
+                    key = await hdwallet.key(out.key_id)
+                    address = key.address
+
+                    if key.key_type != "multisig":
+                        if key.key() and not isinstance(key.key(), Address):
+                            public_key = key.key().public_hex
+
+                outputs.append(
+                    Output(
+                        value=out.value,
+                        address=address,
+                        public_key=public_key,
+                        lock_script=out.script,
+                        spent=out.spent,
+                        output_n=out.output_n,
+                        script_type=out.script_type,
+                        network=network,
+                    )
+                )
+
+            tx = FluxTransaction(
+                inputs=inputs,
+                outputs=outputs,
+                locktime=db_tx.locktime,
+                version=db_tx.version,
+                network=network,
+                fee=db_tx.fee,
+                fee_per_kb=fee_per_kb,
+                size=db_tx.size,
+                txid=to_hexstring(txid),
+                date=db_tx.date,
+                confirmations=db_tx.confirmations,
+                block_height=db_tx.block_height,
+                input_total=db_tx.input_total,
+                output_total=db_tx.output_total,
+                rawtx=db_tx.raw,
+                status=db_tx.status,
+                coinbase=db_tx.coinbase,
+                verified=db_tx.verified,
+            )
 
         return cls(hdwallet, tx, addresslist, account_id=db_tx.account_id)
 
@@ -329,6 +329,7 @@ class WalletTransaction:
         hash_type: int = SIGHASH_ALL,
         fail_on_unknown_key: bool = False,
         replace_signatures: bool = False,
+        partial: bool = False,
     ):
         """
         Sign this transaction. Use existing keys from wallet or use keys argument for extra keys.
@@ -345,6 +346,9 @@ class WalletTransaction:
         :type fail_on_unknown_key: bool
         :param replace_signatures: Replace signature with new one if already signed.
         :type replace_signatures: bool
+        :param partial: If True, skip verification after signing. Used for SSP
+            2-of-2 multisig where only one key signs before relay to co-signer.
+        :type partial: bool
 
         :return None:
         """
@@ -392,7 +396,8 @@ class WalletTransaction:
                 replace_signatures,
             )
 
-        self.tx.verify()
+        if not partial:
+            self.tx.verify()
         self.error = ""
 
     async def send(self, offline: bool = False) -> None:
@@ -543,7 +548,7 @@ class WalletTransaction:
                     await session.commit()
 
                 except IntegrityError:
-                    print("ROLLEDBACK")
+                    _logger.debug("Rolled back")
                     _logger.info(
                         f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
                     )
@@ -647,7 +652,7 @@ class WalletTransaction:
                     await session.commit()
 
                 except IntegrityError:
-                    print("ROLLEDBACK")
+                    _logger.debug("Rolled back")
                     _logger.info(
                         f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
                     )
@@ -717,7 +722,7 @@ class WalletTransaction:
                     await session.commit()
 
                 except IntegrityError:
-                    print("ROLLEDBACK")
+                    _logger.debug("Rolled back")
                     _logger.info(
                         f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
                     )
@@ -798,7 +803,7 @@ class WalletTransaction:
                     await session.commit()
 
                 except IntegrityError:
-                    print("ROLLEDBACK")
+                    _logger.debug("Rolled back")
                     _logger.info(
                         f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
                     )
@@ -902,7 +907,7 @@ class WalletTransaction:
                     await session.commit()
 
                 except IntegrityError:
-                    print("ROLLEDBACK")
+                    _logger.debug("Rolled back")
                     _logger.info(
                         f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
                     )
@@ -972,7 +977,7 @@ class WalletTransaction:
                     await session.commit()
 
                 except IntegrityError:
-                    print("ROLLEDBACK")
+                    _logger.debug("Rolled back")
                     _logger.info(
                         f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
                     )
@@ -1027,7 +1032,7 @@ class WalletTransaction:
 
         input_addresslist = [i.address for i in self.tx.inputs]
         if self.outgoing_tx:
-            fee_per_output = self.fee / len(self.tx.outputs)
+            fee_per_output = self.tx.fee / len(self.tx.outputs)
 
             for o in self.tx.outputs:
                 o_value = -o.value

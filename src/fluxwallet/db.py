@@ -19,7 +19,11 @@ from __future__ import annotations
 #    You should have received a copy of the GNU Affero General Public License
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
+import hashlib
+import secrets
 import time
+
+import argon2.low_level
 from urllib.parse import urlparse
 
 from sqlalchemy import (
@@ -241,6 +245,11 @@ class Db:
         session = self.sessionmaker()
         return session
 
+    # Argon2id parameters — OWASP 2024 recommendation
+    _ARGON2_TIME_COST = 3
+    _ARGON2_MEMORY_COST = 65536  # 64 MB
+    _ARGON2_PARALLELISM = 4
+
     def set_encrypted(self) -> None:
         self.encrypted = True
         EncryptedBinary.encryption_enabled = True
@@ -255,10 +264,47 @@ class Db:
         return True
 
     def set_encrypted_key(self, key: str) -> None:
-        EncryptedBinary.key = bytes().fromhex(key)
-        EncryptedString.key = bytes().fromhex(key)
+        """Set the AES encryption key directly (hex string, 64 chars / 32 bytes)."""
+        EncryptedBinary.key = bytes.fromhex(key)
+        EncryptedString.key = bytes.fromhex(key)
+
+    @staticmethod
+    def derive_key(password: str, salt: bytes) -> str:
+        """Derive a 32-byte AES key from a password using Argon2id.
+
+        Memory-hard KDF resistant to GPU/ASIC brute-force attacks.
+
+        :param password: User password
+        :param salt: Random salt (16 bytes)
+        :returns: Hex-encoded 32-byte key
+        """
+        raw = argon2.low_level.hash_secret_raw(
+            secret=password.encode("utf-8"),
+            salt=salt,
+            time_cost=Db._ARGON2_TIME_COST,
+            memory_cost=Db._ARGON2_MEMORY_COST,
+            parallelism=Db._ARGON2_PARALLELISM,
+            hash_len=32,
+            type=argon2.low_level.Type.ID,
+        )
+        return raw.hex()
+
+    async def get_salt(self) -> bytes | None:
+        """Get the encryption salt from the config table, or None if not set."""
+        async with self.sessionmaker() as session:
+            res = await session.scalars(
+                select(DbConfig).filter_by(variable="encryption_salt")
+            )
+            row = res.first()
+            if row:
+                return bytes.fromhex(row.value)
+        return None
 
     async def set_db_encryption(self, key: str):
+        """Enable encryption with a pre-derived key (hex string).
+
+        Used when the key is retrieved from Keychain or already derived.
+        """
         self.set_encrypted()
         self.set_encrypted_key(key)
 
@@ -266,11 +312,87 @@ class Db:
             res = await session.scalars(
                 select(DbConfig).filter_by(variable="encrypted")
             )
-
             encrypted = res.first()
-            encrypted.value = "YES"
+            if encrypted:
+                encrypted.value = "YES"
+            else:
+                session.add(DbConfig(variable="encrypted", value="YES"))
+            await session.commit()
+
+    async def encrypt_with_password(self, password: str) -> str:
+        """Encrypt a currently-unencrypted database using a password.
+
+        Reads all keys in plaintext, generates a random salt, derives
+        the key via PBKDF2, enables encryption, then writes keys back
+        as ciphertext. Stores the salt in the DB config.
+
+        :param password: User-chosen password
+        :returns: Hex-encoded derived key (for storing in Keychain)
+        """
+        salt = secrets.token_bytes(16)
+        key = self.derive_key(password, salt)
+
+        # Read all keys while still unencrypted
+        plaintext_keys: list[tuple[int, bytes | None, str | None]] = []
+        async with self.sessionmaker() as session:
+            res = await session.scalars(select(DbKey))
+            for k in res.all():
+                plaintext_keys.append((k.id, k.private, k.wif))
+
+        # Enable encryption
+        self.set_encrypted()
+        self.set_encrypted_key(key)
+
+        # Write keys back (SQLAlchemy will encrypt on write)
+        async with self.sessionmaker() as session:
+            for key_id, private, wif in plaintext_keys:
+                db_key = await session.get(DbKey, key_id)
+                if db_key:
+                    db_key.private = private
+                    db_key.wif = wif
+
+            # Store salt
+            res = await session.scalars(
+                select(DbConfig).filter_by(variable="encryption_salt")
+            )
+            salt_row = res.first()
+            if salt_row:
+                salt_row.value = salt.hex()
+            else:
+                session.add(DbConfig(variable="encryption_salt", value=salt.hex()))
+
+            # Mark as encrypted
+            res = await session.scalars(
+                select(DbConfig).filter_by(variable="encrypted")
+            )
+            enc_row = res.first()
+            if enc_row:
+                enc_row.value = "YES"
+            else:
+                session.add(DbConfig(variable="encrypted", value="YES"))
 
             await session.commit()
+
+        return key
+
+    async def unlock_with_password(self, password: str) -> bool:
+        """Unlock an encrypted database using a password.
+
+        Reads the salt from the DB, derives the key, and validates.
+
+        :param password: User password
+        :returns: True if password is correct
+        """
+        salt = await self.get_salt()
+        if salt is None:
+            # Legacy: no salt stored, use old sha256 derivation
+            key = hashlib.sha256(password.encode("utf-8")).hexdigest()
+        else:
+            key = self.derive_key(password, salt)
+
+        self.set_encrypted()
+        self.set_encrypted_key(key)
+        return await self.validate_key()
 
     async def _import_config_data(self):
         async with self.sessionmaker() as session:

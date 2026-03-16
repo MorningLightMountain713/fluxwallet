@@ -44,6 +44,7 @@ from fluxwallet.config.config import (
     BLOCK_COUNT_CACHE_TIME,
     DEFAULT_NETWORK,
     FW_DATA_DIR,
+    FW_INSTALL_DIR,
     MAX_TRANSACTIONS,
     SERVICE_CACHING_ENABLED,
     SERVICE_MAX_ERRORS,
@@ -157,16 +158,20 @@ class Service(metaclass=SingletonNetwork):
         if min_providers > max_providers:
             max_providers = min_providers
 
-        fn = Path(FW_DATA_DIR, "providers.json")
-        f = fn.open("r")
-
-        try:
-            self.providers_defined = json.loads(f.read())
-        except json.decoder.JSONDecodeError as e:  # pragma: no cover
-            errstr = "Error reading provider definitions from %s: %s" % (fn, e)
-            _logger.warning(errstr)
-            raise ServiceError(errstr)
-        f.close()
+        self.providers_defined = None
+        for base_dir in (FW_DATA_DIR, Path(FW_INSTALL_DIR, "data")):
+            fn = Path(base_dir, "providers.json")
+            if fn.exists():
+                try:
+                    with fn.open("r") as f:
+                        self.providers_defined = json.loads(f.read())
+                except json.decoder.JSONDecodeError as e:  # pragma: no cover
+                    errstr = "Error reading provider definitions from %s: %s" % (fn, e)
+                    _logger.warning(errstr)
+                    raise ServiceError(errstr)
+                break
+        if self.providers_defined is None:
+            raise ServiceError("providers.json not found in user config or bundled data")
 
         provider_list = list(
             [self.providers_defined[x]["provider"] for x in self.providers_defined]
@@ -426,6 +431,19 @@ class Service(metaclass=SingletonNetwork):
 
         return utxos_cache + utxos
 
+    async def getutxos_multi(
+        self, addresslist: list[str], limit: int = 0
+    ) -> list[dict]:
+        """Get UTXOs for multiple addresses in a single API call.
+
+        :param addresslist: List of address strings
+        :param limit: Maximum UTXOs to return (0 = unlimited)
+        :returns: List of UTXO dicts
+        """
+        if not addresslist:
+            return []
+        return await self._provider_execute("getutxos_multi", addresslist, limit)
+
     async def get_transaction(self, txid: str) -> GenericTransaction:
         """
         Get a transaction by its transaction hash. Convert to fluxwallet Transaction object.
@@ -540,7 +558,6 @@ class Service(metaclass=SingletonNetwork):
 
         if txs_cache:
             txs_cache = transaction_update_spents(txs_cache, address)
-            print("Yielding from cache")
             yield txs_cache
 
         tx_generator = None
@@ -1534,7 +1551,7 @@ class Cache:
                     DbCacheTransactionNode.index_n == index_n,
                     DbCacheTransactionNode.is_input == False,
                 )
-                .where({DbCacheTransactionNode.spent: False})
+                .values(spent=False)
             )
 
             try:

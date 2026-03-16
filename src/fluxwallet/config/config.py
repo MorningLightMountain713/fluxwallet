@@ -172,23 +172,6 @@ WALLET_KEY_STRUCTURES = [
         "description": "Legacy multisig wallet using pay-to-script-hash scripts",
         "key_path": ["m", "purpose'", "cosigner_index", "change", "address_index"],
     },
-    {
-        "purpose": 48,
-        "script_type": "p2sh",
-        "witness_type": "legacy",
-        "multisig": True,
-        "encoding": "base58",
-        "description": "Multisig wallet using BIP48 with pay-to-script-hash (t3 addresses)",
-        "key_path": [
-            "m",
-            "purpose'",
-            "coin_type'",
-            "account'",
-            "script_type'",
-            "change",
-            "address_index",
-        ],
-    },
 ]
 
 # UNITTESTS
@@ -337,13 +320,15 @@ def initialize_lib():
         )
         f.write(install_message)
 
-    # Copy data and settings file
+    # Copy data and settings file (only if target doesn't exist, to preserve user customizations)
     from shutil import copyfile
 
     for file in Path(FW_INSTALL_DIR, "data").iterdir():
         if file.suffix not in [".ini", ".json"]:
             continue
-        copyfile(str(file), Path(FW_DATA_DIR, file.name))
+        target = Path(FW_DATA_DIR, file.name)
+        if not target.exists():
+            copyfile(str(file), target)
 
 
 # Initialize library

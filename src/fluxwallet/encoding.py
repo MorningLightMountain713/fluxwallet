@@ -25,80 +25,16 @@ import unicodedata
 from copy import deepcopy
 
 import logging
-import os
-import sys
 
 from fluxwallet.config.config import TYPE_TEXT
 
 _logger = logging.getLogger(__name__)
 
 
-SCRYPT_ERROR = None
-USING_MODULE_SCRYPT = os.getenv("USING_MODULE_SCRYPT") not in [
-    "false",
-    "False",
-    "0",
-    "FALSE",
-]
-
-try:
-    from Crypto.Hash import RIPEMD160
-except ImportError as err:
-    _logger.warning(
-        "Could not import RIPEMD160 from cryptodome, will try do use hashlib but this could lead to errors"
-    )
-
-try:
-    from Crypto.Cipher import AES
-except ImportError as PYAES_ERROR:
-    _logger.warning("MISSING MODULES! Please install pycryptodome")
-    _logger.warning(
-        "The bip38_decrypt and bip38_encrypt methods need the pycryptodome library to work!"
-    )
-
-try:
-    if USING_MODULE_SCRYPT is not False:
-        import scrypt
-
-        USING_MODULE_SCRYPT = True
-except ImportError as SCRYPT_ERROR:
-    try:
-        from Crypto.Protocol.KDF import scrypt
-
-        _logger.info("Using scrypt method from pycryptodome")
-    except ImportError as err:
-        _logger.info("Could not import scrypt from pycryptodome: %s" % str(err))
-        pass
-
-if "scrypt" not in sys.modules and "Crypto.Protocol.KDF" not in sys.modules:
-    try:
-        import pyscrypt as scrypt
-    except ImportError:
-        _logger.warning(
-            "MISSING MODULES! Please install scrypt, pycryptodome or pyscrypt"
-        )
-        _logger.warning(
-            "The bip38_decrypt and bip38_encrypt methods need a scrypt library to work!"
-        )
-    USING_MODULE_SCRYPT = False
-
-USE_FASTECDSA = os.getenv("USE_FASTECDSA") not in ["false", "False", "0", "FALSE"]
-try:
-    if USE_FASTECDSA is not False:
-        from fastecdsa.encoding.der import DEREncoder
-
-        USE_FASTECDSA = True
-except ImportError:
-    pass
-if "fastecdsa" not in sys.modules:
-    _logger.warning("Could not include fastecdsa library, using slower ecdsa instead.")
-    USE_FASTECDSA = False
-    try:
-        import ecdsa
-    except ImportError:
-        raise ImportError(
-            "Could not include ecdsa library. Please install fastecdsa or ecdsa library."
-        )
+from cryptography.hazmat.primitives.ciphers.aead import AESSIV
+from cryptography.hazmat.primitives.ciphers import Cipher as AESCipher
+from cryptography.hazmat.primitives.ciphers import algorithms, modes
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt as ScryptKDF
 
 
 class EncodingError(Exception):
@@ -467,6 +403,57 @@ def int_to_varbyteint(inp):
         return b"\xff" + inp.to_bytes(8, "little")
 
 
+def _der_decode_signature(sig_bytes):
+    """
+    Decode a DER-encoded ECDSA signature into (r, s) integers.
+
+    :param sig_bytes: DER-encoded signature
+    :type sig_bytes: bytes
+    :return tuple: (r, s) as integers
+    """
+    if sig_bytes[0] != 0x30:
+        raise EncodingError("Invalid DER signature: missing SEQUENCE tag")
+    total_len = sig_bytes[1]
+    data = sig_bytes[2 : 2 + total_len]
+
+    if data[0] != 0x02:
+        raise EncodingError("Invalid DER signature: missing INTEGER tag for r")
+    r_len = data[1]
+    r = int.from_bytes(data[2 : 2 + r_len], "big")
+    data = data[2 + r_len :]
+
+    if data[0] != 0x02:
+        raise EncodingError("Invalid DER signature: missing INTEGER tag for s")
+    s_len = data[1]
+    s = int.from_bytes(data[2 : 2 + s_len], "big")
+
+    return r, s
+
+
+def _der_encode_signature(r, s):
+    """
+    DER-encode an ECDSA signature from (r, s) integers.
+
+    :param r: r value of signature
+    :type r: int
+    :param s: s value of signature
+    :type s: int
+    :return bytes: DER-encoded signature
+    """
+
+    def _encode_int(value):
+        b = value.to_bytes((value.bit_length() + 7) // 8, "big")
+        # Pad with 0x00 if high bit is set (DER integers are signed)
+        if b[0] & 0x80:
+            b = b"\x00" + b
+        return b"\x02" + bytes([len(b)]) + b
+
+    rb = _encode_int(r)
+    sb = _encode_int(s)
+    content = rb + sb
+    return b"\x30" + bytes([len(content)]) + content
+
+
 def convert_der_sig(signature, as_hex=True):
     """
     Extract content from DER encoded string: Convert DER encoded signature to signature string.
@@ -481,14 +468,7 @@ def convert_der_sig(signature, as_hex=True):
 
     if not signature:
         return ""
-    if USE_FASTECDSA:
-        r, s = DEREncoder.decode_signature(bytes(signature))
-    else:
-        sg, junk = ecdsa.der.remove_sequence(signature)
-        if junk != b"":
-            raise EncodingError("Junk found in encoding sequence %s" % junk)
-        r, sg = ecdsa.der.remove_integer(sg)
-        s, sg = ecdsa.der.remove_integer(sg)
+    r, s = _der_decode_signature(bytes(signature))
     sig = "%064x%064x" % (r, s)
     if as_hex:
         return sig
@@ -507,12 +487,7 @@ def der_encode_sig(r, s):
 
     :return bytes:
     """
-    if USE_FASTECDSA:
-        return DEREncoder.encode_signature(r, s)
-    else:
-        rb = ecdsa.der.encode_integer(r)
-        sb = ecdsa.der.encode_integer(s)
-        return ecdsa.der.encode_sequence(rb, sb)
+    return _der_encode_signature(r, s)
 
 
 def addr_to_pubkeyhash(address, as_hex=False, encoding=None):
@@ -715,10 +690,7 @@ def double_sha256(string, as_hex=False):
 
 
 def ripemd160(string):
-    try:
-        return RIPEMD160.new(string).digest()
-    except Exception:
-        return hashlib.new("ripemd160", string).digest()
+    return hashlib.new("ripemd160", string).digest()
 
 
 def hash160(string):
@@ -735,48 +707,40 @@ def hash160(string):
 
 def aes_encrypt(data, key):
     """
-    Encrypt data using AES Symmetric Block cipher Encryption in SIV mode (see
-    https://pycryptodome.readthedocs.io/en/latest/src/cipher/modern.html#siv-mode)
+    Encrypt data using AES-SIV (RFC 5297) authenticated encryption.
 
-    A nonce is not used so data is encrypted deterministic, in SIV mode this doesn't reduce security.
-
-    Method returns a byte string with ciphertext and a 16-byte tag. The ciphertext has the same length as the data.
-
-    Data can be decrypted with the :func:`aes_decrypt` method
+    Deterministic (no nonce), which is safe for SIV mode.
+    Returns ciphertext + 16-byte tag (tag appended).
 
     :param data: Data to encrypt
     :type data: bytes
-    :param key: The cryptographic key, size must be 32 bytes because AES-128 is used as cipher
+    :param key: 32-byte AES-128-SIV key
     :type key: bytes
-
-    :return bytes: Ciphertext and 16 bytes tag
-
+    :return bytes: Ciphertext + 16-byte authentication tag
     """
-    cipher = AES.new(key, AES.MODE_SIV)
-    ct, tag = cipher.encrypt_and_digest(data)
+    aessiv = AESSIV(key)
+    # pyca returns tag + ciphertext; we store ciphertext + tag for DB compat
+    combined = aessiv.encrypt(data, None)
+    tag = combined[:16]
+    ct = combined[16:]
     return ct + tag
 
 
 def aes_decrypt(encrypted_data, key):
     """
-    Decrypt encrypted data using AES Symmetric Block cipher Encryption in SIV mode. Use to decrypt data encrypted
-    with the :func:`aes_encrypt` method. The encrypted data attribute must contain a Ciphertext and 16-byte tag.
+    Decrypt AES-SIV encrypted data. Input must be ciphertext + 16-byte tag.
 
-    A nonce is not used so data is encrypted deterministic, in SIV mode this doesn't reduce security.
-    (see https://pycryptodome.readthedocs.io/en/latest/src/cipher/modern.html#siv-mode)
-
-    :param encrypted_data: Data to decrypt. Must consist of a ciphertext and 16 byte tag.
+    :param encrypted_data: Ciphertext + 16-byte tag
     :type encrypted_data: bytes
-    :param key: The cryptographic key, size must be 32 bytes because AES-128 is used as cipher
+    :param key: 32-byte AES-128-SIV key
     :type key: bytes
-
-    :return bytes: Ciphertext and 16 bytes tag
-
+    :return bytes: Decrypted plaintext
     """
     ct = encrypted_data[:-16]
     tag = encrypted_data[-16:]
-    cipher2 = AES.new(key, AES.MODE_SIV)
-    return cipher2.decrypt_and_verify(ct, tag)
+    # pyca expects tag + ciphertext
+    aessiv = AESSIV(key)
+    return aessiv.decrypt(tag + ct, None)
 
 
 def bip38_decrypt(encrypted_privkey, password):
@@ -807,18 +771,16 @@ def bip38_decrypt(encrypted_privkey, password):
         password = password.encode("utf-8")
     addresshash = d[0:4]
     d = d[4:-4]
-    try:
-        key = scrypt(password, addresshash, 64, 16384, 8, 8)
-    except Exception:
-        key = scrypt.hash(password, addresshash, 16384, 8, 8, 64)
+    kdf = ScryptKDF(salt=addresshash, length=64, n=16384, r=8, p=8)
+    key = kdf.derive(password)
     derivedhalf1 = key[0:32]
     derivedhalf2 = key[32:64]
     encryptedhalf1 = d[0:16]
     encryptedhalf2 = d[16:32]
-    # aes = pyaes.AESModeOfOperationECB(derivedhalf2)
-    aes = AES.new(derivedhalf2, AES.MODE_ECB)
-    decryptedhalf2 = aes.decrypt(encryptedhalf2)
-    decryptedhalf1 = aes.decrypt(encryptedhalf1)
+    cipher = AESCipher(algorithms.AES(derivedhalf2), modes.ECB())
+    decryptor = cipher.decryptor()
+    decryptedhalf2 = decryptor.update(encryptedhalf2)
+    decryptedhalf1 = decryptor.update(encryptedhalf1)
     priv = decryptedhalf1 + decryptedhalf2
     priv = (int.from_bytes(priv, "big") ^ int.from_bytes(derivedhalf1, "big")).to_bytes(
         32, "big"
@@ -850,20 +812,18 @@ def bip38_encrypt(private_hex, address, password, flagbyte=b"\xe0"):
     if isinstance(password, str):
         password = password.encode("utf-8")
     addresshash = double_sha256(address)[0:4]
-    try:
-        key = scrypt(password, addresshash, 64, 16384, 8, 8)
-    except Exception:
-        key = scrypt.hash(password, addresshash, 16384, 8, 8, 64)
+    kdf = ScryptKDF(salt=addresshash, length=64, n=16384, r=8, p=8)
+    key = kdf.derive(password)
     derivedhalf1 = key[0:32]
     derivedhalf2 = key[32:64]
-    aes = AES.new(derivedhalf2, AES.MODE_ECB)
-    # aes = pyaes.AESModeOfOperationECB(derivedhalf2)
-    encryptedhalf1 = aes.encrypt(
+    cipher = AESCipher(algorithms.AES(derivedhalf2), modes.ECB())
+    encryptor = cipher.encryptor()
+    encryptedhalf1 = encryptor.update(
         (
             int(private_hex[0:32], 16) ^ int.from_bytes(derivedhalf1[0:16], "big")
         ).to_bytes(16, "big")
     )
-    encryptedhalf2 = aes.encrypt(
+    encryptedhalf2 = encryptor.update(
         (
             int(private_hex[32:64], 16) ^ int.from_bytes(derivedhalf1[16:32], "big")
         ).to_bytes(16, "big")

@@ -5,6 +5,7 @@ import logging
 import numbers
 import random
 import time
+from datetime import datetime
 from asyncio import Queue
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
@@ -16,7 +17,6 @@ from enum import Enum
 
 from dataclasses import dataclass
 
-import numpy as np
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -46,7 +46,7 @@ from fluxwallet.keys import (
     path_expand,
 )
 from fluxwallet.mnemonic import Mnemonic
-from fluxwallet.networks import Network
+from fluxwallet.networks import Network, network_defined
 from fluxwallet.scripts import Script
 from fluxwallet.services.services import Service
 from fluxwallet.transactions import (
@@ -64,6 +64,11 @@ from fluxwallet.wallet.wallet_key import WalletKey
 # from fluxwallet.wallet import wallet_exists
 
 _logger = logging.getLogger(__name__)
+
+# Bitcoin keys are used for FluxOS ZelID authentication (message signing).
+# They are not used for transactions and should be excluded from network
+# operations like scanning, balance updates, and UTXO queries.
+AUTH_ONLY_NETWORKS = frozenset({"bitcoin"})
 
 
 type GenericKeyType = (
@@ -779,15 +784,17 @@ class Wallet:
         :return str:
         """
 
-        from fluxwallet.wallets import wallet_exists
-        if await wallet_exists(value, db_uri=self.db_uri):
-            raise WalletError("Wallet with name '%s' already exists" % value)
-        self._name = value
         async with self.db.get_session() as session:
+            existing = (await session.scalars(
+                select(DbWallet).filter(DbWallet.name == value)
+            )).first()
+            if existing and existing.id != self.wallet_id:
+                raise WalletError("Wallet with name '%s' already exists" % value)
             await session.execute(
                 update(DbWallet).filter(DbWallet.id == self.wallet_id).values(name=value)
             )
             await session.commit()
+        self._name = value
 
     async def get_cosigner(self, session: AsyncSession) -> list[Wallet]:
         res = await session.scalars(
@@ -996,9 +1003,6 @@ class Wallet:
             async with self.db.get_session() as session:
                 ik_path = "m"
                 if key_type == "single":
-                    print("WIFFER", hdkey.private_byte)
-                    print("NEWORK", network)
-                    print("ACCOUNTID", account_id)
                     # Check if key exists
                     res = await session.scalars(
                         select(DbKey).filter(
@@ -1009,8 +1013,6 @@ class Wallet:
                     )
 
                     key_exists = res.first()
-
-                    print("KEY EXISTS", key_exists)
 
                     if key_exists:
                         return None
@@ -1138,7 +1140,15 @@ class Wallet:
                 )
             )
         await session.flush()
-        return await self.key(multisig_key.id)
+
+        # Build WalletKey while still in session, before commit.
+        # If commit fails, transaction rolls back — no orphaned key.
+        await multisig_key.awaitable_attrs.wallet
+        wallet_key = WalletKey(multisig_key)
+        self._key_objects[multisig_key.id] = wallet_key
+
+        await session.commit()
+        return wallet_key
 
     async def new_key(
         self, name="", account_id=None, change=0, cosigner_id=None, network=None
@@ -1258,8 +1268,7 @@ class Wallet:
         if isinstance(key, int):
             key = await self.key(key)
 
-        # until I fix up api stuff
-        if key.network != "flux":
+        if key.network_name in AUTH_ONLY_NETWORKS or not network_defined(key.network_name):
             return set()
 
         txs_found = 0
@@ -1301,16 +1310,15 @@ class Wallet:
     ) -> set[str]:
         """ """
 
-        # until I fix up api stuff
-        if network != "flux":
-            return set()
-
         if not keys_ignore:
             keys_ignore = []
 
         background_tasks = []
 
         network, account_id, _ = await self._get_account_defaults(network, account_id)
+
+        if network != "flux":
+            return set()
         if self.scheme != "bip32" and self.scheme != "multisig" and scan_gap_limit < 2:
             raise WalletError(
                 "The wallet scan() method is only available for BIP32 wallets"
@@ -1331,8 +1339,9 @@ class Wallet:
         else:
             blockcount = await srv.blockcount()
 
-        print(
-            f"Current height: {blockcount}, last scanned height: {self.last_scanned_height}"
+        _logger.info(
+            "Current height: %d, last scanned height: %d",
+            blockcount, self.last_scanned_height,
         )
         if not rescan_used and not blockcount > self.last_scanned_height:
             return set()
@@ -1525,8 +1534,9 @@ class Wallet:
         else:
             blockcount = await srv.blockcount()
 
-        print(
-            f"Current height: {blockcount}, last scanned height: {self.last_scanned_height}"
+        _logger.info(
+            "Current height: %d, last scanned height: %d",
+            blockcount, self.last_scanned_height,
         )
         if not rescan_used and not blockcount > self.last_scanned_height:
             return set()
@@ -1543,7 +1553,7 @@ class Wallet:
             for key in await self.keys_addresses(
                 account_id=account_id, change=change, network=network, used=True
             ):
-                print("RESCANNING USED KEY", key)
+                _logger.debug("Rescanning used key %s", key)
                 background_tasks.append(
                     asyncio.create_task(
                         self.scan_key(key.id, update_confirmations=False)
@@ -1576,7 +1586,7 @@ class Wallet:
         else:
             change_range = [change]
 
-        print("CAHNGE RANGE", change_range)
+        _logger.debug("Change range: %s", change_range)
 
         counter = 0
         new_transactions = set()
@@ -2644,11 +2654,18 @@ class Wallet:
                     .filter_by(wallet_id=self.wallet_id, depth=self.key_depth)
                     .group_by(DbKey.network_name)
                 )).all()
-            nw_list += [Network(nw[0]) for nw in keys_qr]
+            for nw in keys_qr:
+                if nw[0] in AUTH_ONLY_NETWORKS:
+                    continue
+                if network_defined(nw[0]):
+                    nw_list.append(Network(nw[0]))
         elif self.main_key.key_type != "single":
             wks = await self.keys_networks()
             for wk in wks:
-                nw_list.append(Network(wk.network_name))
+                if wk.network_name in AUTH_ONLY_NETWORKS:
+                    continue
+                if network_defined(wk.network_name):
+                    nw_list.append(Network(wk.network_name))
 
         networks = []
         nw_list = list(dict.fromkeys(nw_list))
@@ -2692,9 +2709,9 @@ class Wallet:
         """
 
         network, account_id, _ = await self._get_account_defaults(network, account_id)
-        balance = Service(
+        balance = await Service(
             network=network, providers=self.providers, cache_uri=self.db_cache_uri
-        ).getbalance(self.addresslist(account_id=account_id, network=network))
+        ).getbalance(await self.addresslist(account_id=account_id, network=network))
         if balance:
             new_balance = {
                 "account_id": account_id,
@@ -2987,7 +3004,6 @@ class Wallet:
                             change=change,
                             depth=depth,
                         )
-                        random.shuffle(addresslist)
 
                         srv = Service(
                             network=network,
@@ -2995,29 +3011,16 @@ class Wallet:
                             cache_uri=self.db_cache_uri,
                         )
 
-                        utxos = []
-                        for address in addresslist:
-                            if rescan_all:
-                                last_txid = ""
-                            else:
-                                last_txid = await self.utxo_last(address)
-                                # check return type of this
-                            new_utxos = await srv.getutxos(
-                                address, after_txid=last_txid, limit=max_utxos
+                        # Use bulk UTXO query — single API call for all addresses
+                        utxos = await srv.getutxos_multi(addresslist, limit=max_utxos)
+
+                        if utxos is False:
+                            raise WalletError(
+                                "No response from any service provider, could not update UTXO's. "
+                                "Errors: %s" % srv.errors
                             )
 
-                            if new_utxos:
-                                utxos.extend(new_utxos)
-
-                            elif new_utxos is False:
-                                raise WalletError(
-                                    "No response from any service provider, could not update UTXO's. "
-                                    "Errors: %s" % srv.errors
-                                )
-                        if srv.complete:
-                            self.last_updated = datetime.now()
-                        elif utxos and "date" in utxos[-1:][0]:
-                            self.last_updated = utxos[-1:][0]["date"]
+                        self.last_updated = datetime.now()
 
                     # If UTXO is new, add to database otherwise update depth (confirmation count)
                     for utxo in utxos:
@@ -3085,7 +3088,7 @@ class Wallet:
                             # Add transaction if not exist and then add output
                             if tx_record is None:
                                 block_height = None
-                                if block_height in utxo and utxo["block_height"]:
+                                if "block_height" in utxo and utxo["block_height"]:
                                     block_height = utxo["block_height"]
 
                                 version = 4 if network == "flux" else 1
@@ -3231,6 +3234,10 @@ class Wallet:
         :return int: Number of new UTXO's added, so 1 if successful
         """
 
+        if isinstance(txid, bytes):
+            txid = txid.hex()
+        elif isinstance(txid, int):
+            txid = format(txid, '064x')
         utxo = {
             "address": address,
             "script": script,
@@ -3471,7 +3478,7 @@ class Wallet:
                     await session.flush()
                 except IntegrityError:
                     await session.rollback()
-                    print("ROLLED BACK FOR", wt.tx.txid)
+                    _logger.debug("Rolled back for %s", wt.tx.txid)
                     continue
 
                 txidn = new_tx.id
@@ -3850,7 +3857,7 @@ class Wallet:
                 if txid in txids:
                     continue
                 txids.append(txid)
-                u = self.transaction(txid)
+                u = await self.transaction(txid)
             res.append(u)
 
         return res
@@ -3861,7 +3868,7 @@ class Wallet:
         include_new: bool = False,
         limit: int = 0,
         offset: int = 0,
-    ) -> Iterator[list[WalletTransaction]]:
+    ) -> list[WalletTransaction]:
         """
         Get all transactions of this wallet as WalletTransaction objects
 
@@ -3907,24 +3914,15 @@ class Wallet:
             res = await session.execute(stmt)
             found_txs = res.all()
 
-        # txs = []
+        sem = asyncio.Semaphore(5)
 
-        total = len(found_txs)
-        complete = 0
-        step = 20
-        while complete <= total:
-            # txs = []
-            tasks = []
-            end = complete + step
-            for tx in found_txs[complete:end]:
-                tasks.append(self.transaction(tx.txid.hex(), addresslist))
-                # txs.append(await self.transaction(tx.txid.hex(), addresslist))
+        async def _fetch(txid_hex: str) -> WalletTransaction | None:
+            async with sem:
+                return await self.transaction(txid_hex, addresslist)
 
-            complete += step
-            txs = await asyncio.gather(*tasks)
-
-            if txs:
-                yield txs
+        tasks = [_fetch(tx.txid.hex()) for tx in found_txs]
+        results = await asyncio.gather(*tasks)
+        return [t for t in results if t is not None]
 
     async def transactions_export(
         self,
@@ -3955,7 +3953,7 @@ class Wallet:
         txs_tuples = []
         cumulative_value = 0
         for t in await self.transactions(account_id, network, include_new, key_id):
-            te = t.export(skip_change=skip_change)
+            te = await t.export(skip_change=skip_change)
 
             # When transaction is outgoing deduct fee from cumulative value
             if t.outgoing_tx:
@@ -4038,19 +4036,22 @@ class Wallet:
         async with self.db.get_session() as session:
             key = await session.get(DbKey, key_id)
 
-        if not key:
-            raise WalletError("Key '%s' not found in this wallet" % key_id)
-        if key.key_type == "multisig":
-            inp_keys = [
-                HDKey.from_wif(ck.child_key.wif, network=ck.child_key.network_name)
-                for ck in key.multisig_children
-            ]
-        elif key.key_type in ["bip32", "single"]:
-            if not key.wif:
-                raise WalletError("WIF of key is empty cannot create HDKey")
-            inp_keys = [HDKey.from_wif(key.wif, network=key.network_name)]
-        else:
-            raise WalletError("Input key type %s not supported" % key.key_type)
+            if not key:
+                raise WalletError("Key '%s' not found in this wallet" % key_id)
+            if key.key_type == "multisig":
+                await key.awaitable_attrs.multisig_children
+                inp_keys = []
+                for ck in key.multisig_children:
+                    await ck.awaitable_attrs.child_key
+                    inp_keys.append(
+                        HDKey.from_wif(ck.child_key.wif, network=ck.child_key.network_name)
+                    )
+            elif key.key_type in ["bip32", "single"]:
+                if not key.wif:
+                    raise WalletError("WIF of key is empty cannot create HDKey")
+                inp_keys = [HDKey.from_wif(key.wif, network=key.network_name)]
+            else:
+                raise WalletError("Input key type %s not supported" % key.key_type)
         return inp_keys, key
 
     async def select_inputs(
@@ -4432,13 +4433,13 @@ class Wallet:
                     unlocking_script = b"" if len(inp) <= 5 else inp[5]
                     address = "" if len(inp) <= 6 else inp[6]
                 # Get key_ids, value from Db if not specified
-                if not (key_id and value and unlocking_script_type):
-                    if not isinstance(output_n, TYPE_INT):
+                if not (key_id and value):
+                    if not isinstance(output_n, int):
                         output_n = int.from_bytes(output_n, "big")
 
                     async with self.db.get_session() as session:
-                        res = (
-                            await session.scalars(DbTransactionOutput)
+                        res = await session.scalars(
+                            select(DbTransactionOutput)
                             .join(DbTransaction)
                             .filter(
                                 DbTransaction.wallet_id == self.wallet_id,
@@ -4464,9 +4465,11 @@ class Wallet:
                                 "UTXO %s not found in this wallet. Please update UTXO's if this is not an "
                                 "offline wallet" % to_hexstring(prev_txid)
                             )
-                            res = await session.scalars(DbKey.id).filter(
-                                DbKey.wallet_id == self.wallet_id,
-                                DbKey.address == address,
+                            res = await session.scalars(
+                                select(DbKey.id).filter(
+                                    DbKey.wallet_id == self.wallet_id,
+                                    DbKey.address == address,
+                                )
                             )
 
                             key_id = res.first()
@@ -4587,17 +4590,13 @@ class Wallet:
 
             if number_of_change_outputs > 1:
                 rand_prop = tx.change - number_of_change_outputs * min_output_value
-                change_amounts = list(
-                    (
-                        (
-                            np.random.dirichlet(
-                                np.ones(number_of_change_outputs), size=1
-                            )[0]
-                            * rand_prop
-                        )
-                        + min_output_value
-                    ).astype(int)
-                )
+                # Weighted random split using stdlib (replaces np.random.dirichlet)
+                raw = [random.random() for _ in range(number_of_change_outputs)]
+                total = sum(raw)
+                proportions = [r / total for r in raw]
+                change_amounts = [
+                    int(p * rand_prop + min_output_value) for p in proportions
+                ]
                 # Fix rounding problems / small amount differences
                 diffs = tx.change - sum(change_amounts)
                 for idx, co in enumerate(change_amounts):
@@ -5030,7 +5029,7 @@ class Wallet:
 
         network, account_id, _ = await self._get_account_defaults(network, account_id)
 
-        utxos = self.utxos(
+        utxos = await self.utxos(
             account_id=account_id,
             network=network,
             min_confirms=min_confirms,
@@ -5387,8 +5386,8 @@ class Wallet:
             "scheme": self.scheme,
             "witness_type": self.witness_type,
             "main_network": self.network.name,
-            "main_balance": self.balance(),
-            "main_balance_str": self.balance(as_string=True),
+            "main_balance": await self.balance(),
+            "main_balance_str": await self.balance(as_string=True),
             "balances": self._balances,
             "default_account_id": self.default_account_id,
             "multisig_n_required": self.multisig_n_required,

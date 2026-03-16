@@ -6,6 +6,7 @@ Primary endpoint: explorer.runonflux.io (same backend as SSP wallet).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from decimal import Decimal
 
@@ -18,6 +19,11 @@ from fluxwallet.transactions import FluxTransaction, Input, Output
 _logger = logging.getLogger(__name__)
 
 PROVIDERNAME = "flux"
+
+# /api/addrs/<addr>/txs supports from/to ranges up to 500.
+_MAX_RANGE = 500
+# Number of concurrent range requests per round.
+_CONCURRENCY = 10
 
 
 class ClientError(Exception):
@@ -64,8 +70,10 @@ class FluxClient:
             headers={"Accept": "application/json"},
         )
 
+    # --- HTTP helpers ---
+
     async def _get(self, path: str) -> dict | list | int | str:
-        """Make a GET request to the Insight API.
+        """GET request to the Insight API.
 
         :param path: API path (appended to base_url/api)
         :returns: Parsed JSON response
@@ -87,7 +95,7 @@ class FluxClient:
             raise ClientError(f"Request failed for {url}: {e}")
 
     async def _post(self, path: str, data: dict) -> dict:
-        """Make a POST request to the Insight API.
+        """POST request to the Insight API.
 
         :param path: API path (appended to base_url/api)
         :param data: JSON body
@@ -108,6 +116,24 @@ class FluxClient:
             raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}")
         except httpx.RequestError as e:
             raise ClientError(f"Request failed for {url}: {e}")
+
+    async def _get_tx_range(
+        self, address: str, start: int, end: int
+    ) -> list[dict]:
+        """Fetch a range of transactions for an address.
+
+        Uses /api/addrs/<addr>/txs?from=X&to=Y which supports ranges up to 500
+        and returns transactions newest-first.
+
+        :param address: Flux address
+        :param start: Start index (inclusive, 0 = newest)
+        :param end: End index (exclusive)
+        :returns: List of raw transaction dicts
+        """
+        result = await self._get(
+            f"/addrs/{address}/txs?from={start}&to={end}&noAsm=1&noScriptSig=1"
+        )
+        return result.get("items", [])
 
     # --- Blockchain queries ---
 
@@ -192,6 +218,47 @@ class FluxClient:
 
         return utxos
 
+    async def getutxos_multi(
+        self,
+        addresses: list[str],
+        limit: int = 0,
+    ) -> list[dict]:
+        """Get UTXOs for multiple addresses in a single API call.
+
+        Uses /api/addrs/addr1,addr2,.../utxo which is far more efficient
+        than individual address queries.
+
+        :param addresses: List of Flux addresses
+        :param limit: Maximum UTXOs to return (0 = unlimited)
+        :returns: List of UTXO dicts in wallet-expected format
+        """
+        if not addresses:
+            return []
+
+        _BATCH_SIZE = 50
+        utxos = []
+
+        for i in range(0, len(addresses), _BATCH_SIZE):
+            batch_addrs = addresses[i : i + _BATCH_SIZE]
+            addr_str = ",".join(batch_addrs)
+            raw_utxos = await self._get(f"/addrs/{addr_str}/utxo")
+            if not isinstance(raw_utxos, list):
+                raise ClientError(f"Unexpected UTXO response type: {type(raw_utxos)}")
+
+            for u in raw_utxos:
+                utxos.append({
+                    "address": u.get("address", ""),
+                    "txid": u["txid"],
+                    "output_n": u["vout"],
+                    "value": u["satoshis"],
+                    "script": u.get("scriptPubKey", ""),
+                    "confirmations": u.get("confirmations", 0),
+                })
+                if limit and len(utxos) >= limit:
+                    return utxos
+
+        return utxos
+
     # --- Transaction queries ---
 
     async def gettransaction(self, txid: str) -> FluxTransaction:
@@ -257,13 +324,7 @@ class FluxClient:
                         found_after = True
                     continue
 
-                t = self._build_transaction_from_insight(tx_data)
-                t.txid = txid
-                t.confirmations = tx_data.get("confirmations", 0)
-                t.status = "confirmed" if t.confirmations else "unconfirmed"
-                t.block_height = tx_data.get("blockheight")
-                t.fee = int(Decimal(str(tx_data.get("fees", 0))) * self.units)
-                transactions.append(t)
+                transactions.append(self._parse_tx_data(tx_data))
 
                 if len(transactions) >= limit:
                     return transactions
@@ -274,6 +335,96 @@ class FluxClient:
                 break
 
         return transactions
+
+    async def get_transactions_by_address(
+        self,
+        address: str,
+        after_tx_index: int = 0,
+        limit: int = 0,
+    ):
+        """Async generator yielding transaction batches for an address.
+
+        Uses /api/addrs/<addr>/txs with range-based pagination (from/to) for
+        efficient bulk fetching. Ranges of up to 500 txs are fetched
+        concurrently in rounds.
+
+        Transactions are ordered newest-first. ``after_tx_index`` is the number
+        of transactions already known (i.e. skip the first N).
+
+        :param address: Flux address
+        :param after_tx_index: Skip this many newest transactions
+        :param limit: Maximum new transactions to return (0 = all)
+        :yields: List[FluxTransaction] per concurrent batch
+        """
+        # Probe to get total transaction count.
+        probe = await self._get(
+            f"/addrs/{address}/txs?from=0&to=1&noAsm=1&noScriptSig=1"
+        )
+        total_items = probe.get("totalItems", 0)
+
+        new_txs = total_items - after_tx_index
+        if new_txs <= 0:
+            return
+
+        if limit:
+            new_txs = min(new_txs, limit)
+
+        # Build (from, to) windows covering the range we need.
+        # Index 0 is newest. We want indices [0 .. new_txs), which maps to
+        # the transactions the caller hasn't seen yet.
+        windows = []
+        pos = 0
+        while pos < new_txs:
+            end = min(pos + _MAX_RANGE, new_txs)
+            windows.append((pos, end))
+            pos = end
+
+        # Fire all requests, stream results as they complete.
+        sem = asyncio.Semaphore(_CONCURRENCY)
+
+        async def _fetch_window(start: int, end: int) -> list:
+            async with sem:
+                return await self._get_tx_range(address, start, end)
+
+        pending = [
+            asyncio.create_task(_fetch_window(s, e)) for s, e in windows
+        ]
+        total_yielded = 0
+
+        for coro in asyncio.as_completed(pending):
+            try:
+                result = await coro
+            except Exception as e:
+                _logger.warning(
+                    "Failed to fetch tx range for %s: %s", address, e
+                )
+                continue
+
+            batch = [self._parse_tx_data(tx_data) for tx_data in result]
+            total_yielded += len(batch)
+
+            if batch:
+                yield batch
+
+            if limit and total_yielded >= limit:
+                for task in pending:
+                    task.cancel()
+                return
+
+    # --- Transaction parsing ---
+
+    def _parse_tx_data(self, tx_data: dict) -> FluxTransaction:
+        """Parse a single Insight API tx dict into a FluxTransaction.
+
+        Shared by gettransactions and get_transactions_by_address.
+        """
+        t = self._build_transaction_from_insight(tx_data)
+        t.txid = tx_data.get("txid", "")
+        t.confirmations = tx_data.get("confirmations", 0)
+        t.status = "confirmed" if t.confirmations else "unconfirmed"
+        t.block_height = tx_data.get("blockheight")
+        t.fee = int(Decimal(str(tx_data.get("fees", 0))) * self.units)
+        return t
 
     def _build_transaction_from_insight(self, tx_data: dict) -> FluxTransaction:
         """Build a FluxTransaction from Insight API decoded transaction data.

@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import math
 import numbers
 import pickle
 import random
@@ -2067,7 +2068,7 @@ class BaseTransaction(ABC):
 
     @classmethod
     @abstractmethod
-    def parse_bytesio(self):
+    def parse_bytesio(cls, rawtx, strict=True, network=DEFAULT_NETWORK):
         pass
 
 
@@ -2089,7 +2090,7 @@ class FluxTransaction(BaseTransaction):
         sequence_number = int.from_bytes(sequence_number, "little")
 
         outpoint = OutPoint(prev_hash, output_n)
-        scriptSig = Script.from_bytes(unlocking_script)
+        scriptSig = FluxScript.from_bytes(unlocking_script)
 
         return TxIn(outpoint, scriptSig, sequence_number)
 
@@ -2099,12 +2100,12 @@ class FluxTransaction(BaseTransaction):
         lock_script_size = read_varbyteint(raw)
         lock_script = raw.read(lock_script_size)
 
-        script = Script.from_bytes(lock_script)
+        script = FluxScript.from_bytes(lock_script)
 
         return TxOut(value, script)
 
     @classmethod
-    def parse_bytesio(cls, rawtx):
+    def parse_bytesio(cls, rawtx, strict=True, network=DEFAULT_NETWORK):
         """
         Parse a raw transaction and create a Transaction object
 
@@ -2175,14 +2176,40 @@ class FluxTransaction(BaseTransaction):
         raw_bytes = rawtx.read(raw_len)
         txid = double_sha256(raw_bytes)[::-1].hex()
 
-        return FluxTransaction(
+        # Convert TxIn/TxOut to Input/Output objects
+        parsed_inputs = []
+        for inp in inputs:
+            parsed_inputs.append(Input(
+                prev_txid=inp.prevout.txid,
+                output_n=inp.prevout.n,
+                unlocking_script=bytes(inp.scriptSig),
+                sequence=inp.nSequence,
+                witness_type="legacy",
+                network=network,
+            ))
+
+        parsed_outputs = []
+        for n, out in enumerate(outputs):
+            parsed_outputs.append(Output(
+                value=out.nValue,
+                lock_script=bytes(out.script),
+                network=network,
+                output_n=n,
+                strict=strict,
+            ))
+
+        t = FluxTransaction(
+            inputs=parsed_inputs,
+            outputs=parsed_outputs,
+            network=network,
             version=version,
-            vin=inputs,
-            vout=outputs,
-            nLockTime=locktime,
-            nExpiryHeight=expiry_height,
-            valuebalance=value_balance,
+            locktime=locktime,
+            expiry_height=expiry_height,
         )
+        t.txid = txid
+        t.size = len(raw_bytes)
+        t.rawtx = raw_bytes
+        return t
 
     def __init__(
         self,

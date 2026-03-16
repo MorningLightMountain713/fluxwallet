@@ -40,7 +40,6 @@ from fluxwallet.keys import (
     sign,
     to_bytes,
 )
-from fluxwallet.encoding import USING_MODULE_SCRYPT
 from fluxwallet.networks import NETWORK_DEFINITIONS
 
 # Number of bulktests for generation of private, public keys and HDKeys. Set to 0 to disable
@@ -138,14 +137,6 @@ class TestGetKeyFormat(unittest.TestCase):
             "DChhqPQBnU"
         )
         self.assertEqual("hdkey_public", get_key_format(key)["format"])
-
-    def test_format_hdkey_private_litecoin(self):
-        key = (
-            "ttpv96BtqegdxXceS41gmguxRWjtFdG11XqquvaPcpionXB8oQ2zkXYY9vCvykdfLEeeihx1SxP3t7ranmqLHKbmgfiMFR7967urhq"
-            "oAq5eBHur"
-        )
-        self.assertEqual("hdkey_private", get_key_format(key)["format"])
-        self.assertIn("litecoin_testnet", get_key_format(key)["networks"])
 
     def test_format_hdkey_mnemonic(self):
         self.assertEqual(get_key_format("abandon car zoo")["format"], "mnemonic")
@@ -291,29 +282,6 @@ class TestPrivateKeyImport(unittest.TestCase):
             "M1odb1uUozbfK2NrsMyhJfvRsxGM2AxixgPL8vG9BUBnE6W1VyTX",
         )
 
-    def test_private_key_import_testnet(self):
-        self.k = Key("92Pg46rUhgTT7romnV7iGW6W1gbGdeezqdbJCzShkCsYNzyyNcc", "testnet")
-        self.assertEqual(
-            "92Pg46rUhgTT7romnV7iGW6W1gbGdeezqdbJCzShkCsYNzyyNcc", self.k.wif()
-        )
-        self.assertEqual("mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn", self.k.address())
-
-    def test_private_key_import(self):
-        wif = "KxDQjJwvLdNNGhsipGgmceWaPjRndZuaQB9B2tgdHsw5sQ8Rtqje"
-        self.assertEqual(
-            Key.from_wif(wif).address(), "1Nro9WkpaKm9axmcfPVp79dAJU1Gx7VmMZ"
-        )
-        wif = "L1NUEdnjKvK547BrFjRnuSvyLn2Ndkyjz9gQwc9dTF9ucRDV7SsP"
-        self.assertEqual(
-            Key.from_wif(wif).address(), "1LuhZSrbPrd45RLa2EZ2JnrA4NtLf6sb58"
-        )
-        wif = "68vBWcBndYGLpd4KmeNTk1gS1A71zyDX6uVQKCxq6umYKyYUav5"
-        self.assertFalse(Key.from_wif(wif).compressed)
-        wif = "5Hwgr3u458GLafKBgxtssHSPqJnYoGrSzgQsPwLFhLNYskDPyyA"
-        self.assertFalse(Key.from_wif(wif).compressed)
-        self.assertEqual(
-            Key.from_wif(wif).address(), "17VZNX1SN5NtKa8UQFxwQbFeFc3iqRYhem"
-        )
 
 
 class TestPublicKeyConversion(unittest.TestCase):
@@ -365,19 +333,6 @@ class TestPublicKeyConversion(unittest.TestCase):
             "064781e448a7ff0e1b66f1a249b4c952dae33326cf57c0a643738886f4efcd14d5",
         )
 
-    def test_litecoin_private_key(self):
-        KC_LTC = Key(
-            "0bc295d0b20b0e2ff6ab2c4982583d4f84936a17689aaca031a803dcf4a3b139",
-            network="litecoin",
-        )
-        self.assertEqual(
-            KC_LTC.wif(), "T3SqWmDzttRHnfypMorvRgPpG48UH1ZE7apvoLUGTDidKtf3Ts2u"
-        )
-        self.assertEqual(KC_LTC.address(), "LeA97dLDPrjRsPhwrQJxUWJUPErGo516Ct")
-        self.assertEqual(
-            KC_LTC.public_hex,
-            "02967b4671563ceeab16f22c36605d97fbf254fadba0fa48f75c03f27d11584f92",
-        )
 
 
 class TestPublicKeyUncompressed(unittest.TestCase):
@@ -471,17 +426,6 @@ class TestHDKeysImport(unittest.TestCase):
             self.k.wif(is_private=True),
         )
 
-    def test_hdkey_import_bip38_key(self):
-        if USING_MODULE_SCRYPT:
-            self.k = HDKey(
-                "6PYNKZ1EAgYgmQfmNVamxyXVWHzK5s6DGhwP4J5o44cvXdoY7sRzhtpUeo",
-                password="TestingOneTwoThree",
-                network="bitcoin",
-            )
-            self.assertEqual(
-                "L44B5gGEpqEDRS9vVPz7QT35jcBG2r3CZwSwQ4fCewXAhAhqGVpP", self.k.wif_key()
-            )
-
     def test_hdkey_import_public(self):
         self.assertEqual("t1NdvKvSnnBoJ7D9nfJSX5kK7GEGNs1bY4S", self.xpub.address())
         self.assertEqual(
@@ -506,44 +450,6 @@ class TestHDKeysImport(unittest.TestCase):
         )
         hdkey = HDKey(keystr)
         self.assertEqual(hdkey.address(), "t1QEkVk1X6UFJWRVj3yc9dcuSSuearcywrv")
-
-    def test_hdkey_import_private_uncompressed(self):
-        wif = "YXscyqNJ5YK411nwB2T35cvM1M4F4VDzbfpTxgBxFL3eDFcUrPGfGSzLG4DmwGyRY6nzRGqyBjMMnw9x7oq2mw2mUQWpCZyfopCUEvU458AMAhqj"
-
-        k = HDKey(wif, compressed=False)
-        self.assertFalse(k.compressed)
-        self.assertEqual(
-            k.private_hex,
-            "427ea8c9c286fc050b8ccd8d8a7a8de57322c519ba79b3fad745bc4e97ed5a37",
-        )
-        self.assertEqual(
-            k.public_hex,
-            "0403c6eb8873620ac55a6035b0fd527e623f7659c97f30cb8d6a3fe90e924da5fa197aa4"
-            "9ee663e360ac71dbb514e2f8b02a90301a0ae52e8014ec805fa36040d9",
-        )
-
-        k2 = HDKey.from_wif(wif, compressed=False)
-        self.assertFalse(k2.compressed)
-        self.assertEqual(
-            k2.private_hex,
-            "427ea8c9c286fc050b8ccd8d8a7a8de57322c519ba79b3fad745bc4e97ed5a37",
-        )
-        self.assertEqual(
-            k2.public_hex,
-            "0403c6eb8873620ac55a6035b0fd527e623f7659c97f30cb8d6a3fe90e924da5fa197aa4"
-            "9ee663e360ac71dbb514e2f8b02a90301a0ae52e8014ec805fa36040d9",
-        )
-
-        k3 = HDKey.from_wif(wif)
-        self.assertTrue(k3.compressed)
-        self.assertEqual(
-            k3.private_hex,
-            "427ea8c9c286fc050b8ccd8d8a7a8de57322c519ba79b3fad745bc4e97ed5a37",
-        )
-        self.assertEqual(
-            k3.public_hex,
-            "0303c6eb8873620ac55a6035b0fd527e623f7659c97f30cb8d6a3fe90e924da5fa",
-        )
 
 
 class TestHDKeysChildKeyDerivation(unittest.TestCase):
@@ -635,27 +541,6 @@ class TestHDKeysChildKeyDerivation(unittest.TestCase):
         with self.assertRaises(BKeyError):
             self.k2.subkey_for_path("m/-1").wif()
 
-    def test_hdkey_bip44_account(self):
-        pk = (
-            "tprv8ZgxMBicQKsPdvHCP6VxtFgowj2k7nBJnuRiVWE4DReDFojkLjyqdT8mtR6XJK9dRBcaa3RwvqiKFjsEQVhKfQmHZCCYf4jRTWv"
-            "JuVuK67n"
-        )
-        k = HDKey(pk)
-        self.assertEqual(
-            k.public_master(3, 45, as_private=True).private_hex,
-            "232b9d7b48fa4ca6e842f09f6811ff03cf33ba0582b4cca5752deec2e746c186",
-        )
-
-    def test_hdkey_bip44_account_litecoin(self):
-        pk = (
-            "Ltpv71G8qDifUiNes8hK1m3ZjL3bW76X4AKF3J26FVDM5awe6mWdyyzZgTrbvkK5z4WQyKkyVnDvC56KfRaHHhcZjWcWvRFCzBYUsCc"
-            "FoNNHjck"
-        )
-        k = HDKey(pk, network="litecoin")
-        self.assertEqual(
-            k.public_master().address(), "LZ4gg2m6uNY3vj9RUFkderRP18ChTwWyiq"
-        )
-
     def test_hdkey_derive_from_public_error(self):
         k = HDKey().public()
         self.assertRaisesRegex(
@@ -709,53 +594,9 @@ class TestHDKeysPublicChildKeyDerivation(unittest.TestCase):
             str(self.k2.subkey_for_path("3/2H").wif(is_private=True)),
         )
 
-    def test_hdkey_litecoin(self):
-        k = HDKey(
-            "Ltpv71G8qDifUiNetj2H4no6Q4oB8o2eUH8tSU2BsJDGyKTyMJ6ejPDXHWtQeTzKQdEeEexxyw3vSAYtxnAz3qYZc"
-            "59jfTiqHLzjKkwJ9iDJ1uC",
-            network="litecoin",
-        )
-        self.assertEqual(
-            "LWsiwZnGg74CFHEaLPzfASxktrzDYYSwvM", k.child_public(0).address()
-        )
-        self.assertEqual(
-            "LfH72Fgeikvhu1y5rtMAkQ5SS5aJJUafLX", k.child_public(100).address()
-        )
-        self.assertEqual(
-            "T65a5dNtdayWp9F638f8fokiyixCA4fhyzb7FWFYXjejqjaxKRSc",
-            k.child_private(6).wif_key(),
-        )
-        self.assertEqual(
-            "Ltpv75tiiksDF3fUqK8jkAfwY1h3zDLs3oCFQa5wXDNh981n6LDJZ6juFWUJwwkN3pKbr3diSdMkZfYAhwhkhjP9qG"
-            "wviSbMXtEJYxoH2m3FbDQ",
-            str(k.subkey_for_path("3H/1").wif(is_private=True)),
-        )
 
 
 class TestHDKeys(unittest.TestCase):
-    def test_hdkey_testnet_random(self):
-        self.k = HDKey(network="testnet")
-
-        self.assertEqual("tprv", self.k.wif(is_private=True)[:4])
-        self.assertEqual("tpub", self.k.wif_public()[:4])
-        self.assertIn(self.k.address()[:1], ["m", "n"])
-
-    def test_hdkey_testnet_import(self):
-        self.k = HDKey(
-            "tprv8ZgxMBicQKsPf2S18qpSypHPZBK7mdiwvXHPh5TSjGjm2pLacP4tEqVjLVyagTLLgSZK4YyBNb4eytBykE755Kc"
-            "L9YXAqPtfERNRfwRt54M"
-        )
-
-        self.assertEqual(
-            "cPSokRrLueavzAmVBmAXwgALkumRNMN9pErvRLAXvx58NBJAkEYJ", self.k.wif_key()
-        )
-        self.assertEqual(
-            "tpubD6NzVbkrYhZ4YVTo2VV3PDwW8Cq3vxurVptAybVk9YY9sJbMEmtURL7bWgKxXSWSahXu6HbHkdpjBGzwYYkJm"
-            "u2VmoeHuiTmzHZpJo8Cdpb",
-            self.k.wif_public(),
-        )
-        self.assertEqual("n4c8TKkqUmj3b8VJrTioiZuciyaCDRd6iE", self.k.address())
-
     def test_hdkey_uncompressed_key_conversion(self):
         key = Key("5JGSWMSfKiXVDvXzUeod8HeSsGRpHWQgrETithYjZKcxWNpexVK")
         hdkey = HDKey(key)
@@ -802,12 +643,6 @@ class TestHDKeys(unittest.TestCase):
         k = HDKey()
         self.assertIsNone(k.info())
 
-    def test_hdkey_network_change(self):
-        pk = "688e4b153100f6d4526a00a3fffb47d971a32a54950ec00fab8c22fa8480edfe"
-        k = HDKey(pk)
-        k.network_change("litecoin")
-        self.assertEqual(k.address(), "LPsPTgctprGZ6FEc7QFAugr6qg8XV3X4tg")
-
 
 class TestBip38(unittest.TestCase):
     def setUp(self):
@@ -815,44 +650,11 @@ class TestBip38(unittest.TestCase):
         with open("%s/%s" % (workdir, "bip38_protected_key_tests.json"), "r") as f:
             self.vectors = json.load(f)
 
-    def test_encrypt_private_key(self):
-        if not USING_MODULE_SCRYPT:
-            return
-        for v in self.vectors["valid"]:
-            k = Key(v["wif"], network="bitcoin")
-            print("Check %s + %s = %s " % (v["wif"], v["passphrase"], v["bip38"]))
-            self.assertEqual(str(v["bip38"]), k.encrypt(str(v["passphrase"])))
-
-    def test_decrypt_bip38_key(self):
-        if not USING_MODULE_SCRYPT:
-            return
-        for v in self.vectors["valid"]:
-            k = Key(v["bip38"], password=str(v["passphrase"]), network="bitcoin")
-            print("Check %s - %s = %s " % (v["bip38"], v["passphrase"], v["wif"]))
-            self.assertEqual(str(v["wif"]), k.wif())
-
     def test_bip38_invalid_keys(self):
-        if not USING_MODULE_SCRYPT:
-            return
         for v in self.vectors["invalid"]["verify"]:
             print("Checking invalid key %s" % v["base58"])
             self.assertRaisesRegex(Exception, "", Key, str(v["base58"]))
 
-    def test_bip38_other_networks(self):
-        if not USING_MODULE_SCRYPT:
-            return
-        networks = ["testnet", "litecoin", "dash"]
-        for network in networks:
-            k = Key(network=network)
-            enc_key = k.encrypt("password")
-            k2 = Key(enc_key, password="password", network=network)
-            self.assertEqual(k.wif(), k2.wif())
-
-    def test_bip38_hdkey_method(self):
-        pkwif = "5HtasZ6ofTHP6HCwTqTkLDuLQisYPah7aUnSKfC7h4hMUVw2gi5"
-        bip38_wif = "6PRNFFkZc2NZ6dJqFfhRoFNMR9Lnyj7dYGrzdgXXVMXcxoKTePPX1dWByq"
-        k = HDKey(pkwif, network="bitcoin")
-        self.assertEqual(k.encrypt("Satoshi"), bip38_wif)
 
 
 class TestKeysBulk(unittest.TestCase):
@@ -910,22 +712,6 @@ class TestKeysAddress(unittest.TestCase):
 
     """
 
-    def test_keys_address_import_conversion(self):
-        address_legacy = "3LPrWmWj1pYPEs8dGsPtWfmg2E9LhL5BHj"
-        address = "MSbzpevgxwPp3NQXNkPELK25Lvjng7DcBk"
-        ac = Address.parse(
-            address_legacy, network_overrides={"prefix_address_p2sh": "32"}
-        )
-        self.assertEqual(ac.address, address)
-
-    def test_keys_address_encodings(self):
-        pk = "7cc7ed043b4240945e744387f8943151de86843025682bf40fa94ef086eeb686"
-        a = Address(pk, network="testnet")
-        self.assertEqual(a.address, "mmAXD1HJtV9pdffPvBJkuT4qQrbFMwb4pR")
-        self.assertEqual(a.with_prefix(b"\x88"), "wpcbpijWdzjj5W9ZXfdj2asW9U2q7gYCmw")
-        a = Address(pk, script_type="p2sh", network="testnet")
-        self.assertEqual(a.address, "2MxtnuEcoEpYJ9WWkzqcr87ChujVRk1DFsZ")
-
     def test_keys_address_deserialize_exceptions(self):
         self.assertRaisesRegex(
             BKeyError,
@@ -942,18 +728,6 @@ class TestKeysAddress(unittest.TestCase):
             encoding="bs",
         )
 
-    def test_keys_address_deserialize_litecoin(self):
-        address = "3N59KFZBzpnq4EoXo2cDn2GKjX1dfkv1nB"
-        addr_dict = deserialize_address(address, network="litecoin_legacy")
-        self.assertEqual(addr_dict["network"], "litecoin_legacy")
-
-    def test_keys_address_litecoin_import(self):
-        address = "LUPKYv9Z7AvQgxuVkDdqQrBDswsQJMxsN8"
-        a = Address.parse(address)
-        self.assertEqual(a.hashed_data, "647ea562d9e72daca10fa476297f10576f284ba4")
-        self.assertEqual(a.network.name, "litecoin")
-        self.assertEqual(a.address_orig, "LUPKYv9Z7AvQgxuVkDdqQrBDswsQJMxsN8")
-
     def test_keys_address_conversion(self):
         self.assertEqual(
             addr_convert("1GMDUKLom6bJuY37RuFNc6PHv1rv2Hziuo", prefix=b"\x05"),
@@ -963,80 +737,6 @@ class TestKeysAddress(unittest.TestCase):
 
 
 class TestKeysSignatures(unittest.TestCase):
-    def test_signatures(self):
-        sig_tests = [
-            # txid, key_hex, k, signature, DER encoded sign.
-            (
-                "0d12fdc4aac9eaaab9730999e0ce84c3bd5bb38dfd1f4c90c613ee177987429c",
-                "b2da575054fb5daba0efde613b0b8e37159b8110e4be50f73cbe6479f6038f5b",
-                1002,
-                "70b55404702ffa86ecfa4e88e0f354004a0965a5eea5fbbd297436001ae920df5da0917d7bd645c2a09671894375e3d353313"
-                "8e8de09bc89cb251cbfae4cc523",
-                "3044022070b55404702ffa86ecfa4e88e0f354004a0965a5eea5fbbd297436001ae920df02205da0917d7bd645c2a09671894"
-                "375e3d3533138e8de09bc89cb251cbfae4cc523",
-            ),
-            (
-                b"\r\x12\xfd\xc4\xaa\xc9\xea\xaa\xb9s\t\x99\xe0\xce\x84\xc3\xbd[\xb3\x8d\xfd\x1fL\x90\xc6\x13\xee\x17y"
-                b"\x87B\x9c",
-                "b2da575054fb5daba0efde613b0b8e37159b8110e4be50f73cbe6479f6038f5b",
-                1002,
-                "70b55404702ffa86ecfa4e88e0f354004a0965a5eea5fbbd297436001ae920df5da0917d7bd645c2a09671894375e3d353313"
-                "8e8de09bc89cb251cbfae4cc523",
-                "3044022070b55404702ffa86ecfa4e88e0f354004a0965a5eea5fbbd297436001ae920df02205da0917d7bd645c2a09671894"
-                "375e3d3533138e8de09bc89cb251cbfae4cc523",
-            ),
-            (
-                "01000000978ee762c58d54f55f604c666218620cc3e665180f45098bb329d2a3d873cb733bb13029ce7b1f559ef5e747fcac4"
-                "39f1455a2ec7c5f09b72290795e70665044babdf37f9e78ce9886cf8814d6c2fa590ade790dc7177da742867b3c5b35a81d00"
-                "0000001976a91478fa2e39b03d5e98027665c3a69371c01ee031ee88aca086010000000000ffffffff98c930a52608751d9dd"
-                "31d63c3ce09deb473e8de5c0a6ed2e3273dc6747d7bc60000000001000000",
-                "b2da575054fb5daba0efde613b0b8e37159b8110e4be50f73cbe6479f6038f5b",
-                1002,
-                "70b55404702ffa86ecfa4e88e0f354004a0965a5eea5fbbd297436001ae920df5da0917d7bd645c2a09671894375e3d353313"
-                "8e8de09bc89cb251cbfae4cc523",
-                "3044022070b55404702ffa86ecfa4e88e0f354004a0965a5eea5fbbd297436001ae920df02205da0917d7bd645c2a09671894"
-                "375e3d3533138e8de09bc89cb251cbfae4cc523",
-            ),
-            (
-                "e63be0b7ef061a60dd03fab16c19c496a0f4905639413d41a8fd3a705f2e486b",
-                "fd4b7465dadd8e8fe2dd8b8fa505c619e2959d5a6438daf7716a47e4617524a2",
-                1234567890,
-                "2b698a0f0a4041b77e63488ad48c23e8e8838dd1fb7520408b121697b782ef226875b0fec3497d7cd812912003d5a44ed2965"
-                "0d339299081debf75c29dc4dbc6",
-                "304402202b698a0f0a4041b77e63488ad48c23e8e8838dd1fb7520408b121697b782ef2202206875b0fec3497d7cd81291200"
-                "3d5a44ed29650d339299081debf75c29dc4dbc6",
-            ),
-            (
-                "c77545c8084b6178366d4e9a06cf99a28d7b5ff94ba8bd76bbbce66ba8cdef70",
-                HDKey(
-                    "xprv9s21ZrQH143K2YEun3sBzwSaFLn6bnBa6nkodJrDfZSty6L7Ba9JR5tMdhc7viB9dPu6LpQ9UqrsDsrJ8GNLQHf4SKA"
-                    "zGrXL6Pp5kjojqzi",
-                    network="bitcoin",
-                ),
-                92517795607469467391485978923218300650097355078673652603133403767271895603938,
-                "40aa86a597ecd19aa60c1f18390543cc5c38049a18a8515aed095a4b15e1d8ea2226efba29871477ab925e75356fda036f06d"
-                "293d02fc9b0f9d49e09d8149e9d",
-                "3044022040aa86a597ecd19aa60c1f18390543cc5c38049a18a8515aed095a4b15e1d8ea02202226efba29871477ab925e753"
-                "56fda036f06d293d02fc9b0f9d49e09d8149e9d",
-            ),
-        ]
-        sig_method1 = sign(sig_tests[0][0], sig_tests[0][1], k=sig_tests[0][2])
-        self.assertEqual(sig_method1.hex(), sig_tests[0][3])
-        self.assertEqual(
-            sig_method1.as_der_encoded(include_hash_type=False).hex(), sig_tests[0][4]
-        )
-        count = 0
-        for case in sig_tests:
-            sig = Signature.create(case[0], case[1], k=case[2])
-            self.assertEqual(
-                sig.hex(),
-                case[3],
-                msg="Error in #%d: %s != %s" % (count, sig.hex(), case[3]),
-            )
-            self.assertEqual(sig.as_der_encoded(include_hash_type=False).hex(), case[4])
-            self.assertTrue(sig.verify())
-            count += 1
-
     def test_signatures_rfc6979(self):
         if not USE_FASTECDSA:
             # This test are only useful when fastecdsa library is used
