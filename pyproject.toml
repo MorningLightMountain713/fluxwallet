@@ -19,6 +19,7 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "coincurve>=21.0.0",
     "python-socketio[asyncio-client]>=5.16.1",
+    "qrcode>=8.2",
 ]
 
 [dependency-groups]

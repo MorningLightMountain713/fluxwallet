@@ -4,18 +4,35 @@ SSP Pairing — pair an existing fluxwallet with SSP Key mobile app.
 
 Usage:
     uv run python examples/ssp_pair.py [wallet_name]
-
-    wallet_name: Name of existing wallet to pair (default: bernard)
+    uv run python examples/ssp_pair.py bernard --relay relay.sspwallet.io
 """
 
 import argparse
 import asyncio
+import io
+
+import qrcode
 
 from fluxwallet.db import Db
 from fluxwallet.ssp import SSPWallet
 from fluxwallet.wallet import Wallet
 
 DEFAULT_RELAY = "relay.sspwallet.io"
+
+
+def print_qr(data: str) -> None:
+    """Print a QR code to the terminal."""
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_L,
+        box_size=1,
+        border=1,
+    )
+    qr.add_data(data)
+    qr.make(fit=True)
+    buf = io.StringIO()
+    qr.print_ascii(out=buf, invert=True)
+    print(buf.getvalue())
 
 
 async def main():
@@ -43,31 +60,35 @@ async def main():
     # Wrap in SSPWallet
     ssp = await SSPWallet.from_existing(w, relay_url)
 
-    # Get xpub to share
+    # Get xpubs
     xpub = await ssp.pair_with_key()
     identity = ssp.identity_key()
-
-    # SSP requires BTC identity chain to be synced first
     btc_xpub = ssp.xpub_identity()
 
+    # Step 1a: BTC identity sync
+    btc_data = f"btc:{btc_xpub}"
+
     print("\n" + "=" * 60)
-    print("STEP 1a: Sync BTC identity chain FIRST")
+    print("STEP 1: Sync BTC identity chain")
     print("=" * 60)
-    print(f"\nPaste this in SSP Key manual input:")
-    print(f"btc:{btc_xpub}")
-    print(f"\nThen approve the sync request.")
+    print(f"\nScan this QR code with SSP Key, or paste manually:\n")
+    print_qr(btc_xpub)
+    print(f"Manual input: {btc_data}")
     input("\nPress Enter after BTC sync succeeds in SSP Key...")
 
-    print("\n" + "=" * 60)
-    print("STEP 1b: Now sync Flux chain")
-    print("=" * 60)
-    print(f"\nPaste this in SSP Key manual input:")
-    print(f"flux:{xpub}")
-    print(f"\nWallet identity: {identity.address()}")
+    # Step 1b: Flux chain sync
+    flux_data = f"flux:{xpub}"
 
     print("\n" + "=" * 60)
-    print("STEP 2: Waiting for SSP Key Flux sync...")
-    print("(In SSP Key: switch to Flux chain, then manual input → paste the flux xpub above)")
+    print("STEP 2: Sync Flux chain")
+    print("=" * 60)
+    print(f"\nSwitch to Flux in SSP Key, then scan this QR code:\n")
+    print_qr(flux_data)
+    print(f"Manual input: {flux_data}")
+    print(f"Wallet identity: {identity.address()}")
+
+    print("\n" + "=" * 60)
+    print("Waiting for SSP Key Flux sync...")
     print("=" * 60)
 
     try:
