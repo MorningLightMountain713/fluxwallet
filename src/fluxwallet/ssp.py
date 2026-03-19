@@ -19,6 +19,7 @@ import logging
 from fluxwallet.db import Db
 from fluxwallet.keys import HDKey
 from fluxwallet.mnemonic import Mnemonic
+from fluxwallet.networks import Network
 from fluxwallet.services.relay import SSPRelayClient, RelayError
 from fluxwallet.wallet import Wallet, WalletError
 
@@ -84,7 +85,7 @@ class SSPWallet:
             master_key = HDKey(keys, network=network)
 
         # Derive identity key for relay auth (m/48'/19167'/0'/0'/10/0)
-        identity_key = _derive_identity_key(master_key, network)
+        identity_key = _derive_identity_key(master_key)
         relay = SSPRelayClient(relay_url, identity_key)
 
         # Create a placeholder single-key wallet to store the master key
@@ -113,7 +114,7 @@ class SSPWallet:
             raise WalletError("SSP wallet requires private keys")
 
         master_key = wallet.main_key.key()
-        identity_key = _derive_identity_key(master_key, wallet.network.name)
+        identity_key = _derive_identity_key(master_key)
         relay = SSPRelayClient(relay_url, identity_key)
 
         return cls(wallet, relay, master_key)
@@ -125,20 +126,42 @@ class SSPWallet:
 
         Derivation: m/48'/19167'/0'/0'/10/0
         """
-        return _derive_identity_key(self._master_key, self.wallet.network.name)
+        return _derive_identity_key(self._master_key)
 
     def external_identity(self) -> HDKey:
         """External identity key (public FluxID).
 
-        Derivation: m/48'/19167'/0'/0'/11/0
+        Derivation: m/48'/<coin>'/0'/0'/11/0 (Bitcoin address)
         """
         return _derive_identity_key(self._master_key, self.wallet.network.name, type_index=11)
 
-    def xpub(self) -> str:
-        """Our BIP48 public master key (xpub) for sharing with SSP Key."""
-        return self._master_key.public_master_multisig(
-            witness_type="legacy",
-        ).wif_public()
+    def xpub(self, network: str | None = None) -> str:
+        """BIP48 public master key (xpub) for sharing with SSP Key.
+
+        Returns the xpub at ``m/48'/<coin>'/0'/0'`` which is the standard
+        SSP multisig account-level public key.
+
+        :param network: Network to derive for (default: wallet's network)
+        :returns: xpub WIF string
+        """
+        if network is None:
+            network = self.wallet.network.name
+        coin_type = Network(network).bip44_cointype
+        account_key = self._master_key.subkey_for_path(
+            f"m/48'/{coin_type}'/0'/0'"
+        )
+        return account_key.wif_public()
+
+    def xpub_identity(self) -> str:
+        """BTC identity xpub for SSP Key initial pairing.
+
+        SSP requires the BTC identity chain (``m/48'/0'/0'/0'``) to be
+        synced first before any other chain. This xpub is used to derive
+        the relay identity address.
+
+        :returns: BTC xpub WIF string
+        """
+        return self.xpub(network="bitcoin")
 
     # --- Pairing ---
 
@@ -291,19 +314,27 @@ class SSPWallet:
 
 def _derive_identity_key(
     master_key: HDKey,
-    network: str = "flux",
     type_index: int = 10,
 ) -> HDKey:
-    """Derive the SSP identity key from a BIP48 master key.
+    """Derive the SSP identity key.
 
-    :param master_key: HD master key
-    :param network: Network name
-    :param type_index: 10 for internal identity, 11 for external
-    :returns: Identity HDKey (private)
+    SSP always uses the **BTC identity chain** (``identityChain = 'btc'``,
+    coin_type=0) for identity, regardless of which blockchain is being
+    used. The identity is derived from the BTC xpub at
+    ``m/48'/0'/0'/0'`` → ``child(typeIndex)/child(0)``, producing a
+    Bitcoin P2PKH address.
+
+    :param master_key: HD master key (depth 0, with private key)
+    :param type_index: 10 for internal identity, 11 for external (public FluxID)
+    :returns: Identity HDKey with Bitcoin-network address
     """
-    from fluxwallet.networks import Network
-    coin_type = Network(network).bip44_cointype
+    # Always BTC coin_type=0 for identity
+    account_key = master_key.subkey_for_path("m/48'/0'/0'/0'")
+    identity_key = account_key.subkey_for_path(f"{type_index}/0")
 
-    # m/48'/coinType'/0'/0'/typeIndex/0
-    path = f"m/48'/{coin_type}'/0'/0'/{type_index}/0"
-    return master_key.subkey_for_path(path)
+    # Re-wrap on Bitcoin network for P2PKH address format
+    return HDKey(
+        key=identity_key.private_byte,
+        chain=identity_key.chain,
+        network="bitcoin",
+    )

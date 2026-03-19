@@ -738,9 +738,6 @@ class TestKeysAddress(unittest.TestCase):
 
 class TestKeysSignatures(unittest.TestCase):
     def test_signatures_rfc6979(self):
-        if not USE_FASTECDSA:
-            # This test are only useful when fastecdsa library is used
-            return True
 
         # source: https://bitcointalk.org/index.php?topic=285142.40
         # Test Vectors for RFC 6979 ECDSA, secp256k1, SHA-256

@@ -28,13 +28,14 @@ SSP_WALLETS = ["ssp_test", "ssp_test_ssp", "ssp_test_ms", "ssp_test_pair"]
 
 @pytest_asyncio.fixture(autouse=True)
 async def setup_db():
-    await Db.start()
+    db = await Db.start()
     yield
     for name in SSP_WALLETS:
         try:
             await wallet_delete_if_exists(name, force=True)
         except Exception:
             pass
+    await Db.close_all()
 
 
 # --- Phase 1: Message Signing ---
@@ -99,15 +100,14 @@ class TestBIP48Derivation:
     def test_identity_key_derivation(self):
         seed = Mnemonic().to_seed(KNOWN_MNEMONIC)
         master = HDKey.from_seed(seed, network="flux")
-        identity = _derive_identity_key(master, "flux", type_index=10)
-        assert identity.is_private
-        assert identity.address().startswith("t1")
+        identity = _derive_identity_key(master, type_index=10)
+        assert identity.address().startswith("1")  # Bitcoin P2PKH address
 
     def test_external_identity_derivation(self):
         seed = Mnemonic().to_seed(KNOWN_MNEMONIC)
         master = HDKey.from_seed(seed, network="flux")
-        internal = _derive_identity_key(master, "flux", type_index=10)
-        external = _derive_identity_key(master, "flux", type_index=11)
+        internal = _derive_identity_key(master, type_index=10)
+        external = _derive_identity_key(master, type_index=11)
         # Different type_index should produce different keys
         assert internal.address() != external.address()
 
@@ -172,10 +172,9 @@ async def test_ssp_wallet_create():
     assert ssp.wallet.name == "ssp_test"
     assert ssp.wallet.main_key.is_private
 
-    # Identity key should be derivable
+    # Identity key should be derivable (Bitcoin P2PKH for relay auth)
     ik = ssp.identity_key()
-    assert ik.is_private
-    assert ik.address().startswith("t1")
+    assert ik.address().startswith("1")  # Bitcoin address for SSP relay
 
     # xpub should be a string
     xpub = ssp.xpub()

@@ -28,13 +28,14 @@ WALLET_NAMES = [
 
 @pytest_asyncio.fixture(autouse=True)
 async def setup_db():
-    await Db.start()
+    db = await Db.start()
     yield
     for name in WALLET_NAMES:
         try:
             await wallet_delete_if_exists(name, force=True)
         except Exception:
             pass
+    await Db.close_all()
 
 
 @pytest.mark.asyncio

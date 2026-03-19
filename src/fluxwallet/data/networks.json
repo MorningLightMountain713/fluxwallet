@@ -50,5 +50,29 @@
     "fee_min": 1000,
     "fee_max": 1000000,
     "priority": 10
+  },
+  "bitcoin": {
+    "description": "Bitcoin (identity/auth only)",
+    "currency_name": "bitcoin",
+    "currency_name_plural": "bitcoins",
+    "currency_symbol": "\u20bf",
+    "currency_code": "BTC",
+    "prefix_address": "00",
+    "prefix_address_p2sh": "05",
+    "prefix_bech32": "bc",
+    "prefix_wif": "80",
+    "prefixes_wif": [
+      ["0488B21E", "xpub", "public", false, "legacy", "p2pkh"],
+      ["0488B21E", "xpub", "public", true, "legacy", "p2sh"],
+      ["0488ADE4", "xprv", "private", false, "legacy", "p2pkh"],
+      ["0488ADE4", "xprv", "private", true, "legacy", "p2sh"]
+    ],
+    "bip44_cointype": 0,
+    "denominator": 1e-08,
+    "dust_amount": 1000,
+    "fee_default": null,
+    "fee_min": 1000,
+    "fee_max": 1000000,
+    "priority": 1
   }
 }

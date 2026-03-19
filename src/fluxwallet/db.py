@@ -63,7 +63,7 @@ from fluxwallet.encoding import aes_decrypt, aes_encrypt
 from fluxwallet.config.config import DEFAULT_DATABASE, FLUXWALLET_VERSION
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 _logger = logging.getLogger(__name__)
 
@@ -154,58 +154,84 @@ class EncryptedString(TypeDecorator):
 
 
 class Db:
-    _built = False
     """
-    fluxwallet Database object used by Service() and HDWallet() class. Initialize database and open session when
-    creating database object.
-
-    Create new database if is doesn't exist yet
-
+    fluxwallet Database object. Uses a shared engine per URI to avoid
+    creating redundant connection pools.
     """
+
+    # Shared state: one engine + sessionmaker per database URI
+    _engines: dict[str, AsyncEngine] = {}
+    _sessionmakers: dict[str, async_sessionmaker] = {}
+    _initialized: set[str] = set()
 
     @classmethod
-    async def start(cls):
-        self = Db()
-        if not Db._built:
+    async def start(cls, db_uri: str | None = None):
+        self = Db(db_uri)
+        uri = self.db_uri
+        if uri not in Db._initialized:
             async with self.engine.begin() as conn:
-                # await conn.execute("PRAGMA journal_mode=WAL")
-                # await conn.execute("PRAGMA synchronous=OFF")
-                # await conn.execute("PRAGMA temp_store=MEMORY")
                 await conn.run_sync(Base.metadata.create_all)
 
             await self._import_config_data()
-            Db._built = True
+            Db._initialized.add(uri)
 
         return self
 
     async def __aenter__(self) -> AsyncSession:
-        if not Db._built:
+        uri = self.db_uri
+        if uri not in Db._initialized:
             async with self.engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
 
             await self._import_config_data()
-            Db._built = True
+            Db._initialized.add(uri)
 
-        self._session = self.sessionmaker()
+        self._session = self._sessionmaker()
 
         return self._session
 
     async def __aexit__(self, exception_type, exception_value, exception_traceback):
         await self._session.close()
-        # return None / False will reraise
-        # print("Exiting Db Context")
 
-    def __init__(self, db_uri=None, *, sessionmaker: async_sessionmaker | None = None):
+    async def close(self) -> None:
+        """Dispose the engine and close all connections for this URI."""
+        uri = self.db_uri
+        if uri in Db._engines:
+            await Db._engines[uri].dispose()
+            del Db._engines[uri]
+            del Db._sessionmakers[uri]
+            Db._initialized.discard(uri)
+
+    @classmethod
+    async def close_all(cls) -> None:
+        """Dispose all cached engines. Use during shutdown or test teardown."""
+        for engine in cls._engines.values():
+            await engine.dispose()
+        cls._engines.clear()
+        cls._sessionmakers.clear()
+        cls._initialized.clear()
+
+    def __init__(self, db_uri=None):
         if db_uri is None:
             db_uri = DEFAULT_DATABASE
 
-        db_uri = f"sqlite+aiosqlite:///{db_uri}"
-
+        self.db_uri = f"sqlite+aiosqlite:///{db_uri}"
         self.encrypted = False
-        self.engine = create_async_engine(db_uri, isolation_level="READ UNCOMMITTED")
-        self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
 
-        listen(self.engine.sync_engine, "connect", self.set_sqlite_pragma)
+        # Reuse existing engine for this URI, or create one
+        if self.db_uri not in Db._engines:
+            engine = create_async_engine(self.db_uri, isolation_level="READ UNCOMMITTED")
+            listen(engine.sync_engine, "connect", self.set_sqlite_pragma)
+            Db._engines[self.db_uri] = engine
+            Db._sessionmakers[self.db_uri] = async_sessionmaker(engine, expire_on_commit=False)
+
+    @property
+    def engine(self) -> AsyncEngine:
+        return Db._engines[self.db_uri]
+
+    @property
+    def _sessionmaker(self) -> async_sessionmaker:
+        return Db._sessionmakers[self.db_uri]
         # _logger.info(
         #     "Using database: %s://%s:%s/%s"
         #     % (
@@ -242,7 +268,7 @@ class Db:
         dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
     def get_session(self) -> AsyncSession:
-        session = self.sessionmaker()
+        session = self._sessionmaker()
         return session
 
     # Argon2id parameters — OWASP 2024 recommendation
@@ -256,7 +282,7 @@ class Db:
         EncryptedString.encryption_enabled = True
 
     async def validate_key(self) -> bool:
-        async with self.sessionmaker() as session:
+        async with self._sessionmaker() as session:
             try:
                 await session.scalars(select(DbKey.wif).limit(1))
             except DbDecryptionError:
@@ -291,7 +317,7 @@ class Db:
 
     async def get_salt(self) -> bytes | None:
         """Get the encryption salt from the config table, or None if not set."""
-        async with self.sessionmaker() as session:
+        async with self._sessionmaker() as session:
             res = await session.scalars(
                 select(DbConfig).filter_by(variable="encryption_salt")
             )
@@ -308,7 +334,7 @@ class Db:
         self.set_encrypted()
         self.set_encrypted_key(key)
 
-        async with self.sessionmaker() as session:
+        async with self._sessionmaker() as session:
             res = await session.scalars(
                 select(DbConfig).filter_by(variable="encrypted")
             )
@@ -334,7 +360,7 @@ class Db:
 
         # Read all keys while still unencrypted
         plaintext_keys: list[tuple[int, bytes | None, str | None]] = []
-        async with self.sessionmaker() as session:
+        async with self._sessionmaker() as session:
             res = await session.scalars(select(DbKey))
             for k in res.all():
                 plaintext_keys.append((k.id, k.private, k.wif))
@@ -344,7 +370,7 @@ class Db:
         self.set_encrypted_key(key)
 
         # Write keys back (SQLAlchemy will encrypt on write)
-        async with self.sessionmaker() as session:
+        async with self._sessionmaker() as session:
             for key_id, private, wif in plaintext_keys:
                 db_key = await session.get(DbKey, key_id)
                 if db_key:
@@ -395,7 +421,7 @@ class Db:
         return await self.validate_key()
 
     async def _import_config_data(self):
-        async with self.sessionmaker() as session:
+        async with self._sessionmaker() as session:
             res = await session.scalars(
                 select(DbConfig.value).filter_by(variable="encrypted")
             )
@@ -834,7 +860,7 @@ class DbTransaction(Base):
     )
     date = Column(
         DateTime,
-        default=datetime.utcnow,
+        default=lambda: datetime.now(timezone.utc),
         doc="Date when transaction was confirmed and included in a block. "
         "Or when it was created when transaction is not send or confirmed",
     )

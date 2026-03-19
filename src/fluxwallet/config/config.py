@@ -291,6 +291,15 @@ def read_config():
 # Copy data and settings to default settings directory if install.log is not found
 def initialize_lib():
     global FW_INSTALL_DIR, FW_DATA_DIR, FLUXWALLET_VERSION
+    from shutil import copyfile
+
+    # Always sync library-managed JSON data files (networks, providers)
+    # from the bundled source. These are not user-editable.
+    for file in Path(FW_INSTALL_DIR, "data").iterdir():
+        if file.suffix == ".json":
+            target = Path(FW_DATA_DIR, file.name)
+            copyfile(str(file), target)
+
     instlogfile = Path(FW_DATA_DIR, "install.log")
     if instlogfile.exists():
         return
@@ -320,15 +329,12 @@ def initialize_lib():
         )
         f.write(install_message)
 
-    # Copy data and settings file (only if target doesn't exist, to preserve user customizations)
-    from shutil import copyfile
-
+    # Copy .ini config only on first install (preserve user customizations)
     for file in Path(FW_INSTALL_DIR, "data").iterdir():
-        if file.suffix not in [".ini", ".json"]:
-            continue
-        target = Path(FW_DATA_DIR, file.name)
-        if not target.exists():
-            copyfile(str(file), target)
+        if file.suffix == ".ini":
+            target = Path(FW_DATA_DIR, file.name)
+            if not target.exists():
+                copyfile(str(file), target)
 
 
 # Initialize library
