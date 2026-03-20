@@ -645,6 +645,7 @@ class Wallet:
         self.encoding = db_wallet.encoding
         self.multisig = db_wallet.multisig
         self.cosigner_id = db_wallet.cosigner_id
+        self.ssp_peer_pubkey = getattr(db_wallet, 'ssp_peer_pubkey', '')
 
         self.script_type = script_type_default(
             self.witness_type, self.multisig, locking_script=True
@@ -764,6 +765,15 @@ class Wallet:
             )
             await session.commit()
 
+    async def set_ssp_peer_pubkey(self, value: str) -> None:
+        """Store the SSP peer's BTC identity pubkey for relay auth derivation."""
+        self.ssp_peer_pubkey = value
+        async with self.db.get_session() as session:
+            await session.execute(
+                update(DbWallet).filter(DbWallet.id == self.wallet_id).values(ssp_peer_pubkey=value)
+            )
+            await session.commit()
+
     @property
     def name(self):
         """
@@ -803,7 +813,12 @@ class Wallet:
 
         co_sign_wallets: Sequence[DbWallet] = res.all()
 
-        return [Wallet.open(w.id, db=self.db) for w in co_sign_wallets]
+        cosigners = []
+        for w in co_sign_wallets:
+            cosigner = Wallet(w, db=self.db)
+            await cosigner.sync()
+            cosigners.append(cosigner)
+        return cosigners
 
     async def sync(self):
         async with self.db.get_session() as session:
@@ -1695,6 +1710,8 @@ class Wallet:
                 )
             return keys
 
+        db_key_type = "multisig" if self.multisig else "bip32"
+
         async with self.db.get_session() as session:
             res = await session.scalars(
                 select(DbKey.id)
@@ -1704,7 +1721,7 @@ class Wallet:
                     network_name=network,
                     cosigner_id=cosigner_id,
                     used=True,
-                    key_type="bip32",
+                    key_type=db_key_type,
                     change=key_type.value,
                     depth=self.key_depth,
                 )
@@ -1723,7 +1740,7 @@ class Wallet:
                     network_name=network,
                     cosigner_id=cosigner_id,
                     used=False,
-                    key_type="bip32",
+                    key_type=db_key_type,
                     change=key_type.value,
                     depth=self.key_depth,
                 )
@@ -2514,6 +2531,8 @@ class Wallet:
             key_id=key_id,
             is_active=False,
         ):
+            if key.network_name in AUTH_ONLY_NETWORKS:
+                continue
             addresslist.append(key.address)
         return addresslist
 

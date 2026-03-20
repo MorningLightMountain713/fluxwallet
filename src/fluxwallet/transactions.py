@@ -502,9 +502,7 @@ class Input:
                         "Empty signature found in signature list when signing. "
                         "Is DER encoded version of signature defined?"
                     )
-                if (
-                    len(signatures) == self.sigs_required
-                ):  # and not self.unlocking_script
+                if len(self.signatures) >= self.sigs_required:
                     unlock_script_obj = Script(
                         script_types=["p2sh_multisig"],
                         keys=[k.public_byte for k in self.keys],
@@ -513,6 +511,24 @@ class Input:
                         redeemscript=self.redeemscript,
                     )
                     unlock_script = unlock_script_obj.serialize()
+                elif self.signatures:
+                    # Partial signing: build scriptSig with available
+                    # signatures and OP_0 placeholders for missing ones.
+                    # Format: OP_0 [sig1|OP_0] [sig2|OP_0] ... <redeemscript>
+                    unlock_script = b"\x00"  # OP_0 (multisig bug workaround)
+                    pub_key_list = [k.public_byte for k in self.keys]
+                    for _i in range(self.sigs_required):
+                        placed = False
+                        for sig in self.signatures:
+                            if sig.public_key and sig.public_key.public_byte in pub_key_list:
+                                idx = pub_key_list.index(sig.public_key.public_byte)
+                                if idx == _i:
+                                    unlock_script += varstr(sig.as_der_encoded())
+                                    placed = True
+                                    break
+                        if not placed:
+                            unlock_script += b"\x00"  # OP_0 placeholder
+                    unlock_script += varstr(self.redeemscript)
                 if unlock_script != b"" and self.strict:
                     self.unlocking_script = unlock_script
         elif self.script_type == "signature":

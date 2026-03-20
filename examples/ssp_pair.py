@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """
-SSP Pairing — pair an existing fluxwallet with SSP Key mobile app.
+SSP Pairing — pair a wallet with SSP Key mobile app.
 
-Usage:
-    uv run python examples/ssp_pair.py [wallet_name]
-    uv run python examples/ssp_pair.py bernard --relay relay.sspwallet.io
+For new wallets:
+    uv run python examples/ssp_pair.py --new my_ssp --mnemonic "word1 word2 ..."
+    uv run python examples/ssp_pair.py --new my_ssp   # generates mnemonic
+
+For existing multisig wallets (re-pair):
+    uv run python examples/ssp_pair.py bernard_ssp
 """
 
 import argparse
@@ -14,8 +17,10 @@ import io
 import qrcode
 
 from fluxwallet.db import Db
+from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.ssp import SSPWallet
 from fluxwallet.wallet import Wallet
+from fluxwallet.wallets import wallet_exists
 
 DEFAULT_RELAY = "relay.sspwallet.io"
 
@@ -36,87 +41,102 @@ def print_qr(data: str) -> None:
 
 
 async def main():
-    parser = argparse.ArgumentParser(description="Pair fluxwallet with SSP Key")
-    parser.add_argument("wallet", nargs="?", default="bernard", help="Wallet name to pair")
+    parser = argparse.ArgumentParser(description="Pair wallet with SSP Key")
+    parser.add_argument("wallet", nargs="?", help="Existing multisig wallet name (for re-pairing)")
+    parser.add_argument("--new", metavar="NAME", help="Create a new multisig wallet with this name")
+    parser.add_argument("--mnemonic", default=None, help="Mnemonic seed phrase (for --new; generated if omitted)")
     parser.add_argument("--relay", default=DEFAULT_RELAY, help=f"Relay server URL (default: {DEFAULT_RELAY})")
     args = parser.parse_args()
 
-    db = await Db.start()
+    if not args.wallet and not args.new:
+        parser.error("Provide a wallet name to re-pair, or --new NAME to create one")
 
-    wallet_name = args.wallet
-    relay_url = args.relay
+    await Db.start()
+
+    if args.new:
+        # --- New wallet ---
+        name = args.new
+        if await wallet_exists(name):
+            print(f"Error: Wallet '{name}' already exists.")
+            return
+
+        if args.mnemonic:
+            mnemonic = args.mnemonic
+        else:
+            m = Mnemonic()
+            mnemonic = m.generate()
+            print(f"Generated mnemonic (SAVE THIS):\n  {mnemonic}\n")
+
+        ssp = await SSPWallet.create_paired(name, mnemonic, args.relay)
+        is_repair = False
+    else:
+        # --- Re-pair existing ---
+        name = args.wallet
+        if not await wallet_exists(name):
+            print(f"Error: Wallet '{name}' not found.")
+            return
+
+        w = await Wallet.open(name)
+        if not w.multisig:
+            print(f"Error: '{name}' is not a multisig wallet. Use --new to create one.")
+            return
+
+        ssp = await SSPWallet.repair(w, args.relay)
+        is_repair = True
 
     print("=" * 60)
-    print(f"SSP PAIRING — wallet: {wallet_name}")
+    print(f"SSP PAIRING — {'re-pair' if is_repair else 'new'}: {name}")
     print("=" * 60)
 
-    # Open existing wallet
-    w = await Wallet.open(wallet_name)
-    bal = await w.balance()
-    print(f"\nWallet: {w.name}")
-    print(f"Balance: {bal} FLUX")
-    print(f"Network: {w.network.name}")
-
-    # Wrap in SSPWallet
-    ssp = await SSPWallet.from_existing(w, relay_url)
-
-    # Get xpubs
-    xpub = await ssp.pair_with_key()
-    identity = ssp.identity_key()
+    # Step 1: BTC identity sync
     btc_xpub = ssp.xpub_identity()
+    identity = ssp.identity_key()
 
-    # Step 1a: BTC identity sync
-    btc_data = f"btc:{btc_xpub}"
-
-    print("\n" + "=" * 60)
-    print("STEP 1: Sync BTC identity chain")
-    print("=" * 60)
-    print(f"\nScan this QR code with SSP Key, or paste manually:\n")
+    print(f"\nSTEP 1: Sync BTC identity chain")
+    print(f"Scan this QR code with SSP Key:\n")
     print_qr(btc_xpub)
-    print(f"Manual input: {btc_data}")
-    input("\nPress Enter after BTC sync succeeds in SSP Key...")
+    print(f"Manual input: btc:{btc_xpub}")
 
-    # Step 1b: Flux chain sync
-    flux_data = f"flux:{xpub}"
-
-    print("\n" + "=" * 60)
-    print("STEP 2: Sync Flux chain")
-    print("=" * 60)
-    print(f"\nSwitch to Flux in SSP Key, then scan this QR code:\n")
-    print_qr(flux_data)
-    print(f"Manual input: {flux_data}")
-    print(f"Wallet identity: {identity.address()}")
-
-    print("\n" + "=" * 60)
-    print("Waiting for SSP Key Flux sync...")
-    print("=" * 60)
-
+    print(f"\nWaiting for SSP Key BTC sync response...")
     try:
-        peer_xpub = await ssp.wait_for_pairing(timeout=300)
-        print(f"\nReceived SSP Key Flux xpub!")
+        await ssp.wait_for_btc_sync(timeout=300)
+        print("BTC sync received!")
     except Exception as e:
-        print(f"\nPairing failed: {e}")
+        print(f"\nBTC sync failed: {e}")
         await ssp.close()
         return
 
-    # Create multisig wallet
-    print("\n" + "=" * 60)
-    print("STEP 3: Creating 2-of-2 multisig wallet")
-    print("=" * 60)
+    # Step 2: Flux chain sync
+    flux_xpub = await ssp.pair_with_key()
 
-    ms_wallet = await ssp.complete_pairing(name=f"{wallet_name}_ssp")
-    key = await ms_wallet.new_key()
+    print(f"\nSTEP 2: Sync Flux chain")
+    print(f"Switch to Flux in SSP Key, then scan:\n")
+    print_qr(flux_xpub)
+    print(f"Manual input: flux:{flux_xpub}")
+    print(f"Wallet identity: {identity.address()}")
 
-    print(f"\nMultisig wallet: {ms_wallet.name}")
-    print(f"First address:   {key.address}")
-    print(f"Starts with t3:  {key.address.startswith('t3')}")
+    print(f"\nWaiting for SSP Key Flux sync response...")
+    try:
+        await ssp.wait_for_chain_sync(timeout=300)
+        print("Flux sync received!")
+    except Exception as e:
+        print(f"\nFlux sync failed: {e}")
+        await ssp.close()
+        return
 
-    print("\n" + "=" * 60)
-    print("Pairing complete!")
-    print("=" * 60)
+    # Step 3: Complete
+    if is_repair:
+        await ssp.complete_repair()
+        ms_wallet = ssp.wallet
+        print(f"\nRe-pairing complete for: {ms_wallet.name}")
+    else:
+        ms_wallet = await ssp.complete_pairing()
+        key = await ms_wallet.new_key()
+        print(f"\nMultisig wallet created: {ms_wallet.name}")
+        print(f"First address: {key.address}")
+
     print(f"\nTo send via SSP co-signing:")
-    print(f"  ssp = await SSPWallet.from_existing(await Wallet.open('{ms_wallet.name}'), '{relay_url}')")
-    print(f"  txid = await ssp.send([(address, amount)])")
+    print(f"  uv run python examples/ssp_send.py --wallet {ms_wallet.name} --to ADDRESS --amount SATS")
 
     await ssp.close()
 

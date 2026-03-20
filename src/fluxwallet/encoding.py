@@ -59,6 +59,7 @@ code_strings = {
     32: b"abcdefghijklmnopqrstuvwxyz234567",
     58: b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz",
     256: b"".join([bytes((csx,)) for csx in range(256)]),
+    "bech32": b"qpzry9x8gf2tvdw0s3jn54khce6mua7l",
 }
 
 
@@ -87,6 +88,86 @@ def _codestring_to_array(codestring, base):
         except ValueError:
             raise EncodingError("Character '%s' not found in codebase" % s)
     return array
+
+
+def _bech32_polymod(values):
+    """Internal function that computes the Bech32 checksum."""
+    generator = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
+    chk = 1
+    for value in values:
+        top = chk >> 25
+        chk = (chk & 0x1FFFFFF) << 5 ^ value
+        for i in range(5):
+            chk ^= generator[i] if ((top >> i) & 1) else 0
+    return chk
+
+
+def convertbits(data, frombits, tobits, pad=True):
+    """General power-of-2 base conversion.
+
+    Source: https://github.com/sipa/bech32/tree/master/ref/python
+    """
+    acc = 0
+    bits = 0
+    ret = []
+    maxv = (1 << tobits) - 1
+    max_acc = (1 << (frombits + tobits - 1)) - 1
+    for value in data:
+        if value < 0 or (value >> frombits):
+            return None
+        acc = ((acc << frombits) | value) & max_acc
+        bits += frombits
+        while bits >= tobits:
+            bits -= tobits
+            ret.append((acc >> bits) & maxv)
+    if pad:
+        if bits:
+            ret.append((acc << (tobits - bits)) & maxv)
+    elif bits >= frombits or ((acc << (tobits - bits)) & maxv):
+        return None
+    return ret
+
+
+def pubkeyhash_to_addr_bech32(pubkeyhash, prefix="bc", witver=0, separator="1"):
+    """Encode a public key hash as a bech32 (segwit) address.
+
+    Used for SSP relay identity (P2WSH on Bitcoin network).
+
+    :param pubkeyhash: Public key hash (20 or 32 bytes)
+    :type pubkeyhash: str, bytes
+    :param prefix: Human-readable part ('bc' for mainnet, 'tb' for testnet)
+    :type prefix: str
+    :param witver: Witness version (0-16)
+    :type witver: int
+    :param separator: Separator between hrp and data
+    :type separator: str
+    :return str: Bech32 encoded address
+    """
+    pubkeyhash = list(to_bytes(pubkeyhash))
+
+    if len(pubkeyhash) not in [20, 32, 40]:
+        if pubkeyhash[0] != 0:
+            witver = pubkeyhash[0] - 0x50
+        if pubkeyhash[1] != len(pubkeyhash[2:]):
+            raise EncodingError("Incorrect pubkeyhash length")
+        pubkeyhash = pubkeyhash[2:]
+
+    if witver > 16:
+        raise EncodingError("Witness version must be between 0 and 16")
+
+    checksum_xor = 1
+    data = [witver] + convertbits(pubkeyhash, 8, 5)
+
+    hrp_expanded = [ord(x) >> 5 for x in prefix] + [0] + [ord(x) & 31 for x in prefix]
+    polymod = _bech32_polymod(hrp_expanded + data + [0, 0, 0, 0, 0, 0]) ^ checksum_xor
+    checksum = [(polymod >> 5 * (5 - i)) & 31 for i in range(6)]
+
+    return (
+        prefix
+        + separator
+        + _array_to_codestring(data, "bech32")
+        + _array_to_codestring(checksum, "bech32")
+    )
 
 
 def normalize_var(var, base=256):

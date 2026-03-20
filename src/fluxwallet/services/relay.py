@@ -14,7 +14,11 @@ import hashlib
 import json
 import logging
 import secrets
+import ssl
+import time
 
+import aiohttp
+import certifi
 import httpx
 import socketio
 
@@ -39,23 +43,38 @@ class SSPRelayClient:
     and uses HTTP POST for sending actions to SSP Key.
     """
 
-    def __init__(self, relay_url: str, identity_key: HDKey):
+    def __init__(
+        self,
+        relay_url: str,
+        identity_key: HDKey,
+        witness_script: str = "",
+        identity_pubkey: str = "",
+    ):
         """
         :param relay_url: Relay server URL (e.g. 'relay.sspwallet.io')
-        :param identity_key: Private key at m/48'/19167'/0'/0'/10/0 for auth
+        :param identity_key: Private key for signing (identity chain, typeIndex=10)
+        :param witness_script: Hex witness script for multisig identity auth
+        :param identity_pubkey: Hex compressed pubkey for multisig identity auth
         """
         self.relay_url = relay_url.rstrip("/")
         if not self.relay_url.startswith("http"):
             self.relay_url = f"https://{self.relay_url}"
         self.identity_key = identity_key
         self.identity_address = identity_key.address()
-        self.identity_pubkey = identity_key.public_hex
+        self.identity_pubkey = identity_pubkey or identity_key.public_hex
+        self.witness_script = witness_script
 
+        ssl_context = ssl.create_default_context(cafile=certifi.where())
         self._http = httpx.AsyncClient(
             timeout=30,
             headers={"Accept": "application/json", "Content-Type": "application/json"},
+            verify=ssl_context,
         )
-        self._sio = socketio.AsyncClient(reconnection=True, reconnection_attempts=100)
+        connector = aiohttp.TCPConnector(ssl=ssl_context)
+        self._aio_session = aiohttp.ClientSession(connector=connector)
+        self._sio = socketio.AsyncClient(
+            reconnection=True, reconnection_attempts=100, http_session=self._aio_session,
+        )
         self._connected = False
 
         # Async events for receiving push responses
@@ -75,34 +94,43 @@ class SSPRelayClient:
 
     # --- Auth ---
 
-    def _build_auth(self, action: str, body: dict) -> dict:
+    def _build_auth(self, action: str, wk_identity: str, body: dict | None = None) -> dict:
         """Build authentication fields for a relay request.
 
-        Signs a payload containing timestamp, action, identity, nonce,
-        and SHA256 hash of the request body.
+        Matches the SSP relay auth protocol: signs a JSON payload containing
+        timestamp, action, identity (wkIdentity), nonce, and optional body hash.
+        Uses Bitcoin message signing prefix.
 
-        :param action: Action type ('action', 'join', 'sync')
-        :param body: Request body to hash
-        :returns: Dict with signature, message, publicKey fields
+        :param action: Action type ('action', 'join', 'sync', 'token')
+        :param wk_identity: The multisig wkIdentity address
+        :param body: Optional request body to hash
+        :returns: Dict with signature, message, publicKey, witnessScript fields
         """
-        body_hash = hashlib.sha256(json.dumps(body).encode()).hexdigest()
-
         payload = {
-            "timestamp": int(asyncio.get_event_loop().time() * 1000),
+            "timestamp": int(time.time() * 1000),
             "action": action,
-            "identity": self.identity_address,
+            "identity": wk_identity,
             "nonce": secrets.token_hex(32),
-            "data": body_hash,
         }
 
-        message = json.dumps(payload)
-        sig_bytes, pubkey_bytes = sign_message(message, self.identity_key)
+        if body is not None:
+            body_hash = hashlib.sha256(json.dumps(body, separators=(",", ":")).encode()).hexdigest()
+            payload["data"] = body_hash
 
-        return {
+        message = json.dumps(payload, separators=(",", ":"))
+
+        # Sign with Bitcoin message prefix (relay always uses BTC for identity)
+        btc_prefix = b"\x18Bitcoin Signed Message:\n"
+        sig_bytes, _ = sign_message(message, self.identity_key, message_prefix=btc_prefix)
+
+        auth = {
             "signature": base64.b64encode(sig_bytes).decode(),
             "message": message,
-            "publicKey": pubkey_bytes.hex(),
+            "publicKey": self.identity_pubkey,
         }
+        if self.witness_script:
+            auth["witnessScript"] = self.witness_script
+        return auth
 
     # --- Socket.IO ---
 
@@ -122,7 +150,7 @@ class SSPRelayClient:
 
         # Emit authenticated join
         join_data = {"wkIdentity": wk_identity}
-        auth = self._build_auth("join", join_data)
+        auth = self._build_auth("join", wk_identity)
         await self._sio.emit("join", {**join_data, **auth})
         _logger.info("Joined relay room for %s", wk_identity)
 
@@ -183,7 +211,7 @@ class SSPRelayClient:
             **extra,
         }
 
-        auth = self._build_auth("action", data)
+        auth = self._build_auth("action", wk_identity, body=data)
         data.update(auth)
 
         response = await self._http.post(f"{self.relay_url}/v1/action", json=data)
@@ -283,3 +311,4 @@ class SSPRelayClient:
         """Close all connections."""
         await self.disconnect()
         await self._http.aclose()
+        await self._aio_session.close()

@@ -627,6 +627,11 @@ class DbWallet(Base):
     discovered: Mapped[bool] = mapped_column(
         default=False, doc="If an initial scan has been run on the wallet"
     )
+    ssp_peer_pubkey: Mapped[str] = mapped_column(
+        String(66), default="", nullable=False, server_default="",
+        doc="Peer's BTC identity compressed pubkey (hex). Used to derive "
+            "wkIdentity and witnessScript for SSP relay auth.",
+    )
 
     __table_args__ = (
         CheckConstraint(

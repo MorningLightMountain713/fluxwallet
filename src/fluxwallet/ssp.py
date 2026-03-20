@@ -5,18 +5,29 @@ Acts as the wallet side (key #1) in the SSP protocol. Coordinates with
 SSP Key (mobile app, key #2) via the SSP Relay server for transaction
 co-signing.
 
-Usage:
-    ssp = await SSPWallet.create("my_ssp", mnemonic, "relay.sspwallet.io")
-    await ssp.pair_with_key()         # Display identity for SSP Key to scan
-    await ssp.wait_for_pairing()      # Wait for SSP Key to respond with xpub
-    txid = await ssp.send([(addr, amount)])  # Co-sign and broadcast
+Usage — new wallet:
+    ssp = await SSPWallet.create_paired("my_ssp", mnemonic, "relay.sspwallet.io")
+    # ... scan QR codes in SSP Key ...
+    wallet = await ssp.complete_pairing()
+    txid = await ssp.send([(addr, amount)])
+
+Usage — re-pair existing:
+    ssp = await SSPWallet.repair(wallet, "relay.sspwallet.io")
+    # ... scan QR codes in SSP Key ...
+    await ssp.complete_repair()
+
+Usage — send from existing:
+    ssp = await SSPWallet.from_existing(wallet, "relay.sspwallet.io")
+    txid = await ssp.send([(addr, amount)])
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 
 from fluxwallet.db import Db
+from fluxwallet.encoding import change_base, pubkeyhash_to_addr_bech32
 from fluxwallet.keys import HDKey
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import Network
@@ -42,7 +53,7 @@ class SSPWallet:
 
     def __init__(
         self,
-        wallet: Wallet,
+        wallet: Wallet | None,
         relay: SSPRelayClient,
         master_key: HDKey,
     ):
@@ -51,31 +62,33 @@ class SSPWallet:
         self._master_key = master_key
         self._wk_identity: str | None = None
         self._peer_xpub: HDKey | None = None
+        self._peer_btc_xpub: HDKey | None = None
+        self._peer_btc_identity_pubkey: str | None = None
+
+    # --- Construction ---
 
     @classmethod
-    async def create(
+    async def create_paired(
         cls,
         name: str,
-        keys: str,
+        keys: str | HDKey,
         relay_url: str,
         network: str = "flux",
-        db_uri: str | None = None,
     ) -> SSPWallet:
-        """Create a new SSP wallet from a mnemonic seed phrase.
+        """Start creating a new SSP multisig wallet.
 
-        This creates the wallet's BIP48 master key but does NOT create the
-        multisig wallet yet — that happens after pairing with SSP Key.
+        Generates the master key from a mnemonic (or accepts an HDKey).
+        The multisig wallet is created by complete_pairing() after SSP Key
+        responds with its xpub.
 
-        :param name: Wallet name
-        :param keys: Mnemonic seed phrase
+        :param name: Name for the multisig wallet to be created
+        :param keys: Mnemonic seed phrase or HDKey
         :param relay_url: SSP Relay server URL
         :param network: Network name (default: 'flux')
-        :param db_uri: Database URI (default: use default)
         :returns: SSPWallet instance ready for pairing
         """
-        db = await Db.start()
+        await Db.start()
 
-        # Derive BIP48 master key
         if isinstance(keys, str) and len(keys.split()) > 1:
             seed = Mnemonic().to_seed(keys)
             master_key = HDKey.from_seed(seed, network=network)
@@ -84,17 +97,44 @@ class SSPWallet:
         else:
             master_key = HDKey(keys, network=network)
 
-        # Derive identity key for relay auth (m/48'/19167'/0'/0'/10/0)
         identity_key = _derive_identity_key(master_key)
         relay = SSPRelayClient(relay_url, identity_key)
 
-        # Create a placeholder single-key wallet to store the master key
-        # The actual multisig wallet is created after pairing
-        from fluxwallet.wallets import wallet_delete_if_exists
-        await wallet_delete_if_exists(name, force=True)
-        wallet = await Wallet.create(
-            name, keys=master_key, network=network, db_uri=db_uri,
-        )
+        ssp = cls(None, relay, master_key)
+        ssp._wallet_name = name
+        ssp._network = network
+        return ssp
+
+    @classmethod
+    async def repair(
+        cls,
+        wallet: Wallet,
+        relay_url: str,
+    ) -> SSPWallet:
+        """Re-pair an existing multisig wallet with SSP Key.
+
+        Extracts our master key from the wallet's private cosigner.
+        After scanning xpubs in SSP Key, call complete_repair() to
+        update the stored ssp_peer_pubkey.
+
+        :param wallet: Existing multisig Wallet
+        :param relay_url: SSP Relay server URL
+        :returns: SSPWallet instance ready for re-pairing
+        """
+        if not wallet.multisig:
+            raise WalletError("repair() requires a multisig wallet")
+
+        private_cosigner = None
+        for cs in wallet.cosigner:
+            if cs.main_key and cs.main_key.is_private:
+                private_cosigner = cs
+                break
+        if not private_cosigner:
+            raise WalletError("No private key found in multisig cosigners")
+
+        master_key = private_cosigner.main_key.key()
+        identity_key = _derive_identity_key(master_key)
+        relay = SSPRelayClient(relay_url, identity_key)
 
         return cls(wallet, relay, master_key)
 
@@ -104,48 +144,71 @@ class SSPWallet:
         wallet: Wallet,
         relay_url: str,
     ) -> SSPWallet:
-        """Wrap an existing BIP48 multisig wallet.
+        """Open an existing paired multisig wallet for sending.
 
-        :param wallet: Existing Wallet instance (must be multisig)
+        Extracts our master key, derives relay auth from stored
+        ssp_peer_pubkey. Ready to send transactions immediately.
+
+        :param wallet: Existing multisig Wallet (must have ssp_peer_pubkey)
         :param relay_url: SSP Relay server URL
-        :returns: SSPWallet instance
+        :returns: SSPWallet instance ready to send
         """
-        if not wallet.main_key.is_private:
-            raise WalletError("SSP wallet requires private keys")
+        if not wallet.multisig:
+            raise WalletError("from_existing() requires a multisig wallet")
 
-        master_key = wallet.main_key.key()
+        private_cosigner = None
+        for cs in wallet.cosigner:
+            if cs.main_key and cs.main_key.is_private:
+                private_cosigner = cs
+                break
+        if not private_cosigner:
+            raise WalletError("No private key found in multisig cosigners")
+        master_key = private_cosigner.main_key.key()
+
+        if not wallet.ssp_peer_pubkey:
+            raise WalletError("Wallet missing ssp_peer_pubkey. Re-pair to fix.")
+
+        wk_identity, witness_script, our_pubkey = _derive_relay_auth(
+            master_key, wallet.ssp_peer_pubkey,
+        )
+
         identity_key = _derive_identity_key(master_key)
-        relay = SSPRelayClient(relay_url, identity_key)
+        relay = SSPRelayClient(
+            relay_url, identity_key,
+            witness_script=witness_script,
+            identity_pubkey=our_pubkey,
+        )
 
-        return cls(wallet, relay, master_key)
+        ssp = cls(wallet, relay, master_key)
+        ssp._wk_identity = wk_identity
+        return ssp
 
     # --- Key Derivation ---
 
     def identity_key(self) -> HDKey:
         """Internal identity key for relay authentication.
 
-        Derivation: m/48'/19167'/0'/0'/10/0
+        Derivation: m/48'/0'/0'/0'/10/0 (BTC identity chain)
         """
         return _derive_identity_key(self._master_key)
 
     def external_identity(self) -> HDKey:
         """External identity key (public FluxID).
 
-        Derivation: m/48'/<coin>'/0'/0'/11/0 (Bitcoin address)
+        Derivation: m/48'/0'/0'/0'/11/0 (Bitcoin address)
         """
-        return _derive_identity_key(self._master_key, self.wallet.network.name, type_index=11)
+        return _derive_identity_key(self._master_key, type_index=11)
 
     def xpub(self, network: str | None = None) -> str:
         """BIP48 public master key (xpub) for sharing with SSP Key.
 
-        Returns the xpub at ``m/48'/<coin>'/0'/0'`` which is the standard
-        SSP multisig account-level public key.
+        Returns the xpub at ``m/48'/<coin>'/0'/0'``.
 
         :param network: Network to derive for (default: wallet's network)
         :returns: xpub WIF string
         """
         if network is None:
-            network = self.wallet.network.name
+            network = self.wallet.network.name if self.wallet else self._network
         coin_type = Network(network).bip44_cointype
         account_key = self._master_key.subkey_for_path(
             f"m/48'/{coin_type}'/0'/0'"
@@ -154,10 +217,6 @@ class SSPWallet:
 
     def xpub_identity(self) -> str:
         """BTC identity xpub for SSP Key initial pairing.
-
-        SSP requires the BTC identity chain (``m/48'/0'/0'/0'``) to be
-        synced first before any other chain. This xpub is used to derive
-        the relay identity address.
 
         :returns: BTC xpub WIF string
         """
@@ -168,79 +227,127 @@ class SSPWallet:
     async def pair_with_key(self) -> str:
         """Initiate pairing with SSP Key.
 
-        Returns our BIP48 xpub for SSP Key to scan/input. The xpub is
-        shared out-of-band (QR code or text), not via the relay — because
-        the shared multisig identity doesn't exist yet at this point.
-
-        For manual input in SSP Key, format as: ``flux:<xpub>``
+        Returns our BIP48 xpub for SSP Key to scan/input.
 
         :returns: Our BIP48 xpub WIF string
         """
         _logger.info("SSP pairing initiated, share this xpub with SSP Key")
         return self.xpub()
 
-    async def wait_for_pairing(self, timeout: float = 300) -> str:
-        """Wait for SSP Key to respond with its xpub via the relay.
+    async def wait_for_btc_sync(self, timeout: float = 300) -> str:
+        """Wait for SSP Key to respond to BTC identity sync.
 
-        Polls ``GET /v1/sync/{identity}`` because the socket can't be used
-        for initial pairing — the shared ``wkIdentity`` (derived from both
-        xpubs) doesn't exist yet, so there's no room to join.
-
-        After SSP Key scans our xpub, it derives the multisig addresses
-        and POSTs its xpub to ``POST /v1/sync``. We poll to receive it.
+        Captures the peer's BTC xpub for relay identity derivation.
 
         :param timeout: Maximum seconds to wait
-        :returns: The peer's xpub WIF string
+        :returns: The peer's BTC xpub WIF string
         :raises RelayError: On timeout
         """
         identity = self.identity_key()
         wallet_identity = identity.address()
 
-        _logger.info("Polling relay for SSP Key response (identity: %s)", wallet_identity)
+        _logger.info("Polling relay for BTC sync (identity: %s)", wallet_identity)
         sync_data = await self.relay.poll_sync(wallet_identity, timeout=timeout)
 
         if not sync_data:
-            raise RelayError("Timeout waiting for SSP Key pairing response")
+            raise RelayError("Timeout waiting for SSP Key BTC sync")
 
         peer_xpub_wif = sync_data.get("keyXpub", "")
         if not peer_xpub_wif:
             raise RelayError("No xpub received from SSP Key")
 
-        self._peer_xpub = HDKey(peer_xpub_wif, network=self.wallet.network.name)
-        self._wk_identity = sync_data.get("wkIdentity", "")
+        # SSP Key sends BTC xpub with custom version bytes (Zpub).
+        # Convert to standard xpub format for parsing.
+        peer_xpub_wif = _normalize_xpub(peer_xpub_wif)
+        self._peer_btc_xpub = HDKey(peer_xpub_wif, network="bitcoin")
 
-        _logger.info("Received SSP Key xpub, wkIdentity: %s", self._wk_identity)
+        # Store the BTC identity pubkey
+        peer_id = self._peer_btc_xpub.subkey_for_path("10/0")
+        self._peer_btc_identity_pubkey = peer_id.public_hex
+
+        _logger.info("Received SSP Key BTC xpub")
         return peer_xpub_wif
 
-    async def complete_pairing(self, name: str | None = None) -> Wallet:
+    async def wait_for_chain_sync(self, timeout: float = 300) -> str:
+        """Wait for SSP Key to respond to chain (Flux) sync.
+
+        Captures the peer's chain xpub for multisig wallet creation.
+
+        :param timeout: Maximum seconds to wait
+        :returns: The peer's chain xpub WIF string
+        :raises RelayError: On timeout
+        """
+        identity = self.identity_key()
+        wallet_identity = identity.address()
+
+        _logger.info("Polling relay for chain sync (identity: %s)", wallet_identity)
+        sync_data = await self.relay.poll_sync(wallet_identity, timeout=timeout)
+
+        if not sync_data:
+            raise RelayError("Timeout waiting for SSP Key chain sync")
+
+        peer_xpub_wif = sync_data.get("keyXpub", "")
+        if not peer_xpub_wif:
+            raise RelayError("No xpub received from SSP Key")
+
+        network = self.wallet.network.name if self.wallet else self._network
+        self._peer_xpub = HDKey(peer_xpub_wif, network=network)
+
+        _logger.info("Received SSP Key chain xpub")
+        return peer_xpub_wif
+
+    async def complete_pairing(self) -> Wallet:
         """Create the 2-of-2 multisig wallet from both xpubs.
 
         Must be called after wait_for_pairing() succeeds.
+        Only for new wallets created via create_paired().
 
-        :param name: Name for the multisig wallet (default: original name + '_ssp')
         :returns: The new multisig Wallet
         """
         if not self._peer_xpub:
             raise WalletError("Not paired yet — call wait_for_pairing() first")
+        if self.wallet and self.wallet.multisig:
+            raise WalletError("Wallet already exists. Use complete_repair() instead.")
 
-        ms_name = name or f"{self.wallet.name}_ssp"
+        name = self._wallet_name
+        network = self._network
 
-        from fluxwallet.wallets import wallet_delete_if_exists
-        await wallet_delete_if_exists(ms_name, force=True)
+        from fluxwallet.wallets import wallet_exists
+        if await wallet_exists(name):
+            raise WalletError(f"Wallet '{name}' already exists")
 
         ms_wallet = await Wallet.create(
-            ms_name,
+            name,
             keys=[self._master_key, self._peer_xpub.public()],
             sigs_required=2,
-            network=self.wallet.network.name,
+            network=network,
             cosigner_id=0,
             key_path=SSP_KEY_PATH,
             purpose=SSP_PURPOSE,
         )
 
+        if not self._peer_btc_identity_pubkey:
+            raise WalletError("BTC identity not synced. Call wait_for_btc_sync() first.")
+        await ms_wallet.set_ssp_peer_pubkey(self._peer_btc_identity_pubkey)
+
         self.wallet = ms_wallet
-        _logger.info("Created SSP multisig wallet: %s", ms_name)
+        _logger.info("Created SSP multisig wallet: %s", name)
         return ms_wallet
+
+    async def complete_repair(self) -> None:
+        """Update the existing wallet's ssp_peer_pubkey after re-pairing.
+
+        Must be called after wait_for_btc_sync() succeeds.
+        Only for existing wallets via repair().
+        """
+        if not self._peer_btc_identity_pubkey:
+            raise WalletError("BTC identity not synced. Call wait_for_btc_sync() first.")
+        if not self.wallet or not self.wallet.multisig:
+            raise WalletError("No existing multisig wallet. Use complete_pairing() instead.")
+
+        await self.wallet.set_ssp_peer_pubkey(self._peer_btc_identity_pubkey)
+
+        _logger.info("Updated ssp_peer_pubkey for wallet: %s", self.wallet.name)
 
     # --- Transactions ---
 
@@ -258,11 +365,11 @@ class SSPWallet:
         :returns: Transaction ID after broadcast
         :raises RelayError: On timeout or rejection
         """
-        if not self.wallet.multisig:
-            raise WalletError("Cannot send from non-multisig wallet. Complete pairing first.")
+        if not self.wallet or not self.wallet.multisig:
+            raise WalletError("Cannot send from non-multisig wallet.")
 
         if not self._wk_identity:
-            self._wk_identity = self.identity_key().address()
+            raise WalletError("wkIdentity not available. Wallet missing ssp_peer_pubkey.")
 
         # Ensure relay is connected
         await self.relay.connect(self._wk_identity)
@@ -286,8 +393,15 @@ class SSPWallet:
                 "coinbase": False,
             })
 
-        # Determine derivation path from the first input's key
-        path = "0-0"  # Default: typeIndex=0, addressIndex=0
+        # Determine derivation path from the first input's key path.
+        # Key path is like "m/48'/19167'/0'/0'/0/1" — we need the last
+        # two components: typeIndex (0=receive, 1=change) and addressIndex.
+        inp_key_path = wt.tx.inputs[0].key_path
+        if inp_key_path and "/" in inp_key_path:
+            parts = inp_key_path.split("/")
+            path = f"{parts[-2]}-{parts[-1]}"
+        else:
+            path = "0-0"
 
         # Post to relay
         await self.relay.post_action(
@@ -310,6 +424,58 @@ class SSPWallet:
     async def close(self) -> None:
         """Close relay connections."""
         await self.relay.close()
+
+
+XPUB_VERSION = bytes.fromhex("0488b21e")
+
+
+def _normalize_xpub(xpub_wif: str) -> str:
+    """Convert any extended public key (Zpub, ypub, etc.) to standard xpub format.
+
+    SSP Key uses custom BIP48 version bytes for BTC (Zpub prefix, 0x02aa7ed3).
+    This converts to standard xpub (0x0488b21e) so our HDKey can parse it.
+    The underlying key data (chain code + public key) is unchanged.
+
+    :param xpub_wif: Extended public key in any format
+    :returns: Standard xpub WIF string
+    """
+    if xpub_wif.startswith("xpub"):
+        return xpub_wif
+    raw = change_base(xpub_wif, 58, 256)
+    if raw is None or len(raw) < 78:
+        raise WalletError(f"Invalid extended key: {xpub_wif[:20]}...")
+    standard = XPUB_VERSION + raw[4:]
+    return change_base(standard, 256, 58)
+
+
+def _derive_relay_auth(
+    our_master_key: HDKey,
+    peer_identity_pubkey_hex: str,
+) -> tuple[str, str, str]:
+    """Derive wkIdentity, witnessScript, and our identity pubkey for relay auth.
+
+    :param our_master_key: Our private master key (depth 0)
+    :param peer_identity_pubkey_hex: Peer's BTC identity compressed pubkey (hex)
+    :returns: (wk_identity, witness_script_hex, our_identity_pubkey_hex)
+    """
+    # Our BTC identity pubkey at m/48'/0'/0'/0'/10/0
+    our_btc_account = our_master_key.subkey_for_path("48'/0'/0'/0'")
+    our_id = our_btc_account.subkey_for_path("10/0")
+    our_id_pubkey = our_id.public_hex
+
+    # Build 2-of-2 witness script with sorted pubkeys
+    sorted_pubkeys = sorted([our_id_pubkey, peer_identity_pubkey_hex])
+    pubkey_bufs = [bytes.fromhex(pk) for pk in sorted_pubkeys]
+    ws = bytes([0x52])  # OP_2
+    for pk in pubkey_bufs:
+        ws += bytes([len(pk)]) + pk
+    ws += bytes([0x52, 0xae])  # OP_2 OP_CHECKMULTISIG
+
+    # wkIdentity = P2WSH bech32 address (Bitcoin network)
+    ws_hash = hashlib.sha256(ws).digest()
+    wk_identity = pubkeyhash_to_addr_bech32(ws_hash, prefix="bc", witver=0)
+
+    return wk_identity, ws.hex(), our_id_pubkey
 
 
 def _derive_identity_key(
