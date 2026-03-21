@@ -24,6 +24,7 @@ import secrets
 import time
 
 import argon2.low_level
+from cryptography.exceptions import InvalidTag
 from urllib.parse import urlparse
 
 from sqlalchemy import (
@@ -40,6 +41,7 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
     select,
+    update,
 )
 from sqlalchemy.event import listen
 from sqlalchemy.ext.asyncio import (
@@ -97,6 +99,46 @@ class DbDecryptionError(DbError):
     pass
 
 
+# ---------------------------------------------------------------------------
+# Keyring helpers — OS-level secret storage for the derived encryption key
+# ---------------------------------------------------------------------------
+
+_KEYRING_SERVICE = "fluxwallet"
+_KEYRING_ACCOUNT = "encryption_key"
+
+
+def store_key_in_keyring(key_hex: str) -> bool:
+    """Store derived encryption key in OS keychain (macOS/Windows/Linux)."""
+    try:
+        import keyring
+
+        keyring.set_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT, key_hex)
+        return True
+    except Exception:
+        return False
+
+
+def load_key_from_keyring() -> str | None:
+    """Load derived encryption key from OS keychain."""
+    try:
+        import keyring
+
+        return keyring.get_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT)
+    except Exception:
+        return None
+
+
+def delete_key_from_keyring() -> bool:
+    """Remove encryption key from OS keychain."""
+    try:
+        import keyring
+
+        keyring.delete_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT)
+        return True
+    except Exception:
+        return False
+
+
 class EncryptedBinary(TypeDecorator):
     """
     FieldType for encrypted Binary storage using EAS encryption
@@ -118,7 +160,7 @@ class EncryptedBinary(TypeDecorator):
 
         try:
             response = aes_decrypt(value, self.key)
-        except ValueError:
+        except (ValueError, InvalidTag):
             raise DbDecryptionError() from None
 
         return response
@@ -126,7 +168,8 @@ class EncryptedBinary(TypeDecorator):
 
 class EncryptedString(TypeDecorator):
     """
-    FieldType for encrypted String storage using EAS encryption
+    FieldType for encrypted String storage using AES-GCM encryption.
+    Stores encrypted bytes as hex in a String column.
     """
 
     impl = String
@@ -139,15 +182,16 @@ class EncryptedString(TypeDecorator):
             return value
         if not isinstance(value, bytes):
             value = bytes(value, "utf8")
-        return aes_encrypt(value, self.key)
+        return aes_encrypt(value, self.key).hex()
 
     def process_result_value(self, value, dialect):
         if value is None or self.key is None or not self.encryption_enabled:
             return value
 
         try:
-            response = aes_decrypt(value, self.key).decode("utf8")
-        except ValueError:
+            encrypted_bytes = bytes.fromhex(value)
+            response = aes_decrypt(encrypted_bytes, self.key).decode("utf8")
+        except (ValueError, InvalidTag):
             raise DbDecryptionError() from None
 
         return response
@@ -173,6 +217,8 @@ class Db:
                 await conn.run_sync(Base.metadata.create_all)
 
             await self._import_config_data()
+            if self.encrypted:
+                await self.try_unlock_from_keyring()
             Db._initialized.add(uri)
 
         return self
@@ -215,12 +261,21 @@ class Db:
         if db_uri is None:
             db_uri = DEFAULT_DATABASE
 
-        self.db_uri = f"sqlite+aiosqlite:///{db_uri}"
+        if db_uri.startswith("sqlite"):
+            self.db_uri = db_uri
+        else:
+            self.db_uri = f"sqlite+aiosqlite:///{db_uri}"
         self.encrypted = False
 
         # Reuse existing engine for this URI, or create one
         if self.db_uri not in Db._engines:
-            engine = create_async_engine(self.db_uri, isolation_level="READ UNCOMMITTED")
+            engine_kwargs = {"isolation_level": "READ UNCOMMITTED"}
+            # In-memory SQLite needs StaticPool to share a single connection
+            if ":memory:" in self.db_uri or self.db_uri.endswith("sqlite+aiosqlite://"):
+                from sqlalchemy.pool import StaticPool
+                engine_kwargs["poolclass"] = StaticPool
+                engine_kwargs["connect_args"] = {"check_same_thread": False}
+            engine = create_async_engine(self.db_uri, **engine_kwargs)
             listen(engine.sync_engine, "connect", self.set_sqlite_pragma)
             Db._engines[self.db_uri] = engine
             Db._sessionmakers[self.db_uri] = async_sessionmaker(engine, expire_on_commit=False)
@@ -349,11 +404,11 @@ class Db:
         """Encrypt a currently-unencrypted database using a password.
 
         Reads all keys in plaintext, generates a random salt, derives
-        the key via PBKDF2, enables encryption, then writes keys back
-        as ciphertext. Stores the salt in the DB config.
+        the key via Argon2id, enables encryption, then writes keys back
+        as ciphertext. Stores the salt and key in OS keychain.
 
         :param password: User-chosen password
-        :returns: Hex-encoded derived key (for storing in Keychain)
+        :returns: Hex-encoded derived key
         """
         salt = secrets.token_bytes(16)
         key = self.derive_key(password, salt)
@@ -369,13 +424,20 @@ class Db:
         self.set_encrypted()
         self.set_encrypted_key(key)
 
-        # Write keys back (SQLAlchemy will encrypt on write)
+        # Write keys back — use update() to avoid re-reading plaintext
+        # rows through the now-active encryption TypeDecorator
         async with self._sessionmaker() as session:
             for key_id, private, wif in plaintext_keys:
-                db_key = await session.get(DbKey, key_id)
-                if db_key:
-                    db_key.private = private
-                    db_key.wif = wif
+                values = {}
+                if private is not None:
+                    values["private"] = aes_encrypt(private, EncryptedBinary.key)
+                if wif is not None:
+                    wif_bytes = wif.encode("utf8") if isinstance(wif, str) else wif
+                    values["wif"] = aes_encrypt(wif_bytes, EncryptedBinary.key).hex()
+                if values:
+                    await session.execute(
+                        update(DbKey).where(DbKey.id == key_id).values(**values)
+                    )
 
             # Store salt
             res = await session.scalars(
@@ -404,21 +466,83 @@ class Db:
     async def unlock_with_password(self, password: str) -> bool:
         """Unlock an encrypted database using a password.
 
-        Reads the salt from the DB, derives the key, and validates.
+        Reads the salt from the DB, derives the key via Argon2id, and validates.
 
         :param password: User password
         :returns: True if password is correct
         """
         salt = await self.get_salt()
         if salt is None:
-            # Legacy: no salt stored, use old sha256 derivation
-            key = hashlib.sha256(password.encode("utf-8")).hexdigest()
-        else:
-            key = self.derive_key(password, salt)
+            raise DbError("No encryption salt found. Database may not be encrypted.")
+        key = self.derive_key(password, salt)
 
         self.set_encrypted()
         self.set_encrypted_key(key)
         return await self.validate_key()
+
+    async def try_unlock_from_keyring(self) -> bool:
+        """Try to unlock using the key stored in the OS keychain."""
+        key_hex = load_key_from_keyring()
+        if key_hex:
+            self.set_encrypted()
+            self.set_encrypted_key(key_hex)
+            return await self.validate_key()
+        return False
+
+    async def change_password(self, old_password: str, new_password: str) -> str:
+        """Re-encrypt database with a new password.
+
+        Verifies the old password, reads all keys (decrypted with old key),
+        derives a new key via Argon2id, and re-writes all keys.
+
+        :param old_password: Current password
+        :param new_password: New password
+        :returns: Hex-encoded new derived key
+        """
+        if not await self.unlock_with_password(old_password):
+            raise DbError("Current password is incorrect")
+
+        # Read all keys (now decrypted with old key)
+        plaintext_keys: list[tuple[int, bytes | None, str | None]] = []
+        async with self._sessionmaker() as session:
+            for k in (await session.scalars(select(DbKey))).all():
+                plaintext_keys.append((k.id, k.private, k.wif))
+
+        # Generate new salt and derive new key
+        new_salt = secrets.token_bytes(16)
+        new_key = self.derive_key(new_password, new_salt)
+        self.set_encrypted_key(new_key)
+
+        # Re-write keys with new encryption — use update() to avoid
+        # re-reading rows encrypted with the old key
+        async with self._sessionmaker() as session:
+            for key_id, private, wif in plaintext_keys:
+                values = {}
+                if private is not None:
+                    values["private"] = aes_encrypt(private, EncryptedBinary.key)
+                if wif is not None:
+                    wif_bytes = wif.encode("utf8") if isinstance(wif, str) else wif
+                    values["wif"] = aes_encrypt(wif_bytes, EncryptedBinary.key).hex()
+                if values:
+                    await session.execute(
+                        update(DbKey).where(DbKey.id == key_id).values(**values)
+                    )
+
+            # Update salt
+            res = await session.scalars(
+                select(DbConfig).filter_by(variable="encryption_salt")
+            )
+            salt_row = res.first()
+            if salt_row:
+                salt_row.value = new_salt.hex()
+            else:
+                session.add(DbConfig(variable="encryption_salt", value=new_salt.hex()))
+
+            await session.commit()
+
+        # Update keyring
+        store_key_in_keyring(new_key)
+        return new_key
 
     async def _import_config_data(self):
         async with self._sessionmaker() as session:

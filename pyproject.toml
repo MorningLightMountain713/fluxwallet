@@ -1,6 +1,6 @@
 [project]
 name = "fluxwallet"
-version = "1.0.0"
+version = "1.1.0"
 description = "A Wallet implementation for Flux"
 authors = [{ name = "David White", email = "david@runonflux.io" }]
 requires-python = ">=3.13"
@@ -21,6 +21,7 @@ dependencies = [
     "python-socketio[asyncio-client]>=5.16.1",
     "qrcode>=8.2",
     "typer>=0.24.1",
+    "keyring>=25.7.0",
 ]
 
 [project.scripts]

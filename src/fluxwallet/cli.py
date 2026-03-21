@@ -22,7 +22,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from fluxwallet.db import Db
+from fluxwallet.db import Db, store_key_in_keyring, load_key_from_keyring
 from fluxwallet.wallet import Wallet, WalletError
 
 console = Console()
@@ -66,6 +66,25 @@ def _print_qr(data: str) -> None:
     buf = io.StringIO()
     qr.print_ascii(out=buf, invert=True)
     console.print(buf.getvalue())
+
+
+async def _ensure_encrypted():
+    """If DB is unencrypted, prompt user to set a password."""
+    db = Db()
+    if not db.encrypted:
+        console.print("[yellow]Database is not encrypted. Setting up encryption...[/yellow]")
+        password = typer.prompt("Choose a password", hide_input=True)
+        confirm = typer.prompt("Confirm password", hide_input=True)
+        if password != confirm:
+            _handle_error(Exception("Passwords do not match"))
+        key = await db.encrypt_with_password(password)
+        stored = store_key_in_keyring(key)
+        if stored:
+            console.print("[green]Database encrypted. Key stored in OS keychain.[/green]")
+        else:
+            console.print(
+                "[yellow]Database encrypted. No keychain available — remember your password.[/yellow]"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +150,7 @@ async def wallet_create(
 ):
     """Create a new wallet."""
     try:
+        await _ensure_encrypted()
         keys = mnemonic or ""
         w = await Wallet.create(name, keys=keys, network=network)
         key = await w.new_key()
@@ -549,6 +569,7 @@ async def ssp_pair(
                     border_style="red",
                 ))
 
+            await _ensure_encrypted()
             ssp = await SSPWallet.create_paired(new, seed_phrase, relay)
             is_repair = False
             name = new
@@ -660,37 +681,85 @@ async def ssp_info(
 async def db_info():
     """Show database info."""
     from fluxwallet.config.config import DEFAULT_DATABASE
-    console.print(Panel(
-        f"[bold]Path:[/bold] {DEFAULT_DATABASE}",
-        title="Database",
-    ))
+    from fluxwallet.db import DbConfig
+    from sqlalchemy import select
+
+    db = Db()
+    async with db as session:
+        encrypted = (await session.scalars(
+            select(DbConfig.value).filter_by(variable="encrypted")
+        )).first()
+
+    keyring_key = load_key_from_keyring()
+    info = (
+        f"[bold]Path:[/bold]      {DEFAULT_DATABASE}\n"
+        f"[bold]Encrypted:[/bold] {'yes' if encrypted == 'YES' else 'no'}\n"
+        f"[bold]Keychain:[/bold]  {'key stored' if keyring_key else 'no key'}"
+    )
+    console.print(Panel(info, title="Database"))
 
 
-@db_app.command("encrypt")
+@db_app.command("setup")
 @async_command
-async def db_encrypt():
-    """Encrypt the database with a password."""
-    password = typer.prompt("Password", hide_input=True)
+async def db_setup():
+    """Encrypt the database and store the key in your OS keychain."""
+    db = Db()
+    if db.encrypted:
+        console.print("Database is already encrypted.")
+        return
+
+    password = typer.prompt("Choose a password", hide_input=True)
     confirm = typer.prompt("Confirm password", hide_input=True)
     if password != confirm:
         _handle_error(Exception("Passwords do not match"))
 
-    db = Db()
-    result = await db.encrypt_with_password(password)
-    console.print(f"Database encrypted. Encryption key: {result}")
+    key = await db.encrypt_with_password(password)
+    stored = store_key_in_keyring(key)
+    if stored:
+        console.print("[green]Database encrypted. Key stored in OS keychain.[/green]")
+    else:
+        console.print(
+            "[yellow]Database encrypted. No keychain available — remember your password.[/yellow]"
+        )
 
 
 @db_app.command("unlock")
 @async_command
 async def db_unlock():
-    """Unlock an encrypted database."""
+    """Unlock an encrypted database with a password."""
     password = typer.prompt("Password", hide_input=True)
     db = Db()
     success = await db.unlock_with_password(password)
     if success:
-        console.print("[green]Database unlocked.[/green]")
+        stored = store_key_in_keyring(db.derive_key(password, await db.get_salt()))
+        if stored:
+            console.print("[green]Database unlocked. Key stored in OS keychain.[/green]")
+        else:
+            console.print("[green]Database unlocked.[/green]")
     else:
         _handle_error(Exception("Failed to unlock database. Wrong password?"))
+
+
+@db_app.command("change-password")
+@async_command
+async def db_change_password():
+    """Change the database encryption password."""
+    db = Db()
+    if not db.encrypted:
+        console.print("Database is not encrypted. Run 'fluxwallet db setup' first.")
+        return
+
+    old_password = typer.prompt("Current password", hide_input=True)
+    new_password = typer.prompt("New password", hide_input=True)
+    confirm = typer.prompt("Confirm new password", hide_input=True)
+    if new_password != confirm:
+        _handle_error(Exception("Passwords do not match"))
+
+    try:
+        await db.change_password(old_password, new_password)
+        console.print("[green]Password changed. Keychain updated.[/green]")
+    except Exception as e:
+        _handle_error(e)
 
 
 # ---------------------------------------------------------------------------

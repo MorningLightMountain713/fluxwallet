@@ -31,7 +31,9 @@ from fluxwallet.config.config import TYPE_TEXT
 _logger = logging.getLogger(__name__)
 
 
-from cryptography.hazmat.primitives.ciphers.aead import AESSIV
+import secrets as _secrets
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.ciphers import Cipher as AESCipher
 from cryptography.hazmat.primitives.ciphers import algorithms, modes
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt as ScryptKDF
@@ -788,40 +790,37 @@ def hash160(string):
 
 def aes_encrypt(data, key):
     """
-    Encrypt data using AES-SIV (RFC 5297) authenticated encryption.
+    Encrypt data using AES-256-GCM with a random 12-byte nonce.
 
-    Deterministic (no nonce), which is safe for SIV mode.
-    Returns ciphertext + 16-byte tag (tag appended).
+    Returns nonce (12 bytes) + ciphertext + tag (16 bytes).
+    Each encryption produces unique output due to random nonce.
 
     :param data: Data to encrypt
     :type data: bytes
-    :param key: 32-byte AES-128-SIV key
+    :param key: 32-byte AES-256 key
     :type key: bytes
-    :return bytes: Ciphertext + 16-byte authentication tag
+    :return bytes: nonce (12) + ciphertext + tag (16)
     """
-    aessiv = AESSIV(key)
-    # pyca returns tag + ciphertext; we store ciphertext + tag for DB compat
-    combined = aessiv.encrypt(data, None)
-    tag = combined[:16]
-    ct = combined[16:]
-    return ct + tag
+    nonce = _secrets.token_bytes(12)
+    aesgcm = AESGCM(key)
+    ct = aesgcm.encrypt(nonce, data, None)  # ct includes 16-byte tag
+    return nonce + ct
 
 
 def aes_decrypt(encrypted_data, key):
     """
-    Decrypt AES-SIV encrypted data. Input must be ciphertext + 16-byte tag.
+    Decrypt AES-256-GCM data. Input: nonce (12) + ciphertext + tag (16).
 
-    :param encrypted_data: Ciphertext + 16-byte tag
+    :param encrypted_data: nonce (12) + ciphertext + tag (16)
     :type encrypted_data: bytes
-    :param key: 32-byte AES-128-SIV key
+    :param key: 32-byte AES-256 key
     :type key: bytes
     :return bytes: Decrypted plaintext
     """
-    ct = encrypted_data[:-16]
-    tag = encrypted_data[-16:]
-    # pyca expects tag + ciphertext
-    aessiv = AESSIV(key)
-    return aessiv.decrypt(tag + ct, None)
+    nonce = encrypted_data[:12]
+    ct = encrypted_data[12:]
+    aesgcm = AESGCM(key)
+    return aesgcm.decrypt(nonce, ct, None)
 
 
 def bip38_decrypt(encrypted_privkey, password):
