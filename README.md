@@ -34,8 +34,11 @@ Requires Python 3.13+.
 # Generate a mnemonic
 fluxwallet mnemonic
 
-# Create a wallet
-fluxwallet wallet create my_wallet --mnemonic "word1 word2 ..."
+# Create a wallet (random key)
+fluxwallet wallet create my_wallet
+
+# Create a wallet from existing mnemonic (prompted securely)
+fluxwallet wallet create my_wallet --import
 
 # Check balance
 fluxwallet wallet balance my_wallet

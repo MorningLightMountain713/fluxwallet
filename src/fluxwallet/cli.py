@@ -155,13 +155,16 @@ async def wallet_list():
 @async_command
 async def wallet_create(
     name: Annotated[str, typer.Argument(help="Wallet name")],
-    mnemonic: Annotated[Optional[str], typer.Option("--mnemonic", "-m", help="Mnemonic seed phrase")] = None,
+    import_mnemonic: Annotated[bool, typer.Option("--import", "-i", help="Import an existing mnemonic (prompted securely)")] = False,
     network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
 ):
     """Create a new wallet."""
     try:
         await _ensure_encrypted()
-        keys = mnemonic or ""
+        if import_mnemonic:
+            keys = typer.prompt("Mnemonic seed phrase")
+        else:
+            keys = ""
         w = await Wallet.create(name, keys=keys, network=network)
         key = await w.new_key()
 
@@ -550,7 +553,7 @@ async def tx_sweep(
 async def ssp_pair(
     wallet: Annotated[Optional[str], typer.Argument(help="Existing multisig wallet to re-pair")] = None,
     new: Annotated[Optional[str], typer.Option("--new", help="Create new multisig wallet with this name")] = None,
-    mnemonic: Annotated[Optional[str], typer.Option("--mnemonic", "-m", help="Mnemonic seed phrase (for --new)")] = None,
+    import_mnemonic: Annotated[bool, typer.Option("--import", "-i", help="Import an existing mnemonic (prompted securely)")] = False,
     relay: Annotated[str, typer.Option("--relay", help="Relay server URL")] = "relay.sspwallet.io",
 ):
     """Pair or re-pair a wallet with SSP Key."""
@@ -568,8 +571,8 @@ async def ssp_pair(
             if await wallet_exists(new):
                 _handle_error(WalletError(f"Wallet '{new}' already exists"))
 
-            if mnemonic:
-                seed_phrase = mnemonic
+            if import_mnemonic:
+                seed_phrase = typer.prompt("Mnemonic seed phrase", hide_input=True)
             else:
                 m = Mnemonic()
                 seed_phrase = m.generate()

@@ -3,8 +3,8 @@
 SSP Pairing — pair a wallet with SSP Key mobile app.
 
 For new wallets:
-    uv run python examples/ssp_pair.py --new my_ssp --mnemonic "word1 word2 ..."
-    uv run python examples/ssp_pair.py --new my_ssp   # generates mnemonic
+    uv run python examples/ssp_pair.py --new my_ssp             # generates mnemonic
+    uv run python examples/ssp_pair.py --new my_ssp --import    # import existing mnemonic (prompted)
 
 For existing multisig wallets (re-pair):
     uv run python examples/ssp_pair.py my_ssp
@@ -44,7 +44,7 @@ async def main():
     parser = argparse.ArgumentParser(description="Pair wallet with SSP Key")
     parser.add_argument("wallet", nargs="?", help="Existing multisig wallet name (for re-pairing)")
     parser.add_argument("--new", metavar="NAME", help="Create a new multisig wallet with this name")
-    parser.add_argument("--mnemonic", default=None, help="Mnemonic seed phrase (for --new; generated if omitted)")
+    parser.add_argument("--import", dest="import_mnemonic", action="store_true", help="Import an existing mnemonic (prompted)")
     parser.add_argument("--relay", default=DEFAULT_RELAY, help=f"Relay server URL (default: {DEFAULT_RELAY})")
     args = parser.parse_args()
 
@@ -60,8 +60,8 @@ async def main():
             print(f"Error: Wallet '{name}' already exists.")
             return
 
-        if args.mnemonic:
-            mnemonic = args.mnemonic
+        if args.import_mnemonic:
+            mnemonic = input("Mnemonic seed phrase: ")
         else:
             m = Mnemonic()
             mnemonic = m.generate()
