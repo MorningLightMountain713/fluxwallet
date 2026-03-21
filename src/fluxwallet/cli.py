@@ -32,13 +32,16 @@ console = Console()
 # ---------------------------------------------------------------------------
 
 
+_key_file: str | None = None
+
+
 def async_command(f):
     """Wrap an async function for use as a typer command."""
 
     @wraps(f)
     def wrapper(*args, **kwargs):
         async def _run():
-            await Db.start()
+            await Db.start(key_file=_key_file)
             try:
                 return await f(*args, **kwargs)
             finally:
@@ -91,7 +94,14 @@ async def _ensure_encrypted():
 # App structure
 # ---------------------------------------------------------------------------
 
-app = typer.Typer(name="fluxwallet", help="Flux blockchain wallet CLI", no_args_is_help=True)
+def _global_options(
+    key_file: Annotated[Optional[str], typer.Option("--key-file", help="Path to encryption key file")] = None,
+):
+    global _key_file
+    _key_file = key_file
+
+
+app = typer.Typer(name="fluxwallet", help="Flux blockchain wallet CLI", no_args_is_help=True, callback=_global_options)
 wallet_app = typer.Typer(help="Wallet management", no_args_is_help=True)
 key_app = typer.Typer(help="Key and address management", no_args_is_help=True)
 tx_app = typer.Typer(help="Transactions", no_args_is_help=True)
@@ -701,7 +711,9 @@ async def db_info():
 
 @db_app.command("setup")
 @async_command
-async def db_setup():
+async def db_setup(
+    export_key: Annotated[Optional[str], typer.Option("--export-key", help="Write derived key to this file (chmod 600)")] = None,
+):
     """Encrypt the database and store the key in your OS keychain."""
     db = Db()
     if db.encrypted:
@@ -719,25 +731,47 @@ async def db_setup():
         console.print("[green]Database encrypted. Key stored in OS keychain.[/green]")
     else:
         console.print(
-            "[yellow]Database encrypted. No keychain available — remember your password.[/yellow]"
+            "[yellow]Database encrypted. No keychain available.[/yellow]"
+        )
+
+    if export_key:
+        from pathlib import Path
+        p = Path(export_key)
+        p.write_text(key)
+        p.chmod(0o600)
+        console.print(f"Key written to {export_key} (chmod 600)")
+    elif not stored:
+        console.print(
+            "[yellow]Use --export-key FILE to save the key for headless use, "
+            "or remember your password for 'fluxwallet db unlock'.[/yellow]"
         )
 
 
 @db_app.command("unlock")
 @async_command
-async def db_unlock():
-    """Unlock an encrypted database with a password."""
+async def db_unlock(
+    export_key: Annotated[Optional[str], typer.Option("--export-key", help="Write derived key to this file (chmod 600)")] = None,
+):
+    """Unlock an encrypted database with a password and store key in keychain."""
     password = typer.prompt("Password", hide_input=True)
     db = Db()
     success = await db.unlock_with_password(password)
-    if success:
-        stored = store_key_in_keyring(db.derive_key(password, await db.get_salt()))
-        if stored:
-            console.print("[green]Database unlocked. Key stored in OS keychain.[/green]")
-        else:
-            console.print("[green]Database unlocked.[/green]")
-    else:
+    if not success:
         _handle_error(Exception("Failed to unlock database. Wrong password?"))
+
+    key = db.derive_key(password, await db.get_salt())
+    stored = store_key_in_keyring(key)
+    if stored:
+        console.print("[green]Database unlocked. Key stored in OS keychain.[/green]")
+    else:
+        console.print("[green]Database unlocked.[/green]")
+
+    if export_key:
+        from pathlib import Path
+        p = Path(export_key)
+        p.write_text(key)
+        p.chmod(0o600)
+        console.print(f"Key written to {export_key} (chmod 600)")
 
 
 @db_app.command("change-password")

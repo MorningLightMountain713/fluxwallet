@@ -205,7 +205,7 @@ class Wallet:
 
             if scheme == "bip32" and multisig and parent_id is None:
                 wallet = cls(new_wallet, db=db)
-                await wallet.sync()
+                await wallet.sync(session)
 
             elif scheme == "bip32":
                 main_key = await WalletKey.from_hdkey(
@@ -224,10 +224,9 @@ class Wallet:
                 )
                 new_wallet.main_key_id = main_key.key_id
                 session.add(new_wallet)
-                # await session.commit()
 
-                wallet = cls(new_wallet, db=db, main_key=main_key.key())
-                await wallet.sync()
+                wallet = cls(new_wallet, db=db)
+                await wallet.sync(session)
 
                 await wallet.key_for_path(
                     [0, 0], account_id=account_id, cosigner_id=cosigner_id
@@ -250,8 +249,8 @@ class Wallet:
                 )
                 new_wallet.main_key_id = main_key.key_id
                 session.add(new_wallet)
-                wallet = cls(new_wallet, db=db, main_key=main_key.key())
-                await wallet.sync()
+                wallet = cls(new_wallet, db=db)
+                await wallet.sync(session)
 
             await session.commit()
             return wallet
@@ -580,8 +579,8 @@ class Wallet:
             if not db_wallet or not isinstance(db_wallet, DbWallet):
                 raise WalletError(f"Unable to find wallet: {ident}")
 
-        wallet = Wallet(db_wallet, db=db)
-        await wallet.sync()
+            wallet = Wallet(db_wallet, db=db)
+            await wallet.sync(session)
 
         return wallet
 
@@ -816,38 +815,49 @@ class Wallet:
         cosigners = []
         for w in co_sign_wallets:
             cosigner = Wallet(w, db=self.db)
-            await cosigner.sync()
+            await cosigner._sync_with_session(session)
             cosigners.append(cosigner)
         return cosigners
 
-    async def sync(self):
-        async with self.db.get_session() as session:
-            self.cosigner = await self.get_cosigner(session)
+    async def sync(self, session: AsyncSession | None = None) -> None:
+        """Load wallet state including cosigners.
 
-            if self.main_key_id:
-                self.main_key = await WalletKey.from_db_key(
-                    self.main_key_id,
-                    session,
-                )
+        :param session: Existing DB session to reuse. Opens a new one if None.
+        """
+        if session is not None:
+            await self._sync_with_session(session)
+        else:
+            async with self.db.get_session() as new_session:
+                await self._sync_with_session(new_session)
 
-            if self._default_account_id is None:
-                self._default_account_id = 0
-                if self.main_key:
-                    self._default_account_id = self.main_key.account_id
+    async def _sync_with_session(self, session: AsyncSession) -> None:
+        """Load wallet state from a session."""
+        if self.main_key_id:
+            self.main_key = await WalletKey.from_db_key(
+                self.main_key_id,
+                session,
+            )
 
-            _logger.info("Opening wallet '%s'" % self.name)
+        if self._default_account_id is None:
+            self._default_account_id = 0
+            if self.main_key:
+                self._default_account_id = self.main_key.account_id
 
-            self._key_objects = {self.main_key_id: self.main_key}
+        _logger.info("Opening wallet '%s'" % self.name)
 
-            if self.main_key and self.main_key.depth > 0:
-                self.depth_public_master = self.main_key.depth
-                self.key_depth = self.depth_public_master + len(self.key_path) - 1
-            else:
-                hardened_keys = [x for x in self.key_path if x[-1:] == "'"]
-                if hardened_keys:
-                    self.depth_public_master = self.key_path.index(hardened_keys[-1])
-                self.key_depth = len(self.key_path) - 1
-            self.last_updated = None
+        self._key_objects = {self.main_key_id: self.main_key}
+
+        if self.main_key and self.main_key.depth > 0:
+            self.depth_public_master = self.main_key.depth
+            self.key_depth = self.depth_public_master + len(self.key_path) - 1
+        else:
+            hardened_keys = [x for x in self.key_path if x[-1:] == "'"]
+            if hardened_keys:
+                self.depth_public_master = self.key_path.index(hardened_keys[-1])
+            self.key_depth = len(self.key_path) - 1
+        self.last_updated = None
+
+        self.cosigner = await self.get_cosigner(session)
 
     async def default_network_set(self, network) -> None:
         if not isinstance(network, Network):
@@ -2128,7 +2138,7 @@ class Wallet:
 
         # Check for closest ancestor in wallet
         wpath = fullpath
-        if self.main_key.depth and fullpath and fullpath[0] != "M":
+        if self.main_key and self.main_key.depth and fullpath and fullpath[0] != "M":
             wpath = ["M"] + fullpath[self.main_key.depth + 1 :]
 
         dbkey = None

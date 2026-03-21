@@ -204,18 +204,10 @@ def _reset_encryption_state():
 async def setup_db():
     _reset_encryption_state()
     await Db.close_all()
-    Db._initialized.clear()
-    Db._engines.clear()
-    Db._sessionmakers.clear()
-
     db = await Db.start(db_uri=TEST_DB_URI)
     yield db
-
     _reset_encryption_state()
     await Db.close_all()
-    Db._initialized.clear()
-    Db._engines.clear()
-    Db._sessionmakers.clear()
 
 
 @pytest.mark.asyncio
@@ -297,3 +289,133 @@ async def test_change_password():
 
     success = await db.unlock_with_password("old_password")
     assert success is False
+
+
+# ---------------------------------------------------------------------------
+# Key file loading
+# ---------------------------------------------------------------------------
+
+
+def test_load_key_from_file_success(tmp_path):
+    key_hex = "aa" * 32
+    key_file = tmp_path / "test.key"
+    key_file.write_text(key_hex)
+    key_file.chmod(0o600)
+
+    from fluxwallet.db import load_key_from_file
+
+    result = load_key_from_file(key_file)
+    assert result == key_hex
+
+
+def test_load_key_from_file_strips_whitespace(tmp_path):
+    key_hex = "bb" * 32
+    key_file = tmp_path / "test.key"
+    key_file.write_text(key_hex + "\n  ")
+    key_file.chmod(0o600)
+
+    from fluxwallet.db import load_key_from_file
+
+    result = load_key_from_file(key_file)
+    assert result == key_hex
+
+
+def test_load_key_from_file_missing():
+    from fluxwallet.db import load_key_from_file
+
+    result = load_key_from_file("/nonexistent/path/key.file")
+    assert result is None
+
+
+def test_load_key_from_file_insecure_permissions(tmp_path):
+    import os
+
+    if os.name == "nt":
+        pytest.skip("Permission check not enforced on Windows")
+
+    key_file = tmp_path / "insecure.key"
+    key_file.write_text("cc" * 32)
+    key_file.chmod(0o644)  # group-readable — should be rejected
+
+    from fluxwallet.db import load_key_from_file
+
+    result = load_key_from_file(key_file)
+    assert result is None
+
+
+# ---------------------------------------------------------------------------
+# Stdin loading
+# ---------------------------------------------------------------------------
+
+
+def test_load_key_from_stdin_tty():
+    """isatty=True means no piped data — should return None."""
+    from fluxwallet.db import load_key_from_stdin
+
+    # conftest.py restores real stdin which is a TTY in test
+    result = load_key_from_stdin()
+    assert result is None
+
+
+# ---------------------------------------------------------------------------
+# Auto-unlock chain
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_try_auto_unlock_from_keyring():
+    from fluxwallet.wallet import Wallet
+
+    db = Db(db_uri=TEST_DB_URI)
+    w = await Wallet.create("unlock_test", network="flux", db_uri=TEST_DB_URI)
+    await w.get_key()
+
+    key_hex = await db.encrypt_with_password("test123")
+    _reset_encryption_state()
+
+    # Mock keyring to return the key
+    with patch("fluxwallet.db.load_key_from_keyring", return_value=key_hex):
+        with patch("fluxwallet.db.load_key_from_stdin", return_value=None):
+            success = await db.try_auto_unlock()
+            assert success is True
+
+
+@pytest.mark.asyncio
+async def test_try_auto_unlock_from_file(tmp_path):
+    from fluxwallet.wallet import Wallet
+
+    db = Db(db_uri=TEST_DB_URI)
+    w = await Wallet.create("unlock_test2", network="flux", db_uri=TEST_DB_URI)
+    await w.get_key()
+
+    key_hex = await db.encrypt_with_password("test456")
+    _reset_encryption_state()
+
+    # Write key to file
+    key_file = tmp_path / "test.key"
+    key_file.write_text(key_hex)
+    key_file.chmod(0o600)
+
+    # Mock keyring as unavailable
+    with patch("fluxwallet.db.load_key_from_keyring", return_value=None):
+        with patch("fluxwallet.db.load_key_from_stdin", return_value=None):
+            success = await db.try_auto_unlock(key_file=str(key_file))
+            assert success is True
+
+
+@pytest.mark.asyncio
+async def test_try_auto_unlock_stdin_overrides_keyring():
+    from fluxwallet.wallet import Wallet
+
+    db = Db(db_uri=TEST_DB_URI)
+    w = await Wallet.create("unlock_test3", network="flux", db_uri=TEST_DB_URI)
+    await w.get_key()
+
+    key_hex = await db.encrypt_with_password("test789")
+    _reset_encryption_state()
+
+    # stdin returns the correct key, keyring returns a wrong key
+    with patch("fluxwallet.db.load_key_from_stdin", return_value=key_hex):
+        with patch("fluxwallet.db.load_key_from_keyring", return_value="wrong" * 8):
+            success = await db.try_auto_unlock()
+            assert success is True

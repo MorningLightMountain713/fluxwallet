@@ -20,8 +20,12 @@ from __future__ import annotations
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 import hashlib
+import os
 import secrets
+import stat
+import sys
 import time
+from pathlib import Path
 
 import argon2.low_level
 from cryptography.exceptions import InvalidTag
@@ -139,6 +143,46 @@ def delete_key_from_keyring() -> bool:
         return False
 
 
+def load_key_from_file(key_file: str | Path) -> str | None:
+    """Load derived encryption key from a file.
+
+    The file must contain only the hex-encoded key (64 chars) and have
+    owner-only permissions (chmod 600). Rejects files readable by
+    group or others.
+
+    :param key_file: Path to the key file
+    :returns: Hex-encoded key or None
+    """
+    path = Path(key_file)
+    if not path.is_file():
+        _logger.warning("Key file %s does not exist", key_file)
+        return None
+
+    # Enforce owner-only permissions on non-Windows systems
+    if os.name != "nt":
+        mode = path.stat().st_mode
+        if mode & (stat.S_IRGRP | stat.S_IWGRP | stat.S_IROTH | stat.S_IWOTH):
+            _logger.error(
+                "Key file %s has insecure permissions %o. Run: chmod 600 %s",
+                key_file, mode & 0o777, key_file,
+            )
+            return None
+
+    return path.read_text().strip() or None
+
+
+def load_key_from_stdin() -> str | None:
+    """Read derived encryption key from stdin (piped input only).
+
+    Only reads if stdin is not a TTY (i.e. data is being piped in).
+    Usage: cat /path/to/keyfile | fluxwallet wallet list
+    """
+    if sys.stdin.isatty():
+        return None
+    key = sys.stdin.readline().strip()
+    return key or None
+
+
 class EncryptedBinary(TypeDecorator):
     """
     FieldType for encrypted Binary storage using EAS encryption
@@ -209,7 +253,11 @@ class Db:
     _initialized: set[str] = set()
 
     @classmethod
-    async def start(cls, db_uri: str | None = None):
+    async def start(
+        cls,
+        db_uri: str | None = None,
+        key_file: str | Path | None = None,
+    ):
         self = Db(db_uri)
         uri = self.db_uri
         if uri not in Db._initialized:
@@ -218,7 +266,7 @@ class Db:
 
             await self._import_config_data()
             if self.encrypted:
-                await self.try_unlock_from_keyring()
+                await self.try_auto_unlock(key_file=key_file)
             Db._initialized.add(uri)
 
         return self
@@ -257,7 +305,7 @@ class Db:
         cls._sessionmakers.clear()
         cls._initialized.clear()
 
-    def __init__(self, db_uri=None):
+    def __init__(self, db_uri: str | None = None):
         if db_uri is None:
             db_uri = DEFAULT_DATABASE
 
@@ -480,13 +528,41 @@ class Db:
         self.set_encrypted_key(key)
         return await self.validate_key()
 
-    async def try_unlock_from_keyring(self) -> bool:
-        """Try to unlock using the key stored in the OS keychain."""
-        key_hex = load_key_from_keyring()
-        if key_hex:
+    async def try_auto_unlock(self, key_file: str | Path | None = None) -> bool:
+        """Try to unlock using available key sources.
+
+        Tries in order of explicitness (most explicit wins):
+        stdin pipe → key file (--key-file) → OS keychain.
+
+        :param key_file: Optional path to a key file
+        """
+        loaders: list[tuple[str, str | None]] = []
+
+        # stdin — only if piped
+        stdin_key = load_key_from_stdin()
+        if stdin_key:
+            loaders.append(("stdin", stdin_key))
+
+        # key file — if provided
+        if key_file:
+            file_key = load_key_from_file(key_file)
+            if file_key:
+                loaders.append(("key_file", file_key))
+
+        # keyring — background default
+        keyring_key = load_key_from_keyring()
+        if keyring_key:
+            loaders.append(("keyring", keyring_key))
+
+        for source, key_hex in loaders:
             self.set_encrypted()
             self.set_encrypted_key(key_hex)
-            return await self.validate_key()
+            if await self.validate_key():
+                _logger.info("Database unlocked via %s", source)
+                return True
+            # Wrong key, reset and try next source
+                EncryptedBinary.key = None
+                EncryptedString.key = None
         return False
 
     async def change_password(self, old_password: str, new_password: str) -> str:

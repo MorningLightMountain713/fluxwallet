@@ -23,18 +23,14 @@ KNOWN_MNEMONIC = (
     "abandon abandon abandon abandon abandon about"
 )
 
-SSP_WALLETS = ["ssp_test", "ssp_test_ssp", "ssp_test_ms", "ssp_test_pair"]
+DB_URI = "sqlite+aiosqlite://"
 
 
 @pytest_asyncio.fixture(autouse=True)
 async def setup_db():
-    db = await Db.start()
+    await Db.close_all()
+    await Db.start(db_uri=DB_URI)
     yield
-    for name in SSP_WALLETS:
-        try:
-            await wallet_delete_if_exists(name, force=True)
-        except Exception:
-            pass
     await Db.close_all()
 
 
@@ -126,13 +122,14 @@ async def test_partial_signing():
     k1 = HDKey(network="flux")
     k2 = HDKey(network="flux")
 
-    await wallet_delete_if_exists("ssp_test_ms", force=True)
+    await wallet_delete_if_exists("ssp_test_ms", db_uri=DB_URI, force=True)
     ms = await Wallet.create(
         "ssp_test_ms",
         keys=[k1, k2.public_master_multisig()],
         sigs_required=2,
         network="flux",
         cosigner_id=0,
+        db_uri=DB_URI,
     )
     key = await ms.new_key()
 

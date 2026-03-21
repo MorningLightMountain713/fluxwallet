@@ -17,31 +17,21 @@ KNOWN_MNEMONIC = (
     "abandon abandon abandon abandon abandon about"
 )
 
-WALLET_NAMES = [
-    "e2e_test_1",
-    "e2e_test_2",
-    "e2e_test_delete",
-    "e2e_test_balance",
-    "e2e_test_tx",
-]
+DB_URI = "sqlite+aiosqlite://"
 
 
 @pytest_asyncio.fixture(autouse=True)
 async def setup_db():
-    db = await Db.start()
+    await Db.close_all()
+    await Db.start(db_uri=DB_URI)
     yield
-    for name in WALLET_NAMES:
-        try:
-            await wallet_delete_if_exists(name, force=True)
-        except Exception:
-            pass
     await Db.close_all()
 
 
 @pytest.mark.asyncio
 async def test_wallet_create_and_generate_keys():
     """Create a wallet and generate 3 keys, verifying t1 addresses."""
-    w = await Wallet.create("e2e_test_1", network="flux")
+    w = await Wallet.create("e2e_test_1", network="flux", db_uri=DB_URI)
 
     keys = []
     for _ in range(3):
@@ -62,12 +52,12 @@ async def test_wallet_create_and_generate_keys():
 @pytest.mark.asyncio
 async def test_wallet_from_mnemonic_deterministic():
     """Create wallet from known mnemonic twice, verify same addresses are derived."""
-    w1 = await Wallet.create("e2e_test_1", keys=KNOWN_MNEMONIC, network="flux")
+    w1 = await Wallet.create("e2e_test_1", keys=KNOWN_MNEMONIC, network="flux", db_uri=DB_URI)
     k1 = await w1.new_key()
 
-    await wallet_delete_if_exists("e2e_test_1", force=True)
+    await wallet_delete_if_exists("e2e_test_1", db_uri=DB_URI, force=True)
 
-    w2 = await Wallet.create("e2e_test_2", keys=KNOWN_MNEMONIC, network="flux")
+    w2 = await Wallet.create("e2e_test_2", keys=KNOWN_MNEMONIC, network="flux", db_uri=DB_URI)
     k2 = await w2.new_key()
 
     assert k1.address == k2.address, (
@@ -79,14 +69,14 @@ async def test_wallet_from_mnemonic_deterministic():
 @pytest.mark.asyncio
 async def test_wallet_create_delete_recreate():
     """Create a wallet, delete it, then recreate with same name."""
-    w = await Wallet.create("e2e_test_delete", network="flux")
+    w = await Wallet.create("e2e_test_delete", network="flux", db_uri=DB_URI)
     await w.new_key()
     assert w.name == "e2e_test_delete"
 
-    deleted = await wallet_delete_if_exists("e2e_test_delete", force=True)
+    deleted = await wallet_delete_if_exists("e2e_test_delete", db_uri=DB_URI, force=True)
     assert deleted is not False
 
-    w2 = await Wallet.create("e2e_test_delete", network="flux")
+    w2 = await Wallet.create("e2e_test_delete", network="flux", db_uri=DB_URI)
     k = await w2.new_key()
     assert w2.name == "e2e_test_delete"
     assert k.address.startswith("t1")
@@ -95,7 +85,7 @@ async def test_wallet_create_delete_recreate():
 @pytest.mark.asyncio
 async def test_wallet_transaction_create_sign():
     """Create a transaction with manual inputs, sign it, verify raw hex format."""
-    w = await Wallet.create("e2e_test_tx", keys=KNOWN_MNEMONIC, network="flux")
+    w = await Wallet.create("e2e_test_tx", keys=KNOWN_MNEMONIC, network="flux", db_uri=DB_URI)
     key = await w.new_key()
 
     # Fake UTXO: (txid, output_n, key_id, value)
@@ -135,7 +125,7 @@ async def test_wallet_transaction_create_sign():
 @pytest.mark.asyncio
 async def test_wallet_balance_tracking():
     """Verify a new wallet has zero balance."""
-    w = await Wallet.create("e2e_test_balance", network="flux")
+    w = await Wallet.create("e2e_test_balance", network="flux", db_uri=DB_URI)
     await w.new_key()
 
     balance = await w.balance()
