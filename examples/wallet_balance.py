@@ -4,7 +4,6 @@ Check wallet balance and list UTXOs.
 
 Usage:
     uv run python examples/wallet_balance.py <wallet_name>
-    uv run python examples/wallet_balance.py bernard_ssp
 """
 
 import asyncio

@@ -3,7 +3,7 @@
 SSP Send — send a transaction from an SSP multisig wallet with 2FA co-signing.
 
 Usage:
-    uv run python examples/ssp_send.py [--wallet bernard_ssp] [--to ADDRESS] [--amount 100000]
+    uv run python examples/ssp_send.py [--wallet my_ssp] [--to ADDRESS] [--amount 100000]
 
 If --to is omitted, prints the balance and address of the multisig wallet.
 Amount is in satoshis (100000 = 0.001 FLUX).
@@ -21,7 +21,7 @@ DEFAULT_RELAY = "relay.sspwallet.io"
 
 async def main():
     parser = argparse.ArgumentParser(description="Send from SSP multisig wallet")
-    parser.add_argument("--wallet", default="bernard_ssp", help="Multisig wallet name")
+    parser.add_argument("--wallet", required=True, help="Multisig wallet name")
     parser.add_argument("--to", default=None, help="Destination address")
     parser.add_argument("--amount", type=int, default=100000, help="Amount in satoshis (default: 100000 = 0.001 FLUX)")
     parser.add_argument("--relay", default=DEFAULT_RELAY, help=f"Relay server (default: {DEFAULT_RELAY})")

@@ -7,7 +7,7 @@ For new wallets:
     uv run python examples/ssp_pair.py --new my_ssp   # generates mnemonic
 
 For existing multisig wallets (re-pair):
-    uv run python examples/ssp_pair.py bernard_ssp
+    uv run python examples/ssp_pair.py my_ssp
 """
 
 import argparse
