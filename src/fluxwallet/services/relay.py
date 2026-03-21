@@ -272,11 +272,14 @@ class SSPRelayClient:
 
     # --- Fallback Polling ---
 
-    async def poll_sync(self, identity: str, timeout: float = 300) -> dict | None:
-        """Fallback: poll GET /v1/sync/{identity} for peer's xpub.
+    async def poll_sync(
+        self, identity: str, timeout: float = 300, chain: str | None = None,
+    ) -> dict | None:
+        """Poll GET /v1/sync/{identity} for peer's xpub.
 
         :param identity: Wallet identity address
         :param timeout: Maximum seconds to poll
+        :param chain: If set, only return data matching this chain (e.g. 'btc', 'flux')
         :returns: Sync data or None
         """
         deadline = asyncio.get_event_loop().time() + timeout
@@ -286,6 +289,9 @@ class SSPRelayClient:
                 if resp.status_code == 200:
                     data = resp.json()
                     if data and data.get("keyXpub"):
+                        if chain and data.get("chain") != chain:
+                            await asyncio.sleep(2)
+                            continue
                         return data
             except Exception as e:
                 _logger.debug("Sync poll error: %s", e)

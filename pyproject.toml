@@ -1,8 +1,8 @@
 [project]
 name = "fluxwallet"
-version = "0.2.3"
+version = "1.0.0"
 description = "A Wallet implementation for Flux"
-authors = [{ name = "David White", email = "dr.white.nz@gmail.com" }]
+authors = [{ name = "David White", email = "david@runonflux.io" }]
 requires-python = ">=3.13"
 readme = "README.md"
 license = "MIT"

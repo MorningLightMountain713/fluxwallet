@@ -247,7 +247,7 @@ class SSPWallet:
         wallet_identity = identity.address()
 
         _logger.info("Polling relay for BTC sync (identity: %s)", wallet_identity)
-        sync_data = await self.relay.poll_sync(wallet_identity, timeout=timeout)
+        sync_data = await self.relay.poll_sync(wallet_identity, timeout=timeout, chain="btc")
 
         if not sync_data:
             raise RelayError("Timeout waiting for SSP Key BTC sync")
@@ -280,8 +280,9 @@ class SSPWallet:
         identity = self.identity_key()
         wallet_identity = identity.address()
 
+        network = self.wallet.network.name if self.wallet else self._network
         _logger.info("Polling relay for chain sync (identity: %s)", wallet_identity)
-        sync_data = await self.relay.poll_sync(wallet_identity, timeout=timeout)
+        sync_data = await self.relay.poll_sync(wallet_identity, timeout=timeout, chain=network)
 
         if not sync_data:
             raise RelayError("Timeout waiting for SSP Key chain sync")
@@ -290,7 +291,6 @@ class SSPWallet:
         if not peer_xpub_wif:
             raise RelayError("No xpub received from SSP Key")
 
-        network = self.wallet.network.name if self.wallet else self._network
         self._peer_xpub = HDKey(peer_xpub_wif, network=network)
 
         _logger.info("Received SSP Key chain xpub")

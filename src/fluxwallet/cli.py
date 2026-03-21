@@ -102,20 +102,21 @@ async def wallet_list():
         console.print("No wallets found.")
         return
 
+    PURPOSE_LABELS = {44: "standard", 48: "multisig"}
+
     table = Table(title="Wallets")
     table.add_column("ID", style="dim")
     table.add_column("Name", style="bold")
     table.add_column("Network")
-    table.add_column("Scheme")
-    table.add_column("Purpose")
+    table.add_column("Type")
 
     for w in wallets:
+        purpose = w["purpose"]
         table.add_row(
             str(w["id"]),
             w["name"],
             w["network"],
-            w["scheme"],
-            str(w["purpose"]),
+            PURPOSE_LABELS.get(purpose, f"BIP{purpose}"),
         )
 
     console.print(table)
@@ -173,6 +174,21 @@ async def wallet_info(
         _handle_error(e)
 
 
+@wallet_app.command("rename")
+@async_command
+async def wallet_rename(
+    name: Annotated[str, typer.Argument(help="Current wallet name")],
+    new_name: Annotated[str, typer.Argument(help="New wallet name")],
+):
+    """Rename a wallet."""
+    try:
+        w = await Wallet.open(name)
+        await w.set_name(new_name)
+        console.print(f"Renamed '{name}' to '{new_name}'.")
+    except WalletError as e:
+        _handle_error(e)
+
+
 @wallet_app.command("delete")
 @async_command
 async def wallet_delete(
@@ -226,6 +242,40 @@ async def wallet_scan(
 # ---------------------------------------------------------------------------
 # key commands
 # ---------------------------------------------------------------------------
+
+
+@key_app.command("import")
+@async_command
+async def key_import(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    key: Annotated[str, typer.Argument(help="Private key (WIF) or public key")],
+):
+    """Import a key into a wallet."""
+    try:
+        w = await Wallet.open(wallet)
+        wk = await w.import_key(key)
+        console.print(f"Imported: {wk.address}")
+    except WalletError as e:
+        _handle_error(e)
+
+
+@key_app.command("address")
+@async_command
+async def key_address(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    qr: Annotated[bool, typer.Option("--qr", help="Display QR code")] = False,
+):
+    """Show next unused receive and change addresses."""
+    try:
+        w = await Wallet.open(wallet)
+        receive = await w.get_key()
+        change = await w.get_key_change()
+        console.print(f"[bold]Receive:[/bold] {receive.address}")
+        console.print(f"[bold]Change:[/bold]  {change.address}")
+        if qr:
+            _print_qr(receive.address)
+    except WalletError as e:
+        _handle_error(e)
 
 
 @key_app.command("list")
@@ -383,29 +433,54 @@ async def tx_update(
 async def tx_send(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     address: Annotated[str, typer.Argument(help="Destination address")],
-    amount: Annotated[int, typer.Argument(help="Amount in satoshis")],
+    amount: Annotated[str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")],
+    sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
     fee: Annotated[Optional[int], typer.Option("--fee", help="Fee in satoshis")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
+    relay: Annotated[str, typer.Option("--relay", help="SSP relay server URL")] = "relay.sspwallet.io",
+    timeout: Annotated[int, typer.Option("--timeout", help="SSP Key approval timeout in seconds")] = 300,
 ):
-    """Send a transaction."""
+    """Send a transaction. Automatically uses SSP co-signing for multisig wallets."""
+    from fluxwallet.values import Value, value_to_satoshi
+
+    ssp = None
     try:
+        if sat:
+            amount_sat = int(amount)
+        else:
+            amount_sat = value_to_satoshi(amount)
+
         w = await Wallet.open(wallet)
         with console.status("Updating UTXOs..."):
             await w.utxos_update()
 
-        from fluxwallet.values import Value
-        amt_str = Value.from_satoshi(amount, network="flux").str_unit()
+        amt_str = Value.from_satoshi(amount_sat, network="flux").str_unit()
 
         if not yes:
             typer.confirm(f"Send {amt_str} to {address}?", abort=True)
 
-        wt = await w.send([(address, amount)], fee=fee, offline=False)
-        console.print(Panel(
-            f"[bold]TxID:[/bold] {wt.tx.txid}",
-            title="Transaction Sent",
-        ))
-    except (WalletError, Exception) as e:
+        if w.multisig and w.ssp_peer_pubkey:
+            # SSP multisig — co-sign via relay
+            from fluxwallet.ssp import SSPWallet
+            ssp = await SSPWallet.from_existing(w, relay)
+            with console.status("Waiting for SSP Key approval..."):
+                txid = await ssp.send([(address, amount_sat)], fee=fee, timeout=timeout)
+            console.print(Panel(
+                f"[bold]TxID:[/bold] {txid}",
+                title="Transaction Sent",
+            ))
+        else:
+            # Standard single-sig send
+            wt = await w.send([(address, amount_sat)], fee=fee, offline=False)
+            console.print(Panel(
+                f"[bold]TxID:[/bold] {wt.tx.txid}",
+                title="Transaction Sent",
+            ))
+    except Exception as e:
         _handle_error(e)
+    finally:
+        if ssp:
+            await ssp.close()
 
 
 @tx_app.command("sweep")
@@ -457,6 +532,7 @@ async def ssp_pair(
         console.print("[bold red]Error:[/bold red] Provide a wallet name to re-pair, or --new NAME to create one.")
         raise typer.Exit(1)
 
+    ssp = None
     try:
         if new:
             if await wallet_exists(new):
@@ -490,7 +566,7 @@ async def ssp_pair(
 
         console.print(Panel(f"Scan with SSP Key (BTC identity)", title="Step 1"))
         _print_qr(btc_xpub)
-        console.print(f"Manual: btc:{btc_xpub}")
+        console.print(f"Manual: btc:{btc_xpub}", soft_wrap=True)
 
         with console.status("Waiting for SSP Key BTC sync..."):
             await ssp.wait_for_btc_sync(timeout=300)
@@ -501,7 +577,7 @@ async def ssp_pair(
 
         console.print(Panel(f"Switch to Flux in SSP Key, then scan", title="Step 2"))
         _print_qr(flux_xpub)
-        console.print(f"Manual: flux:{flux_xpub}")
+        console.print(f"Manual: flux:{flux_xpub}", soft_wrap=True)
         console.print(f"Identity: {identity.address()}")
 
         with console.status("Waiting for SSP Key Flux sync..."):
@@ -521,48 +597,10 @@ async def ssp_pair(
                 title="Multisig Wallet Created",
             ))
 
-        await ssp.close()
-
     except KeyboardInterrupt:
         console.print("\nPairing cancelled.")
-        if 'ssp' in dir():
-            await ssp.close()
         raise typer.Exit(1)
-    except (WalletError, Exception) as e:
-        if 'ssp' in dir():
-            await ssp.close()
-        _handle_error(e)
-
-
-@ssp_app.command("send")
-@async_command
-async def ssp_send(
-    wallet: Annotated[str, typer.Argument(help="SSP multisig wallet name")],
-    address: Annotated[str, typer.Argument(help="Destination address")],
-    amount: Annotated[int, typer.Argument(help="Amount in satoshis")],
-    relay: Annotated[str, typer.Option("--relay", help="Relay server URL")] = "relay.sspwallet.io",
-    timeout: Annotated[int, typer.Option("--timeout", help="Timeout in seconds")] = 300,
-):
-    """Send a transaction via SSP Key co-signing."""
-    from fluxwallet.ssp import SSPWallet
-
-    ssp = None
-    try:
-        w = await Wallet.open(wallet)
-        ssp = await SSPWallet.from_existing(w, relay)
-
-        from fluxwallet.values import Value
-        amt_str = Value.from_satoshi(amount, network="flux").str_unit()
-        console.print(f"Sending {amt_str} to {address}")
-
-        with console.status("Waiting for SSP Key approval..."):
-            txid = await ssp.send([(address, amount)], timeout=timeout)
-
-        console.print(Panel(
-            f"[bold]TxID:[/bold] {txid}",
-            title="Transaction Sent",
-        ))
-    except (WalletError, Exception) as e:
+    except Exception as e:
         _handle_error(e)
     finally:
         if ssp:
