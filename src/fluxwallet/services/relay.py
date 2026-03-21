@@ -64,17 +64,14 @@ class SSPRelayClient:
         self.identity_pubkey = identity_pubkey or identity_key.public_hex
         self.witness_script = witness_script
 
-        ssl_context = ssl.create_default_context(cafile=certifi.where())
+        self._ssl_context = ssl.create_default_context(cafile=certifi.where())
         self._http = httpx.AsyncClient(
             timeout=30,
             headers={"Accept": "application/json", "Content-Type": "application/json"},
-            verify=ssl_context,
+            verify=self._ssl_context,
         )
-        connector = aiohttp.TCPConnector(ssl=ssl_context)
-        self._aio_session = aiohttp.ClientSession(connector=connector)
-        self._sio = socketio.AsyncClient(
-            reconnection=True, reconnection_attempts=100, http_session=self._aio_session,
-        )
+        self._aio_session: aiohttp.ClientSession | None = None
+        self._sio: socketio.AsyncClient | None = None
         self._connected = False
 
         # Async events for receiving push responses
@@ -85,12 +82,21 @@ class SSPRelayClient:
         self._sync_event = asyncio.Event()
         self._sync_value: dict | None = None
 
-        # Register socket event handlers
-        self._sio.on("txid", self._on_txid)
-        self._sio.on("txrejected", self._on_txrejected)
-        self._sio.on("sync", self._on_sync)
-        self._sio.on("connect", self._on_connect)
-        self._sio.on("disconnect", self._on_disconnect)
+    def _ensure_socketio(self) -> socketio.AsyncClient:
+        """Lazily create aiohttp session and socketio client (requires event loop)."""
+        if self._sio is None:
+            connector = aiohttp.TCPConnector(ssl=self._ssl_context)
+            self._aio_session = aiohttp.ClientSession(connector=connector)
+            self._sio = socketio.AsyncClient(
+                reconnection=True, reconnection_attempts=100,
+                http_session=self._aio_session,
+            )
+            self._sio.on("txid", self._on_txid)
+            self._sio.on("txrejected", self._on_txrejected)
+            self._sio.on("sync", self._on_sync)
+            self._sio.on("connect", self._on_connect)
+            self._sio.on("disconnect", self._on_disconnect)
+        return self._sio
 
     # --- Auth ---
 
@@ -142,7 +148,8 @@ class SSPRelayClient:
         if self._connected:
             return
 
-        await self._sio.connect(
+        sio = self._ensure_socketio()
+        await sio.connect(
             self.relay_url,
             socketio_path="/v1/socket/wallet",
             wait_timeout=10,
@@ -151,12 +158,12 @@ class SSPRelayClient:
         # Emit authenticated join
         join_data = {"wkIdentity": wk_identity}
         auth = self._build_auth("join", wk_identity)
-        await self._sio.emit("join", {**join_data, **auth})
+        await sio.emit("join", {**join_data, **auth})
         _logger.info("Joined relay room for %s", wk_identity)
 
     async def disconnect(self) -> None:
         """Disconnect from the relay."""
-        if self._connected:
+        if self._connected and self._sio:
             await self._sio.disconnect()
 
     async def _on_connect(self) -> None:
@@ -311,4 +318,5 @@ class SSPRelayClient:
         """Close all connections."""
         await self.disconnect()
         await self._http.aclose()
-        await self._aio_session.close()
+        if self._aio_session:
+            await self._aio_session.close()

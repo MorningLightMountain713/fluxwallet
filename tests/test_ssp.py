@@ -166,11 +166,11 @@ async def test_partial_signing():
 # --- SSPWallet ---
 
 @pytest.mark.asyncio
-async def test_ssp_wallet_create():
-    """SSPWallet.create should produce a wallet with private keys."""
-    ssp = await SSPWallet.create("ssp_test", KNOWN_MNEMONIC, "relay.test.io")
-    assert ssp.wallet.name == "ssp_test"
-    assert ssp.wallet.main_key.is_private
+async def test_ssp_wallet_create_paired():
+    """SSPWallet.create_paired should prepare for pairing with private keys."""
+    ssp = await SSPWallet.create_paired("ssp_test", KNOWN_MNEMONIC, "relay.test.io")
+    # Wallet is None until complete_pairing() is called
+    assert ssp.wallet is None
 
     # Identity key should be derivable (Bitcoin P2PKH for relay auth)
     ik = ssp.identity_key()
@@ -187,12 +187,11 @@ async def test_ssp_wallet_create():
 @pytest.mark.asyncio
 async def test_ssp_wallet_deterministic_identity():
     """Same mnemonic should produce same identity key."""
-    ssp1 = await SSPWallet.create("ssp_test", KNOWN_MNEMONIC, "relay.test.io")
+    ssp1 = await SSPWallet.create_paired("ssp_test", KNOWN_MNEMONIC, "relay.test.io")
     addr1 = ssp1.identity_key().address()
     await ssp1.close()
 
-    await wallet_delete_if_exists("ssp_test", force=True)
-    ssp2 = await SSPWallet.create("ssp_test", KNOWN_MNEMONIC, "relay.test.io")
+    ssp2 = await SSPWallet.create_paired("ssp_test", KNOWN_MNEMONIC, "relay.test.io")
     addr2 = ssp2.identity_key().address()
     await ssp2.close()
 
@@ -209,7 +208,7 @@ def test_relay_auth_format():
     client = SSPRelayClient("https://relay.test.io", k)
 
     body = {"action": "tx", "payload": "deadbeef"}
-    auth = client._build_auth("action", body)
+    auth = client._build_auth("action", "bc1qtestwkidentity", body=body)
 
     assert "signature" in auth
     assert "message" in auth
@@ -228,9 +227,10 @@ def test_relay_auth_format():
     sig_bytes = base64.b64decode(auth["signature"])
     assert len(sig_bytes) == 65
 
-    # Signature should verify
+    # Signature should verify (relay uses Bitcoin message prefix)
     assert verify_message(
         auth["message"],
         sig_bytes,
         public_key=bytes.fromhex(auth["publicKey"]),
+        message_prefix=b"\x18Bitcoin Signed Message:\n",
     )

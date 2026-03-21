@@ -20,7 +20,11 @@ dependencies = [
     "coincurve>=21.0.0",
     "python-socketio[asyncio-client]>=5.16.1",
     "qrcode>=8.2",
+    "typer>=0.24.1",
 ]
+
+[project.scripts]
+fluxwallet = "fluxwallet.cli:app"
 
 [dependency-groups]
 dev = [
