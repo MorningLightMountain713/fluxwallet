@@ -81,9 +81,9 @@ if ENABLE_fluxwallet_LOGGING:
     logger.info("Version: %s" % FLUXWALLET_VERSION)
     logger.info("Logger name: %s" % logging.__name__)
     logger.info("Read config from: %s" % FW_CONFIG_FILE)
-    logger.info("Directory databases: %s" % FW_DATABASE_DIR)
-    logger.info("Default database: %s" % DEFAULT_DATABASE)
-    logger.info("Logging to: %s" % FW_LOG_FILE)
+    logger.debug("Directory databases: %s" % FW_DATABASE_DIR)
+    logger.debug("Default database: %s" % DEFAULT_DATABASE)
+    logger.debug("Logging to: %s" % FW_LOG_FILE)
     logger.info("Directory for data files: %s" % FW_DATA_DIR)
 
 

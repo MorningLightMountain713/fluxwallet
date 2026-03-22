@@ -80,10 +80,10 @@ class TestMnemonics(unittest.TestCase):
         self.assertRaisesRegex(ValueError, "Strength should be divisible by 32", Mnemonic().generate, 20)
         self.assertRaisesRegex(ValueError, "Data length in bits should be divisible by 32", Mnemonic().checksum,
                                 'aabbccddeeff')
-        self.assertRaisesRegex(Warning, "Unrecognised word",
+        self.assertRaisesRegex(ValueError, "Unrecognised word",
                                 Mnemonic().sanitize_mnemonic,
                                 'action filter venture match garlic nut oven modify output dwarf wild fiets')
-        self.assertRaisesRegex(Warning, "Could not detect language",
+        self.assertRaisesRegex(ValueError, "Could not detect language",
                                 Mnemonic().detect_language,
                                 'floep fliep')
 

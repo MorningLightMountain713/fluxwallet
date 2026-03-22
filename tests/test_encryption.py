@@ -11,6 +11,7 @@ from fluxwallet.db import (
     DbKey,
     EncryptedBinary,
     EncryptedString,
+    _encryption,
     store_key_in_keyring,
     load_key_from_keyring,
     delete_key_from_keyring,
@@ -110,8 +111,7 @@ def test_argon2id_different_salts():
 
 def test_encrypted_binary_round_trip():
     key = secrets.token_bytes(32)
-    EncryptedBinary.key = key
-    EncryptedBinary.encryption_enabled = True
+    _encryption.activate(key, "test://")
 
     eb = EncryptedBinary()
     original = b"\x01\x02\x03" * 16  # 48 bytes like a private key
@@ -120,15 +120,12 @@ def test_encrypted_binary_round_trip():
     decrypted = eb.process_result_value(encrypted, None)
     assert decrypted == original
 
-    # Cleanup
-    EncryptedBinary.key = None
-    EncryptedBinary.encryption_enabled = False
+    _encryption.reset()
 
 
 def test_encrypted_string_round_trip():
     key = secrets.token_bytes(32)
-    EncryptedString.key = key
-    EncryptedString.encryption_enabled = True
+    _encryption.activate(key, "test://")
 
     es = EncryptedString()
     original = "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
@@ -138,9 +135,7 @@ def test_encrypted_string_round_trip():
     decrypted = es.process_result_value(encrypted, None)
     assert decrypted == original
 
-    # Cleanup
-    EncryptedString.key = None
-    EncryptedString.encryption_enabled = False
+    _encryption.reset()
 
 
 def test_encrypted_binary_none_passthrough():
@@ -150,14 +145,11 @@ def test_encrypted_binary_none_passthrough():
 
 
 def test_encrypted_disabled_passthrough():
-    EncryptedBinary.key = secrets.token_bytes(32)
-    EncryptedBinary.encryption_enabled = False
+    _encryption.reset()
 
     eb = EncryptedBinary()
     data = b"plaintext"
     assert eb.process_bind_param(data, None) == data
-
-    EncryptedBinary.key = None
 
 
 # ---------------------------------------------------------------------------
@@ -194,10 +186,7 @@ def test_keyring_not_available():
 
 
 def _reset_encryption_state():
-    EncryptedBinary.key = None
-    EncryptedBinary.encryption_enabled = False
-    EncryptedString.key = None
-    EncryptedString.encryption_enabled = False
+    _encryption.reset()
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -248,10 +237,7 @@ async def test_unlock_wrong_password():
     await db.encrypt_with_password("correct_password")
 
     # Reset
-    EncryptedBinary.key = None
-    EncryptedBinary.encryption_enabled = False
-    EncryptedString.key = None
-    EncryptedString.encryption_enabled = False
+    _encryption.reset()
 
     success = await db.unlock_with_password("wrong_password")
     assert success is False
@@ -273,19 +259,13 @@ async def test_change_password():
     assert len(new_key) == 64
 
     # Reset and unlock with new password
-    EncryptedBinary.key = None
-    EncryptedBinary.encryption_enabled = False
-    EncryptedString.key = None
-    EncryptedString.encryption_enabled = False
+    _encryption.reset()
 
     success = await db.unlock_with_password("new_password")
     assert success is True
 
     # Old password should fail
-    EncryptedBinary.key = None
-    EncryptedBinary.encryption_enabled = False
-    EncryptedString.key = None
-    EncryptedString.encryption_enabled = False
+    _encryption.reset()
 
     success = await db.unlock_with_password("old_password")
     assert success is False
@@ -370,7 +350,7 @@ async def test_try_auto_unlock_from_keyring():
     w = await Wallet.create("unlock_test", network="flux", db_uri=TEST_DB_URI)
     await w.get_key()
 
-    key_hex = await db.encrypt_with_password("test123")
+    key_hex = await db.encrypt_with_password("test_password_123")
     _reset_encryption_state()
 
     # Mock keyring to return the key
@@ -388,7 +368,7 @@ async def test_try_auto_unlock_from_file(tmp_path):
     w = await Wallet.create("unlock_test2", network="flux", db_uri=TEST_DB_URI)
     await w.get_key()
 
-    key_hex = await db.encrypt_with_password("test456")
+    key_hex = await db.encrypt_with_password("test_password_456")
     _reset_encryption_state()
 
     # Write key to file
@@ -411,7 +391,7 @@ async def test_try_auto_unlock_stdin_overrides_keyring():
     w = await Wallet.create("unlock_test3", network="flux", db_uri=TEST_DB_URI)
     await w.get_key()
 
-    key_hex = await db.encrypt_with_password("test789")
+    key_hex = await db.encrypt_with_password("test_password_789")
     _reset_encryption_state()
 
     # stdin returns the correct key, keyring returns a wrong key

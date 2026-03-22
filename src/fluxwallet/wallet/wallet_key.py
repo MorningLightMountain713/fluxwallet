@@ -277,8 +277,10 @@ class WalletKey:
 
         # fix this
         if hdkey and isinstance(hdkey, HDKey):
-            assert not self.dbkey.public or self.dbkey.public == hdkey.public_byte
-            assert not self.dbkey.private or self.dbkey.private == hdkey.private_byte
+            if self.dbkey.public and self.dbkey.public != hdkey.public_byte:
+                raise ValueError("Public key mismatch between database and HDKey")
+            if self.dbkey.private and self.dbkey.private != hdkey.private_byte:
+                raise ValueError("Private key mismatch between database and HDKey")
 
         self.key_id = self.dbkey.id
         self._name = self.dbkey.name
@@ -310,10 +312,10 @@ class WalletKey:
         self.used = self.dbkey.used
 
     def __repr__(self):
-        return "<WalletKey(key_id=%d, name=%s, wif=%s, path=%s)>" % (
+        return "<WalletKey(key_id=%d, name=%s, address=%s, path=%s)>" % (
             self.key_id,
             self.name,
-            self.wif,
+            self.address,
             self.path,
         )
 

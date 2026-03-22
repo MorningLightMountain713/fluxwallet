@@ -24,8 +24,8 @@ import inspect
 import json
 import math
 import numbers
-import pickle
-import random
+import msgpack
+import secrets
 import time
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -286,6 +286,8 @@ class Input:
             self.network = Network(network)
         self.index_n = index_n
         self.value = value_to_satoshi(value, network=network)
+        if self.value is not None and self.value < 0:
+            raise TransactionError("Input value cannot be negative: %d" % self.value)
         if not keys:
             keys = []
         self.keys = []
@@ -600,16 +602,9 @@ class Input:
             if sig_n >= len(self.signatures):
                 _logger.info("No valid signatures found")
                 return False
-            key = self.keys[key_n]
-            sig = self.signatures[sig_n]
-            if verify(transaction_hash, sig, key):
+            if verify(transaction_hash, self.signatures[sig_n], self.keys[key_n]):
                 sigs_verified += 1
                 sig_n += 1
-            elif sig_n > 0:
-                # try previous signature
-                prev_sig = deepcopy(self.signatures[sig_n - 1])
-                if verify(transaction_hash, prev_sig, key):
-                    sigs_verified += 1
             key_n += 1
         self.valid = True
         return True
@@ -738,6 +733,8 @@ class Output(object):
         if not isinstance(network, Network):
             self.network = Network(network)
         self.value = value_to_satoshi(value, network=network)
+        if self.value is not None and self.value < 0:
+            raise TransactionError("Output value cannot be negative: %d" % self.value)
         self.lock_script = b"" if lock_script is None else to_bytes(lock_script)
         self.public_hash = to_bytes(public_hash)
         if isinstance(address, Address):
@@ -1219,6 +1216,125 @@ class BaseTransaction(ABC):
             )
         return self.txid == other.txid
 
+    @classmethod
+    def from_dict(cls, data):
+        """
+        Reconstruct a BaseTransaction (FluxTransaction) from a dictionary, as produced by :func:`as_dict`.
+
+        If a 'raw' key with a valid hex string is present, the transaction is reconstructed by parsing
+        the raw transaction bytes. Otherwise, Input and Output objects are rebuilt from the dict data.
+
+        :param data: Transaction dictionary
+        :type data: dict
+
+        :return Transaction:
+        """
+        raw_hex = data.get("raw")
+        if raw_hex:
+            t = cls.parse(raw_hex, strict=False, network=data.get("network", DEFAULT_NETWORK))
+            t.status = data.get("status", "new")
+            t.verified = data.get("verified", False)
+            t.confirmations = data.get("confirmations")
+            t.block_height = data.get("block_height")
+            t.block_hash = data.get("block_hash")
+            t.fee = data.get("fee")
+            t.fee_per_kb = data.get("fee_per_kb")
+            date_val = data.get("date")
+            if isinstance(date_val, str):
+                try:
+                    t.date = datetime.fromisoformat(date_val)
+                except (ValueError, TypeError):
+                    t.date = None
+            elif isinstance(date_val, datetime):
+                t.date = date_val
+            else:
+                t.date = date_val
+            return t
+
+        inputs = []
+        for inp_d in data.get("inputs", []):
+            inp = Input(
+                prev_txid=bytes.fromhex(inp_d["prev_txid"]),
+                output_n=inp_d["output_n"],
+                keys=inp_d.get("public_keys", []),
+                signatures=[bytes.fromhex(s) for s in inp_d.get("signatures", [])],
+                public_hash=bytes.fromhex(inp_d.get("public_hash", "")),
+                unlocking_script=bytes.fromhex(inp_d.get("unlocking_script", "")),
+                unlocking_script_unsigned=bytes.fromhex(inp_d.get("unlocking_script_unsigned", "")),
+                script_type=inp_d.get("script_type"),
+                address=inp_d.get("address", ""),
+                sequence=inp_d.get("sequence", 0xFFFFFFFF),
+                compressed=inp_d.get("compressed"),
+                sigs_required=inp_d.get("sigs_required"),
+                sort=inp_d.get("sort", False),
+                index_n=inp_d.get("index_n", 0),
+                value=inp_d.get("value", 0),
+                double_spend=inp_d.get("double_spend", False),
+                locktime_cltv=inp_d.get("locktime_cltv"),
+                locktime_csv=inp_d.get("locktime_csv"),
+                witness_type=inp_d.get("witness_type"),
+                encoding=inp_d.get("encoding"),
+                strict=False,
+                network=data.get("network", DEFAULT_NETWORK),
+            )
+            inputs.append(inp)
+
+        outputs = []
+        for out_d in data.get("outputs", []):
+            out = Output(
+                value=out_d["value"],
+                address=out_d.get("address", ""),
+                public_hash=bytes.fromhex(out_d.get("public_hash", "")),
+                public_key=bytes.fromhex(out_d.get("public_key", "")),
+                lock_script=bytes.fromhex(out_d.get("script", "")),
+                spent=out_d.get("spent", False),
+                output_n=out_d.get("output_n", 0),
+                script_type=out_d.get("script_type"),
+                encoding=out_d.get("encoding"),
+                spending_txid=out_d.get("spending_txid", ""),
+                spending_index_n=out_d.get("spending_index_n"),
+                strict=False,
+                network=data.get("network", DEFAULT_NETWORK),
+            )
+            outputs.append(out)
+
+        flag_val = data.get("flag")
+        flag = chr(flag_val) if isinstance(flag_val, int) else flag_val
+
+        date_val = data.get("date")
+        if isinstance(date_val, str):
+            try:
+                date_val = datetime.fromisoformat(date_val)
+            except (ValueError, TypeError):
+                date_val = None
+        elif not isinstance(date_val, datetime):
+            date_val = None
+
+        return cls(
+            inputs=inputs,
+            outputs=outputs,
+            locktime=data.get("locktime", 0),
+            version=data.get("version", 1),
+            network=data.get("network", DEFAULT_NETWORK),
+            fee=data.get("fee"),
+            fee_per_kb=data.get("fee_per_kb"),
+            size=data.get("size"),
+            txid=data.get("txid", ""),
+            txhash=data.get("txhash", ""),
+            date=date_val,
+            confirmations=data.get("confirmations"),
+            block_height=data.get("block_height"),
+            block_hash=data.get("block_hash"),
+            input_total=data.get("input_total", 0),
+            output_total=data.get("output_total", 0),
+            rawtx=bytes.fromhex(raw_hex) if raw_hex else b"",
+            status=data.get("status", "new"),
+            coinbase=data.get("coinbase", False),
+            verified=data.get("verified", False),
+            witness_type=data.get("witness_type", "legacy"),
+            flag=flag,
+        )
+
     @staticmethod
     def load(txid=None, filename=None):
         """
@@ -1241,10 +1357,9 @@ class BaseTransaction(ABC):
             p = Path(filename)
             if not p.parent or str(p.parent) == ".":
                 p = Path(FW_DATA_DIR, filename)
-        f = p.open("rb")
-        t = pickle.load(f)
-        f.close()
-        return t
+        with p.open("rb") as f:
+            data = msgpack.unpack(f, raw=False)
+        return FluxTransaction.from_dict(data)
 
     def save(self, filename=None):
         """
@@ -1261,9 +1376,11 @@ class BaseTransaction(ABC):
             p = Path(filename)
             if not p.parent or str(p.parent) == ".":
                 p = Path(FW_DATA_DIR, filename)
-        f = p.open("wb")
-        pickle.dump(self, f)
-        f.close()
+        data = self.as_dict()
+        if isinstance(data.get("date"), datetime):
+            data["date"] = data["date"].isoformat()
+        with p.open("wb") as f:
+            msgpack.pack(data, f, use_bin_type=True)
 
     def as_dict(self):
         """
@@ -1765,34 +1882,36 @@ class BaseTransaction(ABC):
         if witness_type is None:
             witness_type = self.witness_type
 
-        self.inputs.append(
-            Input(
-                prev_txid=prev_txid,
-                output_n=output_n,
-                keys=keys,
-                signatures=signatures,
-                public_hash=public_hash,
-                unlocking_script=unlocking_script,
-                unlocking_script_unsigned=unlocking_script_unsigned,
-                script_type=script_type,
-                address=address,
-                sequence=sequence,
-                compressed=compressed,
-                sigs_required=sigs_required,
-                sort=sort,
-                index_n=index_n,
-                value=value,
-                double_spend=double_spend,
-                locktime_cltv=locktime_cltv,
-                locktime_csv=locktime_csv,
-                key_path=key_path,
-                witness_type=witness_type,
-                witnesses=witnesses,
-                encoding=encoding,
-                strict=strict,
-                network=self.network.name,
-            )
+        inp = Input(
+            prev_txid=prev_txid,
+            output_n=output_n,
+            keys=keys,
+            signatures=signatures,
+            public_hash=public_hash,
+            unlocking_script=unlocking_script,
+            unlocking_script_unsigned=unlocking_script_unsigned,
+            script_type=script_type,
+            address=address,
+            sequence=sequence,
+            compressed=compressed,
+            sigs_required=sigs_required,
+            sort=sort,
+            index_n=index_n,
+            value=value,
+            double_spend=double_spend,
+            locktime_cltv=locktime_cltv,
+            locktime_csv=locktime_csv,
+            key_path=key_path,
+            witness_type=witness_type,
+            witnesses=witnesses,
+            encoding=encoding,
+            strict=strict,
+            network=self.network.name,
         )
+        for existing in self.inputs:
+            if existing.prev_txid == inp.prev_txid and existing.output_n == inp.output_n:
+                raise TransactionError("Duplicate input: %s:%d" % (inp.prev_txid, inp.output_n))
+        self.inputs.append(inp)
         return index_n
 
     def add_output(
@@ -1996,6 +2115,8 @@ class BaseTransaction(ABC):
         # self.fee = 0
         if self.input_total:
             self.fee = self.input_total - self.output_total
+            if self.fee < 0 and not self.coinbase:
+                raise TransactionError("Negative fee: outputs (%d) exceed inputs (%d)" % (self.output_total, self.input_total))
             if self.vsize:
                 self.fee_per_kb = int((self.fee / float(self.vsize)) * 1000)
 
@@ -2005,7 +2126,7 @@ class BaseTransaction(ABC):
 
         :return:
         """
-        random.shuffle(self.inputs)
+        secrets.SystemRandom().shuffle(self.inputs)
         for idx, o in enumerate(self.inputs):
             o.index_n = idx
 
@@ -2015,7 +2136,7 @@ class BaseTransaction(ABC):
 
         :return:
         """
-        random.shuffle(self.outputs)
+        secrets.SystemRandom().shuffle(self.outputs)
         for idx, o in enumerate(self.outputs):
             o.output_n = idx
 

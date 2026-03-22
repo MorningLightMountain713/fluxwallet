@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import msgpack
 import numbers
-import random
+import secrets
 import time
 from datetime import datetime
 from asyncio import Queue
@@ -4586,12 +4587,12 @@ class Wallet:
                 ):
                     number_of_change_outputs = 1
                 elif tx.change / 10 > amount_total_output:
-                    number_of_change_outputs = random.randint(2, 5)
+                    number_of_change_outputs = secrets.SystemRandom().randint(2, 5)
                 else:
-                    number_of_change_outputs = random.randint(1, 3)
+                    number_of_change_outputs = secrets.SystemRandom().randint(1, 3)
                     # Prefer 1 and 2 as number of change outputs
                     if number_of_change_outputs == 3:
-                        number_of_change_outputs = random.randint(3, 4)
+                        number_of_change_outputs = secrets.SystemRandom().randint(3, 4)
                 tx.size = tx.estimate_size(
                     number_of_change_outputs=number_of_change_outputs
                 )
@@ -4620,7 +4621,7 @@ class Wallet:
             if number_of_change_outputs > 1:
                 rand_prop = tx.change - number_of_change_outputs * min_output_value
                 # Weighted random split using stdlib (replaces np.random.dirichlet)
-                raw = [random.random() for _ in range(number_of_change_outputs)]
+                raw = [secrets.SystemRandom().random() for _ in range(number_of_change_outputs)]
                 total = sum(raw)
                 proportions = [r / total for r in raw]
                 change_amounts = [
@@ -5230,9 +5231,9 @@ class Wallet:
             p = Path(filename)
             if not p.parent or str(p.parent) == ".":
                 p = Path(FW_DATA_DIR, filename)
-        f = p.open("rb")
-        t = pickle.load(f)
-        f.close()
+        with p.open("rb") as f:
+            data = msgpack.unpack(f, raw=False)
+        t = FluxTransaction.from_dict(data)
         return self.transaction_import(t)
 
     async def info(self, detail=3):
@@ -5384,6 +5385,8 @@ class Wallet:
 
         :return dict:
         """
+        if include_private:
+            _logger.warning("Exporting wallet with private keys — handle output securely")
 
         keys = []
         transactions = []

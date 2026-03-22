@@ -617,7 +617,8 @@ def addr_base58_to_pubkeyhash(address, as_hex=False):
     check = address[-4:]
     pkh = address[:-4]
     checksum = double_sha256(pkh)[0:4]
-    assert check == checksum, "Invalid address, checksum incorrect"
+    if check != checksum:
+        raise ValueError("Invalid address, checksum incorrect")
     if as_hex:
         return pkh.hex()[2:]
     else:
@@ -788,7 +789,7 @@ def hash160(string):
     return ripemd160(hashlib.sha256(string).digest())
 
 
-def aes_encrypt(data, key):
+def aes_encrypt(data, key, aad: bytes = b""):
     """
     Encrypt data using AES-256-GCM with a random 12-byte nonce.
 
@@ -799,15 +800,17 @@ def aes_encrypt(data, key):
     :type data: bytes
     :param key: 32-byte AES-256 key
     :type key: bytes
+    :param aad: Optional additional authenticated data
+    :type aad: bytes
     :return bytes: nonce (12) + ciphertext + tag (16)
     """
     nonce = _secrets.token_bytes(12)
     aesgcm = AESGCM(key)
-    ct = aesgcm.encrypt(nonce, data, None)  # ct includes 16-byte tag
+    ct = aesgcm.encrypt(nonce, data, aad if aad else None)
     return nonce + ct
 
 
-def aes_decrypt(encrypted_data, key):
+def aes_decrypt(encrypted_data, key, aad: bytes = b""):
     """
     Decrypt AES-256-GCM data. Input: nonce (12) + ciphertext + tag (16).
 
@@ -815,12 +818,14 @@ def aes_decrypt(encrypted_data, key):
     :type encrypted_data: bytes
     :param key: 32-byte AES-256 key
     :type key: bytes
+    :param aad: Optional additional authenticated data
+    :type aad: bytes
     :return bytes: Decrypted plaintext
     """
     nonce = encrypted_data[:12]
     ct = encrypted_data[12:]
     aesgcm = AESGCM(key)
-    return aesgcm.decrypt(nonce, ct, None)
+    return aesgcm.decrypt(nonce, ct, aad if aad else None)
 
 
 def bip38_decrypt(encrypted_privkey, password):
@@ -942,7 +947,8 @@ class Quantity:
         # Metric prefixes according to BIPM, the International System of Units (SI) in 10**3 steps
         self.prefix_list = list("yzafpnμm1kMGTPEZY")
         self.base = self.prefix_list.index("1")
-        assert value >= 0
+        if value < 0:
+            raise ValueError("Value must be non-negative")
 
         self.absolute = value
         self.units = units

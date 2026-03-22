@@ -18,6 +18,7 @@ import ssl
 import time
 
 import aiohttp
+import yarl
 import certifi
 import httpx
 import socketio
@@ -59,6 +60,9 @@ class SSPRelayClient:
         self.relay_url = relay_url.rstrip("/")
         if not self.relay_url.startswith("http"):
             self.relay_url = f"https://{self.relay_url}"
+        parsed = yarl.URL(self.relay_url)
+        if parsed.scheme != "https":
+            raise ValueError(f"Relay URL must use HTTPS, got: {self.relay_url}")
         self.identity_key = identity_key
         self.identity_address = identity_key.address()
         self.identity_pubkey = identity_pubkey or identity_key.public_hex
@@ -174,17 +178,29 @@ class SSPRelayClient:
         self._connected = False
         _logger.info("Disconnected from SSP Relay")
 
+    @staticmethod
+    def _is_valid_txid(txid: str) -> bool:
+        return isinstance(txid, str) and len(txid) == 64 and all(c in "0123456789abcdefABCDEF" for c in txid)
+
     async def _on_txid(self, data: dict) -> None:
-        _logger.info("Received txid: %s", data.get("payload", "")[:16])
-        self._txid_value = data.get("payload", "")
+        payload = data.get("payload", "") if isinstance(data, dict) else ""
+        if not self._is_valid_txid(payload):
+            _logger.warning("Ignoring txid event with invalid payload: %s", str(payload)[:32])
+            return
+        _logger.info("Received txid: %s", payload[:16])
+        self._txid_value = payload
         self._txid_event.set()
 
     async def _on_txrejected(self, data: dict) -> None:
-        _logger.warning("Transaction rejected: %s", data.get("payload", ""))
-        self._txrejected_value = data.get("payload", "")
+        payload = data.get("payload", "") if isinstance(data, dict) else ""
+        _logger.warning("Transaction rejected: %s", str(payload)[:64])
+        self._txrejected_value = payload
         self._txrejected_event.set()
 
     async def _on_sync(self, data: dict) -> None:
+        if not isinstance(data, dict):
+            _logger.warning("Ignoring sync event with invalid data type: %s", type(data))
+            return
         _logger.info("Received sync data")
         self._sync_value = data
         self._sync_event.set()

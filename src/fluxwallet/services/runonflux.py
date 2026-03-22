@@ -8,9 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+import ssl
 from decimal import Decimal
 
+import certifi
 import httpx
+import yarl
 
 from fluxwallet.config.config import TIMEOUT_REQUESTS
 from fluxwallet.networks import Network
@@ -24,6 +28,31 @@ PROVIDERNAME = "flux"
 _MAX_RANGE = 500
 # Number of concurrent range requests per round.
 _CONCURRENCY = 10
+
+_BASE58_RE = re.compile(r"^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{25,35}$")
+_TXID_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_MAX_MONEY = 21_000_000 * 100_000_000
+
+
+def _validate_address(address: str) -> None:
+    if not _BASE58_RE.match(address):
+        raise ValueError(f"Invalid address format: {address!r}")
+
+
+def _validate_utxo(u: dict) -> bool:
+    txid = u.get("txid", "")
+    if not _TXID_RE.match(str(txid)):
+        _logger.warning("Skipping UTXO with invalid txid: %s", txid)
+        return False
+    vout = u.get("vout")
+    if not isinstance(vout, int) or vout < 0:
+        _logger.warning("Skipping UTXO with invalid vout: %s", vout)
+        return False
+    sats = u.get("satoshis")
+    if not isinstance(sats, int) or sats <= 0 or sats > _MAX_MONEY:
+        _logger.warning("Skipping UTXO with invalid value: %s", sats)
+        return False
+    return True
 
 
 class ClientError(Exception):
@@ -61,11 +90,16 @@ class FluxClient:
         else:
             self.network = network
         self.base_url = base_url.rstrip("/")
+        parsed = yarl.URL(self.base_url)
+        if parsed.scheme != "https":
+            raise ValueError(f"FluxClient requires HTTPS, got: {self.base_url}")
         self.provider = PROVIDERNAME
         self.units = denominator
         self.timeout = timeout
         self.latest_block = latest_block
+        ssl_ctx = ssl.create_default_context(cafile=certifi.where())
         self._client = httpx.AsyncClient(
+            verify=ssl_ctx,
             timeout=timeout,
             headers={"Accept": "application/json"},
         )
@@ -183,6 +217,7 @@ class FluxClient:
             for addr in addresslist:
                 total += await self.getbalance(addr)
             return total
+        _validate_address(addresslist)
         result = await self._get(f"/addr/{addresslist}/balance")
         return int(result)
 
@@ -199,12 +234,15 @@ class FluxClient:
         :param limit: Maximum number of UTXOs to return (0 = unlimited)
         :returns: List of UTXO dicts in wallet-expected format
         """
+        _validate_address(address)
         raw_utxos = await self._get(f"/addr/{address}/utxo")
         if not isinstance(raw_utxos, list):
             raise ClientError(f"Unexpected UTXO response type: {type(raw_utxos)}")
 
         utxos = []
         for u in raw_utxos:
+            if not _validate_utxo(u):
+                continue
             utxos.append({
                 "address": u.get("address", address),
                 "txid": u["txid"],
@@ -235,6 +273,9 @@ class FluxClient:
         if not addresses:
             return []
 
+        for addr in addresses:
+            _validate_address(addr)
+
         _BATCH_SIZE = 50
         utxos = []
 
@@ -246,6 +287,8 @@ class FluxClient:
                 raise ClientError(f"Unexpected UTXO response type: {type(raw_utxos)}")
 
             for u in raw_utxos:
+                if not _validate_utxo(u):
+                    continue
                 utxos.append({
                     "address": u.get("address", ""),
                     "txid": u["txid"],

@@ -885,7 +885,9 @@ class Stack(list):
     def op_sub(self):
         if not self.is_arithmetic(2):
             return False
-        self.append(encode_num(self.pop_as_number() - self.pop_as_number()))
+        b = self.pop_as_number()
+        a = self.pop_as_number()
+        self.append(encode_num(a - b))
         return True
 
     def op_booland(self):
@@ -935,37 +937,33 @@ class Stack(list):
     def op_numlessthan(self):
         if not self.is_arithmetic(2):
             return False
-        if self.pop_as_number() < self.pop_as_number():
-            self.append(b'\1')
-        else:
-            self.append(b'')
+        b = self.pop_as_number()
+        a = self.pop_as_number()
+        self.append(b'\1' if a < b else b'')
         return True
 
     def op_numgreaterthan(self):
         if not self.is_arithmetic(2):
             return False
-        if self.pop_as_number() > self.pop_as_number():
-            self.append(b'\1')
-        else:
-            self.append(b'')
+        b = self.pop_as_number()
+        a = self.pop_as_number()
+        self.append(b'\1' if a > b else b'')
         return True
 
     def op_numlessthanorequal(self):
         if not self.is_arithmetic(2):
             return False
-        if self.pop_as_number() <= self.pop_as_number():
-            self.append(b'\1')
-        else:
-            self.append(b'')
+        b = self.pop_as_number()
+        a = self.pop_as_number()
+        self.append(b'\1' if a <= b else b'')
         return True
 
     def op_numgreaterthanorequal(self):
         if not self.is_arithmetic(2):
             return False
-        if self.pop_as_number() >= self.pop_as_number():
-            self.append(b'\1')
-        else:
-            self.append(b'')
+        b = self.pop_as_number()
+        a = self.pop_as_number()
+        self.append(b'\1' if a >= b else b'')
         return True
 
     def op_min(self):
@@ -1118,7 +1116,7 @@ class Stack(list):
         #     if version < 2:
         #         return False
         # return True
-        return NotImplementedError
+        raise NotImplementedError("OP_CHECKSEQUENCEVERIFY not yet implemented")
 
     def op_nop4(self):
         return True

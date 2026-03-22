@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from fluxwallet.db import EncryptedBinary, EncryptedString
+from fluxwallet.db import _encryption
 
 
 @pytest.fixture(autouse=True)
@@ -24,15 +24,11 @@ def _restore_stdin(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture(autouse=True)
 def _reset_encryption():
-    """Reset encryption class variables between tests.
+    """Reset encryption state between tests.
 
-    EncryptedBinary/EncryptedString use class-level state that
-    persists across tests. Without this, an encryption test can
-    leave encryption_enabled=True, causing subsequent tests on
-    unencrypted DBs to fail.
+    Encryption state persists via the module-level _encryption singleton.
+    Without this, an encryption test can leave encryption enabled,
+    causing subsequent tests on unencrypted DBs to fail.
     """
     yield
-    EncryptedBinary.key = None
-    EncryptedBinary.encryption_enabled = False
-    EncryptedString.key = None
-    EncryptedString.encryption_enabled = False
+    _encryption.reset()

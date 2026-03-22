@@ -756,10 +756,12 @@ async def db_setup(
         )
 
     if export_key:
-        from pathlib import Path
-        p = Path(export_key)
-        p.write_text(key)
-        p.chmod(0o600)
+        import os
+        fd = os.open(str(export_key), os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600)
+        try:
+            os.write(fd, key.encode())
+        finally:
+            os.close(fd)
         console.print(f"Key written to {export_key} (chmod 600)")
     elif not stored:
         console.print(
@@ -788,10 +790,12 @@ async def db_unlock(
         console.print("[green]Database unlocked.[/green]")
 
     if export_key:
-        from pathlib import Path
-        p = Path(export_key)
-        p.write_text(key)
-        p.chmod(0o600)
+        import os
+        fd = os.open(str(export_key), os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600)
+        try:
+            os.write(fd, key.encode())
+        finally:
+            os.close(fd)
         console.print(f"Key written to {export_key} (chmod 600)")
 
 

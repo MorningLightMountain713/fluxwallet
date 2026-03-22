@@ -23,13 +23,11 @@ import hashlib
 import hmac
 import json
 import numbers
-import random
+import secrets
 import time
 from copy import deepcopy
 
 import logging
-import os
-
 from fluxwallet.config.config import (
     DEFAULT_NETWORK,
     DEFAULT_WITNESS_TYPE,
@@ -897,11 +895,14 @@ class Key(object):
         self.key_format = None
         self.is_private = None
 
+        if isinstance(import_key, (int, float)) and import_key == 0:
+            raise BKeyError("Private key cannot be zero")
         if not import_key:
-            import_key = random.SystemRandom().randint(1, secp256k1_n - 1)
+            import_key = secrets.randbelow(secp256k1_n - 1) + 1
             self.key_format = "decimal"
             networks_extracted = network
-            assert is_private is True or is_private is None
+            if is_private is not None and is_private is not True:
+                raise BKeyError("Key generated randomly must be private")
             self.is_private = True  # Ignore provided attribute
         else:
             try:
@@ -969,6 +970,8 @@ class Key(object):
                 self.public_byte = self.public_uncompressed_byte
         elif self.is_private and self.key_format == "decimal":
             self.secret = int(import_key)
+            if self.secret < 1 or self.secret >= secp256k1_n:
+                raise BKeyError("Private key must be in range [1, secp256k1_n)")
             self.private_hex = change_base(self.secret, 10, 16, 64)
             self.private_byte = bytes.fromhex(self.private_hex)
         elif self.is_private:
@@ -1026,6 +1029,8 @@ class Key(object):
             self.private_hex = key_hex
             self.private_byte = key_byte
             self.secret = int(key_hex, 16)
+            if self.secret < 1 or self.secret >= secp256k1_n:
+                raise BKeyError("Private key must be in range [1, secp256k1_n)")
         else:
             raise BKeyError("Cannot import key. Public key format unknown")
 
@@ -1119,7 +1124,7 @@ class Key(object):
         if not self._public_uncompressed_hex:
             # Calculate y from x with y=x^3 + 7 function
             sign = self.public_hex[:2] == "03"
-            ys = pow(self._x, 3, secp256k1_p) + 7 % secp256k1_p
+            ys = (pow(self._x, 3, secp256k1_p) + 7) % secp256k1_p
             self._y = mod_sqrt(ys)
             if self._y & 1 != sign:
                 self._y = secp256k1_p - self._y
@@ -1357,10 +1362,12 @@ class Key(object):
             compressed=False, prefix=prefix, script_type=script_type, encoding=encoding
         )
 
-    def info(self):
+    def info(self, include_private=False):
         """
         Prints key information to standard output
 
+        :param include_private: Include private key details in output. Default is False (redacted).
+        :type include_private: bool
         """
 
         print("KEY INFO")
@@ -1368,12 +1375,17 @@ class Key(object):
         print(" Compressed                  %s" % self.compressed)
         if self.secret:
             print("SECRET EXPONENT")
-            print(" Private Key (hex)              %s" % self.private_hex)
-            print(" Private Key (long)             %s" % self.secret)
-            if isinstance(self, HDKey):
-                print(" Private Key (wif)              %s" % self.wif_key())
+            if include_private:
+                print(" Private Key (hex)              %s" % self.private_hex)
+                print(" Private Key (long)             %s" % self.secret)
+                if isinstance(self, HDKey):
+                    print(" Private Key (wif)              %s" % self.wif_key())
+                else:
+                    print(" Private Key (wif)              %s" % self.wif())
             else:
-                print(" Private Key (wif)              %s" % self.wif())
+                print(" Private Key (hex)              <redacted>")
+                print(" Private Key (long)             <redacted>")
+                print(" Private Key (wif)              <redacted>")
         else:
             print("PUBLIC KEY ONLY, NO SECRET EXPONENT")
         print("PUBLIC KEY")
@@ -1627,7 +1639,7 @@ class HDKey(Key):
         if not key:
             if not import_key:
                 # Generate new Master Key
-                seed = os.urandom(64)
+                seed = secrets.token_bytes(64)
                 key, chain = self._key_derivation(seed)
             # If key is 64 bytes long assume a HD Key with key and chain part
             elif isinstance(import_key, bytes) and len(import_key) == 64:

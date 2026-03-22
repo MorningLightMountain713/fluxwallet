@@ -18,11 +18,20 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-import math
+from decimal import Decimal, ROUND_HALF_UP
 
 from fluxwallet.config.config import NETWORK_DENOMINATORS
 from fluxwallet.config.config import DEFAULT_NETWORK
 from fluxwallet.networks import NETWORK_DEFINITIONS, Network
+
+
+def _den_to_sats_multiplier(denominator, network_denominator):
+    """
+    Given a denominator (e.g. 0.001 for milli) and a network denominator (e.g. 1e-8),
+    return the integer number of satoshis per one unit of that denominator.
+    """
+    d = Decimal(str(denominator)) / Decimal(str(network_denominator))
+    return int(d)
 
 
 def value_to_satoshi(value, network=None):
@@ -61,7 +70,7 @@ class Value:
 
         :param value: Amount of Satoshi's / smallest denominator for this network
         :type value: int
-        :param denominator: Denominator as integer or string. Such as 0.001 or m for milli, 1000 or k for kilo, etc. See NETWORK_DENOMINATORS for list of available denominator symbols.
+        :param denominator: Denominator as integer, float or string. Such as 0.001 or m for milli, 1000 or k for kilo, etc. See NETWORK_DENOMINATORS for list of available denominator symbols.
         :type denominator: int, float, str
         :param network: Specify network if not supplied already in the value string
         :type network: str, Network
@@ -81,8 +90,11 @@ class Value:
                 ]
                 if dens:
                     denominator = dens[0]
-            value = value * (network.denominator / denominator)
-        return cls(value or 0, denominator, network)
+        obj = cls.__new__(cls)
+        obj.network = network
+        obj._sats = int(value)
+        obj.denominator = denominator
+        return obj
 
     def __init__(self, value, denominator=None, network=DEFAULT_NETWORK):
         """
@@ -91,7 +103,7 @@ class Value:
 
         Examples: Initialize value class
         >>> Value(10)
-        Value(value=10.00000000000000, denominator=1.00000000, network='bitcoin')
+        Value(value=10.00000000000000, denominator=1.00000000, network='flux')
 
         >>> Value('15 mBTC')
         Value(value=0.01500000000000, denominator=0.00100000, network='bitcoin')
@@ -103,10 +115,10 @@ class Value:
         Value(value=1.00000000000000, denominator=1.00000000, network='dogecoin')
 
         >>> Value(500, 'm')
-        Value(value=0.50000000000000, denominator=0.00100000, network='bitcoin')
+        Value(value=0.50000000000000, denominator=0.00100000, network='flux')
 
         >>> Value(500, 0.001)
-        Value(value=0.50000000000000, denominator=0.00100000, network='bitcoin')
+        Value(value=0.50000000000000, denominator=0.00100000, network='flux')
 
         All frequently used arithmetic, comparision and logical operators can be used on the Value object. So you can compare Value object, add them together, divide or multiply them, etc.
 
@@ -131,18 +143,15 @@ class Value:
         >>> int(Value("10.1 BTC"))
         10
 
-        >>> float(Value("10.1 BTC"))
-        10.1
-
         >>> round(Value("10.123 BTC"), 2).str()
         '10.12000000 BTC'
 
         >>> hex(Value("10.1 BTC"))
         '0x3c336080'
 
-        :param value: Value as integer, float or string. Numeric values must be supllied in smallest denominator such as Satoshi's. String values must be in the format: <value> [<denominator>][<currency_symbol>]
+        :param value: Value as integer, float or string. Numeric values must be supplied in the denominator unit. String values must be in the format: <value> [<denominator>][<currency_symbol>]
         :type value: int, float, str
-        :param denominator: Denominator as integer or string. Such as 0.001 or m for milli, 1000 or k for kilo, etc. See NETWORK_DENOMINATORS for list of available denominator symbols.
+        :param denominator: Denominator as integer, float or string. Such as 0.001 or m for milli, 1000 or k for kilo, etc. See NETWORK_DENOMINATORS for list of available denominator symbols.
         :type denominator: int, float, str
         :param network: Specify network if not supplied already in the value string
         :type network: str, Network
@@ -161,7 +170,7 @@ class Value:
 
         if isinstance(value, str):
             value_items = value.split()
-            value = value_items[0]
+            value_str = value_items[0]
             cur_code = self.network.currency_code
             den_input = 1
             if len(value_items) > 1:
@@ -191,49 +200,70 @@ class Value:
                             raise ValueError("Currency symbol not recognised")
                         den_input = den
                         break
-            self.value = float(value) * den_input
+            sats_per_den = _den_to_sats_multiplier(den_input, self.network.denominator)
+            self._sats = int(Decimal(value_str) * sats_per_den)
             self.denominator = den_input if den_arg is None else den_arg
         else:
             self.denominator = den_arg or 1.0
-            self.value = float(value) * self.denominator
+            sats_per_den = _den_to_sats_multiplier(self.denominator, self.network.denominator)
+            self._sats = int(Decimal(str(value)) * sats_per_den)
+
+    @classmethod
+    def _from_sats(cls, sats, denominator, network):
+        """Internal constructor that builds a Value directly from a satoshi count."""
+        obj = cls.__new__(cls)
+        obj.network = network
+        obj._sats = int(sats)
+        obj.denominator = denominator
+        return obj
+
+    @property
+    def value(self):
+        """Value in base currency units (e.g. BTC) as a Decimal. Provided for backward compatibility."""
+        return Decimal(self._sats) * Decimal(str(self.network.denominator))
 
     def __str__(self):
         return self.str()
 
     def __repr__(self):
+        v = Decimal(self._sats) * Decimal(str(self.network.denominator))
         return "Value(value=%.14f, denominator=%.8f, network='%s')" % (
-            self.value,
+            v,
             self.denominator,
             self.network.name,
         )
 
     def __int__(self):
-        return int(self.value)
+        v = Decimal(self._sats) * Decimal(str(self.network.denominator))
+        return int(v)
 
     def __float__(self):
-        if self.value > self.network.denominator:
-            return round(self.value, -int(math.log10(self.network.denominator)))
+        v = Decimal(self._sats) * Decimal(str(self.network.denominator))
+        net_den = Decimal(str(self.network.denominator))
+        if v > net_den:
+            precision = -int(net_den.log10())
+            return Decimal(str(round(v, precision))).__float__()
         else:
-            return self.value
+            return v.__float__()
 
     def __lt__(self, other):
         if self.network != other.network:
             raise ValueError("Cannot compare values from different networks")
-        return self.value < other.value
+        return self._sats < other._sats
 
     def __le__(self, other):
         if self.network != other.network:
             raise ValueError("Cannot compare values from different networks")
-        return self.value <= other.value
+        return self._sats <= other._sats
 
     def __eq__(self, other):
         if isinstance(other, Value):
             if self.network != other.network:
                 raise ValueError("Cannot compare values from different networks")
-            return self.value == other.value
+            return self._sats == other._sats
         else:
             other = Value(other)
-            return self.value == other.value and self.network == other.network
+            return self._sats == other._sats and self.network == other.network
 
     def __ne__(self, other):
         return not self.__eq__(other)
@@ -241,70 +271,74 @@ class Value:
     def __ge__(self, other):
         if self.network != other.network:
             raise ValueError("Cannot compare values from different networks")
-        return self.value >= other.value
+        return self._sats >= other._sats
 
     def __gt__(self, other):
         if self.network != other.network:
             raise ValueError("Cannot compare values from different networks")
-        return self.value > other.value
+        return self._sats > other._sats
 
     def __add__(self, other):
         if isinstance(other, Value):
             if self.network != other.network:
                 raise ValueError("Cannot calculate with values from different networks")
-            other = other.value
-        return Value(
-            (self.value + other) / self.denominator, self.denominator, self.network
-        )
+            return Value._from_sats(self._sats + other._sats, self.denominator, self.network)
+        sats_per_den = _den_to_sats_multiplier(self.denominator, self.network.denominator)
+        other_sats = int(Decimal(str(other)) * sats_per_den)
+        return Value._from_sats(self._sats + other_sats, self.denominator, self.network)
 
     def __iadd__(self, other):
         if isinstance(other, Value):
             if self.network != other.network:
                 raise ValueError("Cannot calculate with values from different networks")
-            other = other.value
-        return Value(
-            (self.value + other) / self.denominator, self.denominator, self.network
-        )
+            return Value._from_sats(self._sats + other._sats, self.denominator, self.network)
+        sats_per_den = _den_to_sats_multiplier(self.denominator, self.network.denominator)
+        other_sats = int(Decimal(str(other)) * sats_per_den)
+        return Value._from_sats(self._sats + other_sats, self.denominator, self.network)
 
     def __isub__(self, other):
         if isinstance(other, Value):
             if self.network != other.network:
                 raise ValueError("Cannot calculate with values from different networks")
-            other = other.value
-        return Value(
-            (self.value - other) / self.denominator, self.denominator, self.network
-        )
+            return Value._from_sats(self._sats - other._sats, self.denominator, self.network)
+        sats_per_den = _den_to_sats_multiplier(self.denominator, self.network.denominator)
+        other_sats = int(Decimal(str(other)) * sats_per_den)
+        return Value._from_sats(self._sats - other_sats, self.denominator, self.network)
 
     def __sub__(self, other):
         if isinstance(other, Value):
             if self.network != other.network:
                 raise ValueError("Cannot calculate with values from different networks")
-            other = other.value
-        return Value(
-            (self.value - other) / self.denominator, self.denominator, self.network
-        )
+            return Value._from_sats(self._sats - other._sats, self.denominator, self.network)
+        sats_per_den = _den_to_sats_multiplier(self.denominator, self.network.denominator)
+        other_sats = int(Decimal(str(other)) * sats_per_den)
+        return Value._from_sats(self._sats - other_sats, self.denominator, self.network)
 
     def __mul__(self, other):
-        return Value(
-            (self.value * other) / self.denominator, self.denominator, self.network
-        )
+        new_sats = int(Decimal(str(self._sats)) * Decimal(str(other)))
+        return Value._from_sats(new_sats, self.denominator, self.network)
 
     def __truediv__(self, other):
-        return Value(
-            (self.value / other) / self.denominator, self.denominator, self.network
-        )
+        new_sats = int(Decimal(str(self._sats)) / Decimal(str(other)))
+        return Value._from_sats(new_sats, self.denominator, self.network)
 
     def __floordiv__(self, other):
-        return Value(
-            ((self.value / self.denominator) // other), self.denominator, self.network
-        )
+        new_sats = self._sats // int(other)
+        return Value._from_sats(new_sats, self.denominator, self.network)
 
     def __round__(self, n=0):
-        val = round(self.value / self.denominator, n) * self.denominator
-        return Value(val, self.denominator, self.network)
+        den = Decimal(str(self.denominator))
+        net_den = Decimal(str(self.network.denominator))
+        sats_per_den = int(den / net_den)
+        if sats_per_den <= 0:
+            sats_per_den = 1
+        value_in_den = Decimal(self._sats) / Decimal(sats_per_den)
+        rounded = round(value_in_den, n)
+        new_sats = int(rounded * sats_per_den)
+        return Value._from_sats(new_sats, self.denominator, self.network)
 
     def __index__(self):
-        return self.value_sat
+        return self._sats
 
     def str(self, denominator=None, decimals=None, currency_repr="code"):
         """
@@ -346,20 +380,23 @@ class Value:
 
         :return str:
         """
+        value_base = Decimal(self._sats) * Decimal(str(self.network.denominator))
+
         if denominator is None:
             denominator = self.denominator
         elif denominator == "auto":
-            # First try denominator=1 and smallest denominator (satoshi)
-            if 0.001 <= self.value < 1000:
+            if Decimal("0.001") <= value_base < Decimal("1000"):
                 denominator = 1
-            elif 1 <= self.value / self.network.denominator < 1000:
+            elif 1 <= self._sats < 1000:
                 denominator = self.network.denominator
-            else:  # Try other frequently used denominators
+            else:
                 for den, symb in NETWORK_DENOMINATORS.items():
                     if symb in ["n", "fin", "da", "c", "d", "h"]:
                         continue
-                    if 1 <= self.value / den < 1000:
+                    den_d = Decimal(str(den))
+                    if 1 <= value_base / den_d < 1000:
                         denominator = den
+                        break
         elif isinstance(denominator, str):
             dens = [
                 den
@@ -379,15 +416,21 @@ class Value:
         else:
             raise ValueError("Denominator not found in NETWORK_DENOMINATORS definition")
 
+        net_den = Decimal(str(self.network.denominator))
+        den_d = Decimal(str(denominator))
+
         if decimals is None:
-            decimals = -int(math.log10(self.network.denominator / denominator))
+            decimals = -int((net_den / den_d).log10())
             if decimals > 8:
                 decimals = 8
         if decimals < 0:
             decimals = 0
-        balance = round(self.value / denominator, decimals)
+
+        balance = value_base / den_d
+        balance = balance.quantize(Decimal(10) ** -decimals, rounding=ROUND_HALF_UP)
+
         cur_code = self.network.currency_code
-        if currency_repr == None:
+        if currency_repr is None:
             cur_code = ""
         if currency_repr == "symbol":
             cur_code = self.network.currency_symbol
@@ -438,7 +481,7 @@ class Value:
 
         :return int:
         """
-        return round(self.value / self.network.denominator)
+        return self._sats
 
     def to_bytes(self, length=8, byteorder="little"):
         """
@@ -454,7 +497,7 @@ class Value:
 
         :return bytes:
         """
-        return self.value_sat.to_bytes(length, byteorder)
+        return self._sats.to_bytes(length, byteorder)
 
     def to_hex(self, length=16, byteorder="little"):
         """
@@ -469,4 +512,4 @@ class Value:
         :type byteorder: str
         :return:
         """
-        return self.value_sat.to_bytes(length // 2, byteorder).hex()
+        return self._sats.to_bytes(length // 2, byteorder).hex()

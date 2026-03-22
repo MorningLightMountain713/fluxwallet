@@ -69,7 +69,7 @@ class Block:
         :param nonce: Number used once, n-once is used to create randomness for miners to find a suitable block hash
         :type nonce: bytes, str, int
         :param transactions: List of transaction included in this block. As list of transaction objects or list of transaction IDs strings
-        :type transactions: list of Transaction, list of str
+        :type transactions: list of FluxTransaction, list of str
         :param height: Height of this block in the Blockchain
         :type height: int
         :param confirmations: Number of confirmations for this block, or depth. Increased when new blocks are found
@@ -123,7 +123,7 @@ class Block:
         if (
             self.transactions
             and len(self.transactions)
-            and isinstance(self.transactions[0], Transaction)
+            and isinstance(self.transactions[0], FluxTransaction)
             and self.version_int > 1
         ):
             # first bytes of unlocking script of coinbase transaction contains block height (BIP0034)
@@ -194,7 +194,7 @@ class Block:
         :type block_hash: bytes
         :param height: Specify height if known. Will be derived from coinbase transaction if not provided.
         :type height: int
-        :param parse_transactions: Indicate if transactions in raw block need to be parsed and converted to Transaction objects. Default is False
+        :param parse_transactions: Indicate if transactions in raw block need to be parsed and converted to FluxTransaction objects. Default is False
         :type parse_transactions: bool
         :param limit: Maximum number of transactions to parse. Default is 0: parse all transactions. Only used if parse_transaction is set to True
         :type limit: int
@@ -242,7 +242,7 @@ class Block:
         :type block_hash: bytes
         :param height: Specify height if known. Will be derived from coinbase transaction if not provided.
         :type height: int
-        :param parse_transactions: Indicate if transactions in raw block need to be parsed and converted to Transaction objects. Default is False
+        :param parse_transactions: Indicate if transactions in raw block need to be parsed and converted to FluxTransaction objects. Default is False
         :type parse_transactions: bool
         :param limit: Maximum number of transactions to parse. Default is 0: parse all transactions. Only used if parse_transaction is set to True
         :type limit: int
@@ -286,7 +286,7 @@ class Block:
         :type block_hash: bytes
         :param height: Specify height if known. Will be derived from coinbase transaction if not provided.
         :type height: int
-        :param parse_transactions: Indicate if transactions in raw block need to be parsed and converted to Transaction objects. Default is False
+        :param parse_transactions: Indicate if transactions in raw block need to be parsed and converted to FluxTransaction objects. Default is False
         :type parse_transactions: bool
         :param limit: Maximum number of transactions to parse. Default is 0: parse all transactions. Only used if parse_transaction is set to True
         :type limit: int
@@ -321,7 +321,7 @@ class Block:
         while parse_transactions and raw.tell() < txs_data_size:
             if limit != 0 and len(transactions) >= limit:
                 break
-            t = Transaction.parse_bytesio(raw, strict=False)
+            t = FluxTransaction.parse_bytesio(raw, strict=False)
             transactions.append(t)
             # TODO: verify transactions, need input value from previous txs
             # if verify and not t.verify():
@@ -352,7 +352,7 @@ class Block:
     def parse_transactions(self, limit=0):
         """
         Parse raw transactions from Block, if transaction data is available in txs_data attribute. Creates
-        Transaction objects in Block.
+        FluxTransaction objects in Block.
 
         :param limit: Maximum number of transactions to parse
         :type limit: int
@@ -365,7 +365,7 @@ class Block:
             and (limit == 0 or n < limit)
             and len(self.transactions) < self.tx_count
         ):
-            t = Transaction.parse_bytesio(
+            t = FluxTransaction.parse_bytesio(
                 self.txs_data, strict=False, network=self.network
             )  # , check_size=False
             self.transactions.append(t)
@@ -394,12 +394,12 @@ class Block:
     def parse_transaction(self):
         """
         Parse a single transaction from Block, if transaction data is available in txs_data attribute. Add
-        Transaction object in Block and return the transaction
+        FluxTransaction object in Block and return the transaction
 
         :return Tranasaction:
         """
         if self.txs_data and len(self.transactions) < self.tx_count:
-            t = Transaction.parse_bytesio(
+            t = FluxTransaction.parse_bytesio(
                 self.txs_data, strict=False, network=self.network
             )  # , check_size=False
             self.transactions.append(t)
@@ -409,9 +409,9 @@ class Block:
     def parse_transaction_dict(self):
         """
         Parse a single transaction from Block, if transaction data is available in txs_data attribute. Add
-        Transaction object in Block and return the transaction
+        FluxTransaction object in Block and return the transaction
 
-        :return Transaction:
+        :return FluxTransaction:
         """
         if self.txs_data and len(self.transactions) < self.tx_count:
             tx = {

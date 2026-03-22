@@ -31,7 +31,8 @@ SIGHASH_ANYONECANPAY = 0x80
 
 
 def write_compact_size(n, allow_u64=False):
-    assert allow_u64 or n <= MAX_COMPACT_SIZE
+    if not allow_u64 and n > MAX_COMPACT_SIZE:
+        raise ValueError("Compact size exceeds maximum")
     if n < 253:
         return struct.pack("B", n)
     elif n <= 0xFFFF:
@@ -83,18 +84,22 @@ class Script:
                 size = read_varbyteint(b)
                 script_hash = b.read(size)
                 op_equal = int.from_bytes(b.read(1), "little")
-                assert op_equal == OP_EQUAL
+                if op_equal != OP_EQUAL:
+                    raise ValueError("Expected OP_EQUAL in P2SH script")
                 msg = P2SHScript(script_hash)
             case x if x == OP_DUP:
                 # p2pkh
                 hash160 = int.from_bytes(b.read(1), "little")
-                assert hash160 == OP_HASH160
+                if hash160 != OP_HASH160:
+                    raise ValueError("Expected OP_HASH160 in P2PKH script")
                 size = read_varbyteint(b)
                 pubkey_hash = b.read(size)
                 op_equalverify = int.from_bytes(b.read(1), "little")
-                assert op_equalverify == OP_EQUALVERIFY
+                if op_equalverify != OP_EQUALVERIFY:
+                    raise ValueError("Expected OP_EQUALVERIFY in P2PKH script")
                 op_checksig = int.from_bytes(b.read(1), "little")
-                assert op_checksig == OP_CHECKSIG
+                if op_checksig != OP_CHECKSIG:
+                    raise ValueError("Expected OP_CHECKSIG in P2PKH script")
                 msg = P2PKHScript(pubkey_hash)
             case _:
                 # raise ValueError("Unknown script")
@@ -161,13 +166,13 @@ class SaplingTx:
     def __init__(
         self,
         version,
-        vin: list[TxIn] = [],
-        vout: list[TxOut] = [],
+        vin: list[TxIn] | None = None,
+        vout: list[TxOut] | None = None,
         nLockTime: int = 0,
         nExpiryHeight: int = 0,
         valuebalance: int = 0,
-        shielded_spends: list = [],
-        shielded_outputs: list = [],
+        shielded_spends: list | None = None,
+        shielded_outputs: list | None = None,
     ):
         if version == OVERWINTER_TX_VERSION:
             self.fOverwintered = True
@@ -180,26 +185,20 @@ class SaplingTx:
         else:
             raise Exception(f"Version: {version} not supported for SaplingTx")
 
-        self.vin = []
-        for tx in vin:
-            self.vin.append(tx)
-
-        self.vout = []
-        for tx in vout:
-            self.vout.append(tx)
+        self.vin = list(vin) if vin else []
+        self.vout = list(vout) if vout else []
 
         self.nLockTime = nLockTime
-        self.nExpiryHeight = nExpiryHeight % TX_EXPIRY_HEIGHT_THRESHOLD
+        if not (0 <= nExpiryHeight < TX_EXPIRY_HEIGHT_THRESHOLD):
+            raise ValueError(f"nExpiryHeight {nExpiryHeight} out of range [0, {TX_EXPIRY_HEIGHT_THRESHOLD})")
+        self.nExpiryHeight = nExpiryHeight
         if self.nVersion >= SAPLING_TX_VERSION:
-            self.valueBalance = valuebalance % (MAX_MONEY + 1)
+            if not (-MAX_MONEY <= valuebalance <= MAX_MONEY):
+                raise ValueError(f"valueBalance {valuebalance} out of range [-{MAX_MONEY}, {MAX_MONEY}]")
+            self.valueBalance = valuebalance
 
-        self.vShieldedSpends = []
-        self.vShieldedOutputs = []
-        if self.nVersion >= SAPLING_TX_VERSION:
-            for spend in shielded_spends:
-                self.vShieldedSpends.append(spend)
-            for output in shielded_outputs:
-                self.vShieldedOutputs.append(output)
+        self.vShieldedSpends = list(shielded_spends) if shielded_spends else []
+        self.vShieldedOutputs = list(shielded_outputs) if shielded_outputs else []
 
         self.vJoinSplit = []
 
@@ -318,8 +317,8 @@ class SaplingTx:
         nIn: int,
         hash_type: str = SIGHASH_ALL,
     ) -> bytes:
-        consensusBranchId = 0x76B809BB  # Sapling
-        if input_n == None:
+        consensusBranchId = getattr(self, "consensus_branch_id", 0x76B809BB)
+        if input_n is None:
             return b""
 
         # this is zip243

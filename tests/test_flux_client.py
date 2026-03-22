@@ -9,6 +9,11 @@ from pytest_httpx import HTTPXMock
 
 from fluxwallet.services.runonflux import FluxClient, ClientError
 
+# Valid-looking Flux test addresses (base58, correct length)
+ADDR1 = "t1RKat4ST1xNpMhE8b3iFjEZSFh2kiUMhC4"
+ADDR2 = "t1VpKgwWg8GZfPYFLTbS6dMRZqnCPxDfMyn"
+ADDR3 = "t1N5jzMkfqEoGB5T3FHQwVk2SQz7x9tLQms"
+
 
 @pytest.fixture
 def client():
@@ -38,14 +43,14 @@ async def test_getbalance(client: FluxClient, httpx_mock: HTTPXMock):
 @pytest.mark.asyncio
 async def test_getbalance_multiple(client: FluxClient, httpx_mock: HTTPXMock):
     httpx_mock.add_response(
-        url="https://explorer.runonflux.io/api/addr/t1Addr1/balance",
+        url=f"https://explorer.runonflux.io/api/addr/{ADDR2}/balance",
         json=100,
     )
     httpx_mock.add_response(
-        url="https://explorer.runonflux.io/api/addr/t1Addr2/balance",
+        url=f"https://explorer.runonflux.io/api/addr/{ADDR3}/balance",
         json=200,
     )
-    result = await client.getbalance(["t1Addr1", "t1Addr2"])
+    result = await client.getbalance([ADDR2, ADDR3])
     assert result == 300
 
 
@@ -84,14 +89,14 @@ async def test_getutxos(client: FluxClient, httpx_mock: HTTPXMock):
 @pytest.mark.asyncio
 async def test_getutxos_with_limit(client: FluxClient, httpx_mock: HTTPXMock):
     httpx_mock.add_response(
-        url="https://explorer.runonflux.io/api/addr/t1Test/utxo",
+        url=f"https://explorer.runonflux.io/api/addr/{ADDR2}/utxo",
         json=[
             {"txid": "aa" * 32, "vout": 0, "satoshis": 1000, "confirmations": 1},
             {"txid": "bb" * 32, "vout": 0, "satoshis": 2000, "confirmations": 1},
             {"txid": "cc" * 32, "vout": 0, "satoshis": 3000, "confirmations": 1},
         ],
     )
-    utxos = await client.getutxos("t1Test", limit=2)
+    utxos = await client.getutxos(ADDR2, limit=2)
     assert len(utxos) == 2
 
 

@@ -27,12 +27,14 @@ if TYPE_CHECKING:
 import asyncio
 import json
 import logging
-import random
+import secrets
 import time
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from functools import wraps
 from pathlib import Path
+
+import yarl
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -83,11 +85,12 @@ class SingletonNetwork(type):
 
     def __call__(cls, *args, **kwargs):
         network = kwargs["network"]
+        key = (network, kwargs.get("strict", False))
 
-        if network not in cls._instances:
-            cls._instances[network] = super().__call__(*args, **kwargs)
+        if key not in cls._instances:
+            cls._instances[key] = super().__call__(*args, **kwargs)
 
-        return cls._instances[network]
+        return cls._instances[key]
 
 
 class ServiceError(Exception):
@@ -173,6 +176,14 @@ class Service(metaclass=SingletonNetwork):
         if self.providers_defined is None:
             raise ServiceError("providers.json not found in user config or bundled data")
 
+        for pname, pdef in list(self.providers_defined.items()):
+            url = pdef.get("url", "")
+            if url:
+                parsed = yarl.URL(url)
+                if parsed.scheme and parsed.scheme != "https":
+                    _logger.warning("Skipping provider %s: non-HTTPS URL (%s)", pname, url)
+                    del self.providers_defined[pname]
+
         provider_list = list(
             [self.providers_defined[x]["provider"] for x in self.providers_defined]
         )
@@ -249,13 +260,13 @@ class Service(metaclass=SingletonNetwork):
             p[0]
             for p in sorted(
                 [(x, self.providers[x]["priority"]) for x in self.providers],
-                key=lambda x: (x[1], random.random()),
+                key=lambda x: (x[1], secrets.SystemRandom().random()),
                 reverse=True,
             )
         ]
 
         if self.ignore_priority:
-            random.shuffle(provider_lst)
+            secrets.SystemRandom().shuffle(provider_lst)
 
         for sp in provider_lst:
             if self.resultcount >= self.max_providers:

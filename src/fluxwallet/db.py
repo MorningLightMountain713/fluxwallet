@@ -24,6 +24,7 @@ import os
 import secrets
 import stat
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -183,27 +184,76 @@ def load_key_from_stdin() -> str | None:
     return key or None
 
 
+class _EncryptionState:
+    """Thread-safe encryption state for TypeDecorators.
+
+    Module-level singleton so aiosqlite's worker thread can read the key.
+    Guarded by db_uri to prevent cross-database misuse.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._key: bytes | None = None
+        self._enabled: bool = False
+        self._db_uri: str | None = None
+
+    @property
+    def key(self) -> bytes | None:
+        return self._key
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
+
+    @property
+    def db_uri(self) -> str | None:
+        return self._db_uri
+
+    def activate(self, key: bytes, db_uri: str) -> None:
+        with self._lock:
+            if self._db_uri and self._db_uri != db_uri:
+                raise RuntimeError(
+                    f"Encryption already active for {self._db_uri}, "
+                    f"cannot activate for {db_uri}"
+                )
+            self._key = key
+            self._enabled = True
+            self._db_uri = db_uri
+
+    def enable(self, db_uri: str) -> None:
+        with self._lock:
+            self._enabled = True
+            self._db_uri = db_uri
+
+    def reset(self) -> None:
+        with self._lock:
+            self._key = None
+            self._enabled = False
+            self._db_uri = None
+
+
+_encryption = _EncryptionState()
+
+
 class EncryptedBinary(TypeDecorator):
     """
-    FieldType for encrypted Binary storage using EAS encryption
+    FieldType for encrypted Binary storage using AES-GCM encryption.
     """
 
     impl = LargeBinary
     cache_ok = True
-    key = None
-    encryption_enabled = False
 
     def process_bind_param(self, value, dialect):
-        if value is None or self.key is None or not self.encryption_enabled:
+        if value is None or _encryption.key is None or not _encryption.enabled:
             return value
-        return aes_encrypt(value, self.key)
+        return aes_encrypt(value, _encryption.key)
 
     def process_result_value(self, value, dialect):
-        if value is None or self.key is None or not self.encryption_enabled:
+        if value is None or _encryption.key is None or not _encryption.enabled:
             return value
 
         try:
-            response = aes_decrypt(value, self.key)
+            response = aes_decrypt(value, _encryption.key)
         except (ValueError, InvalidTag):
             raise DbDecryptionError() from None
 
@@ -218,23 +268,21 @@ class EncryptedString(TypeDecorator):
 
     impl = String
     cache_ok = True
-    key = None
-    encryption_enabled = False
 
     def process_bind_param(self, value, dialect):
-        if value is None or self.key is None or not self.encryption_enabled:
+        if value is None or _encryption.key is None or not _encryption.enabled:
             return value
         if not isinstance(value, bytes):
             value = bytes(value, "utf8")
-        return aes_encrypt(value, self.key).hex()
+        return aes_encrypt(value, _encryption.key).hex()
 
     def process_result_value(self, value, dialect):
-        if value is None or self.key is None or not self.encryption_enabled:
+        if value is None or _encryption.key is None or not _encryption.enabled:
             return value
 
         try:
             encrypted_bytes = bytes.fromhex(value)
-            response = aes_decrypt(encrypted_bytes, self.key).decode("utf8")
+            response = aes_decrypt(encrypted_bytes, _encryption.key).decode("utf8")
         except (ValueError, InvalidTag):
             raise DbDecryptionError() from None
 
@@ -363,7 +411,7 @@ class Db:
 
     def set_sqlite_pragma(self, dbapi_connection, connection_record):
         dbapi_connection.execute("PRAGMA journal_mode=WAL")
-        dbapi_connection.execute("PRAGMA synchronous=OFF")
+        dbapi_connection.execute("PRAGMA synchronous=NORMAL")
         dbapi_connection.execute("PRAGMA temp_store=memory")
         dbapi_connection.execute("PRAGMA mmap_size=30000000000")
         dbapi_connection.execute("PRAGMA cache_size=-64000")
@@ -381,8 +429,7 @@ class Db:
 
     def set_encrypted(self) -> None:
         self.encrypted = True
-        EncryptedBinary.encryption_enabled = True
-        EncryptedString.encryption_enabled = True
+        _encryption.enable(self.db_uri)
 
     async def validate_key(self) -> bool:
         async with self._sessionmaker() as session:
@@ -394,8 +441,7 @@ class Db:
 
     def set_encrypted_key(self, key: str) -> None:
         """Set the AES encryption key directly (hex string, 64 chars / 32 bytes)."""
-        EncryptedBinary.key = bytes.fromhex(key)
-        EncryptedString.key = bytes.fromhex(key)
+        _encryption.activate(bytes.fromhex(key), self.db_uri)
 
     @staticmethod
     def derive_key(password: str, salt: bytes) -> str:
@@ -458,6 +504,8 @@ class Db:
         :param password: User-chosen password
         :returns: Hex-encoded derived key
         """
+        if len(password) < 8:
+            raise ValueError("Password must be at least 8 characters")
         salt = secrets.token_bytes(16)
         key = self.derive_key(password, salt)
 
@@ -478,10 +526,9 @@ class Db:
             for key_id, private, wif in plaintext_keys:
                 values = {}
                 if private is not None:
-                    values["private"] = aes_encrypt(private, EncryptedBinary.key)
+                    values["private"] = private
                 if wif is not None:
-                    wif_bytes = wif.encode("utf8") if isinstance(wif, str) else wif
-                    values["wif"] = aes_encrypt(wif_bytes, EncryptedBinary.key).hex()
+                    values["wif"] = wif if isinstance(wif, str) else wif.decode("utf8")
                 if values:
                     await session.execute(
                         update(DbKey).where(DbKey.id == key_id).values(**values)
@@ -509,6 +556,7 @@ class Db:
 
             await session.commit()
 
+        store_key_in_keyring(key)
         return key
 
     async def unlock_with_password(self, password: str) -> bool:
@@ -560,9 +608,7 @@ class Db:
             if await self.validate_key():
                 _logger.info("Database unlocked via %s", source)
                 return True
-            # Wrong key, reset and try next source
-                EncryptedBinary.key = None
-                EncryptedString.key = None
+            _encryption.reset()
         return False
 
     async def change_password(self, old_password: str, new_password: str) -> str:
@@ -575,6 +621,8 @@ class Db:
         :param new_password: New password
         :returns: Hex-encoded new derived key
         """
+        if len(new_password) < 8:
+            raise ValueError("Password must be at least 8 characters")
         if not await self.unlock_with_password(old_password):
             raise DbError("Current password is incorrect")
 
@@ -595,10 +643,9 @@ class Db:
             for key_id, private, wif in plaintext_keys:
                 values = {}
                 if private is not None:
-                    values["private"] = aes_encrypt(private, EncryptedBinary.key)
+                    values["private"] = private
                 if wif is not None:
-                    wif_bytes = wif.encode("utf8") if isinstance(wif, str) else wif
-                    values["wif"] = aes_encrypt(wif_bytes, EncryptedBinary.key).hex()
+                    values["wif"] = wif if isinstance(wif, str) else wif.decode("utf8")
                 if values:
                     await session.execute(
                         update(DbKey).where(DbKey.id == key_id).values(**values)
@@ -1006,7 +1053,7 @@ class DbKey(Base):
     )
 
     def __repr__(self):
-        return "<DbKey(id='%s', name='%s', wif='%s'>" % (self.id, self.name, self.wif)
+        return "<DbKey(id='%s', name='%s')>" % (self.id, self.name)
 
 
 # class TransactionType(enum.Enum):

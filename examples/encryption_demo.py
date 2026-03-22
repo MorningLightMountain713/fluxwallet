@@ -10,15 +10,12 @@ Usage:
 
 import asyncio
 
-from fluxwallet.db import Db, EncryptedBinary, EncryptedString
+from fluxwallet.db import Db, _encryption
 from fluxwallet.wallet import Wallet
 
 
 def _reset_encryption():
-    EncryptedBinary.key = None
-    EncryptedBinary.encryption_enabled = False
-    EncryptedString.key = None
-    EncryptedString.encryption_enabled = False
+    _encryption.reset()
 
 
 async def main():
@@ -35,7 +32,7 @@ async def main():
 
     # Encrypt the database
     print("Encrypting database...")
-    derived_key = await db.encrypt_with_password("my_secure_password")
+    derived_key = await db.encrypt_with_password("my_secure_password_123")
     print(f"Derived key (hex): {derived_key[:16]}...")
     print(f"Key length: {len(derived_key)} chars (32 bytes)")
     print()
@@ -50,7 +47,7 @@ async def main():
 
     # Unlock with password
     print("Unlocking with password...")
-    success = await db.unlock_with_password("my_secure_password")
+    success = await db.unlock_with_password("my_secure_password_123")
     print(f"Unlock success: {success}")
     print()
 
@@ -63,18 +60,18 @@ async def main():
 
     # Change password
     print("Changing password...")
-    new_key = await db.change_password("my_secure_password", "new_password_456")
+    new_key = await db.change_password("my_secure_password_123", "new_password_456!")
     print(f"New derived key: {new_key[:16]}...")
     print()
 
     # Verify new password works
     _reset_encryption()
-    success = await db.unlock_with_password("new_password_456")
+    success = await db.unlock_with_password("new_password_456!")
     print(f"Unlock with new password: {success}")
 
     # Verify old password fails
     _reset_encryption()
-    success = await db.unlock_with_password("my_secure_password")
+    success = await db.unlock_with_password("my_secure_password_123")
     print(f"Unlock with old password: {success}")
     print()
 

@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.orm import selectinload
 
 from fluxwallet.config.config import DEFAULT_WITNESS_TYPE
@@ -263,6 +263,7 @@ async def wallet_delete(
 
         res = await session.execute(stmt_del_wallet)
         await session.commit()
+        await session.execute(text("VACUUM"))
 
     _logger.info("Wallet '%s' deleted" % wallet)
 
@@ -356,6 +357,7 @@ async def wallet_empty(wallet: Wallet | int | str, db_uri: str | None = None):
             await session.execute(statement)
 
         await session.commit()
+        await session.execute(text("VACUUM"))
 
         _logger.info("All keys and transactions from wallet '%s' deleted" % wallet)
 

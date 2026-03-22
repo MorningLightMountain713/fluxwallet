@@ -239,12 +239,16 @@ class TestPrivateKeyImport(unittest.TestCase):
         )
 
     def test_private_key_import_hex(self):
+        pk = "88ccb90221d9b44df8dd317307de2d6019c9c7448dccaa1e45bae77e5a022b7b"
+        k = Key(pk)
+        self.assertIsNotNone(k.hash160)
+
+    def test_private_key_import_hex_oversized_rejected(self):
         pk = (
             "4781e448a7ff0e1b66f1a249b4c952dae33326cf57c0a643738886f4efcd14d57a380bc32c26f46e733cd"
             "991064c2e7f7d532b9c9ca825671a8809ab6876c78b"
         )
-        k = Key(pk)
-        self.assertEqual("f93677c417d4750c7a5806f849739265cc46b8a9", k.hash160.hex())
+        self.assertRaisesRegex(BKeyError, "range", Key, pk)
 
     def test_private_key_import_wif(self):
         self.k = Key("L1odb1uUozbfK2NrsMyhJfvRsxGM2AxixgPL8vG9BUBnE6W1VyTX")

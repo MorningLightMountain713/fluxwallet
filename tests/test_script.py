@@ -253,9 +253,10 @@ class TestStack(unittest.TestCase):
         self.assertEqual(decode_num(st[0]), 0)
 
     def test_stack_op_sub(self):
-        st = Stack.from_ints([2, 5])
+        # Stack [a, b]: pops b (top), then a, computes a - b
+        st = Stack.from_ints([5, 2])  # 5 - 2 = 3
         self.assertTrue(st.op_sub())
-        self.assertEqual(decode_num(st[0]), 5 - 2)
+        self.assertEqual(decode_num(st[0]), 3)
         self.assertRaisesRegex(IndexError, "Not enough items in list to run operation. Items 1, expected 2",
                                st.op_sub)
 
@@ -312,40 +313,44 @@ class TestStack(unittest.TestCase):
                                Stack([]).op_numnotequal)
 
     def test_stack_op_numlessthan(self):
-        st = Stack([b'\2', b'\1'])
+        # Stack [a, b]: pops b (top), then a, computes a < b
+        st = Stack([b'\1', b'\2'])  # 1 < 2 = True
         self.assertTrue(st.op_numlessthan())
         self.assertEqual(st[-1], b'\1')
-        st = Stack([b'\x82', b'\x02'])
+        st = Stack([b'\x02', b'\x82'])  # 2 < -2 = False
         self.assertTrue(st.op_numlessthan())
         self.assertEqual(st[-1], b'')
         self.assertRaisesRegex(IndexError, 'Not enough items in list to run operation. Items 1, expected 2',
                                Stack([b'\1']).op_numlessthan)
 
     def test_stack_op_numgreaterthan(self):
-        st = Stack([b'\2', b'\3'])
+        # Stack [a, b]: pops b (top), then a, computes a > b
+        st = Stack([b'\3', b'\2'])  # 3 > 2 = True
         self.assertTrue(st.op_numgreaterthan())
         self.assertEqual(st[-1], b'\1')
-        st = Stack([b'\x04', b'\x81'])
+        st = Stack([b'\x81', b'\x04'])  # -1 > 4 = False
         self.assertTrue(st.op_numgreaterthan())
         self.assertEqual(st[-1], b'')
         self.assertRaisesRegex(IndexError, 'Not enough items in list to run operation. Items 1, expected 2',
                                Stack([b'\1']).op_numgreaterthan)
 
     def test_stack_op_numlessthanorequal(self):
-        st = Stack([b'\2', b'\2'])
+        # Stack [a, b]: pops b (top), then a, computes a <= b
+        st = Stack([b'\2', b'\2'])  # 2 <= 2 = True
         self.assertTrue(st.op_numlessthanorequal())
         self.assertEqual(st[-1], b'\1')
-        st = Stack([b'\x82', b'\x02'])
+        st = Stack([b'\x02', b'\x82'])  # 2 <= -2 = False
         self.assertTrue(st.op_numlessthanorequal())
         self.assertEqual(st[-1], b'')
         self.assertRaisesRegex(IndexError, 'Not enough items in list to run operation. Items 1, expected 2',
                                Stack([b'\1']).op_numlessthanorequal)
 
     def test_stack_op_numgreaterthanorequal(self):
-        st = Stack([b'\3', b'\3'])
+        # Stack [a, b]: pops b (top), then a, computes a >= b
+        st = Stack([b'\3', b'\3'])  # 3 >= 3 = True
         self.assertTrue(st.op_numgreaterthanorequal())
         self.assertEqual(st[-1], b'\1')
-        st = Stack([b'\x04', b'\x81'])
+        st = Stack([b'\x81', b'\x04'])  # -1 >= 4 = False
         self.assertTrue(st.op_numgreaterthanorequal())
         self.assertEqual(st[-1], b'')
         self.assertRaisesRegex(IndexError, 'Not enough items in list to run operation. Items 1, expected 2',
@@ -758,11 +763,12 @@ class TestScript(unittest.TestCase, CustomAssertions):
         self.assertTrue(script.evaluate(message=transaction_hash))
 
     def test_script_create_simple(self):
-        script = Script([op.op_2, op.op_5, op.op_sub, op.op_1])
-        self.assertEqual(str(script), 'OP_2 OP_5 OP_SUB OP_1')
-        self.assertEqual(repr(script), '<Script([op.op_2, op.op_5, op.op_sub, op.op_1])>')
-        self.assertEqual(script.serialize().hex(), '52559451')
-        self.assertEqual(script.serialize_list(), [b'R', b'U', b'\x94', b'Q'])
+        # OP_5 OP_2 OP_SUB OP_1: pushes 5, then 2, then SUB (a=5, b=2, result=3), then pushes 1
+        script = Script([op.op_5, op.op_2, op.op_sub, op.op_1])
+        self.assertEqual(str(script), 'OP_5 OP_2 OP_SUB OP_1')
+        self.assertEqual(repr(script), '<Script([op.op_5, op.op_2, op.op_sub, op.op_1])>')
+        self.assertEqual(script.serialize().hex(), '55529451')
+        self.assertEqual(script.serialize_list(), [b'U', b'R', b'\x94', b'Q'])
         self.assertTrue(script.evaluate())
         self.assertEqual(script.stack, [b'\3'])
 

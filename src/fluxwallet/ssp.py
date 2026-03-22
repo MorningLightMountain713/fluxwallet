@@ -256,10 +256,14 @@ class SSPWallet:
         if not peer_xpub_wif:
             raise RelayError("No xpub received from SSP Key")
 
+        if self._peer_btc_xpub is not None:
+            _logger.warning("Peer BTC xpub changed during sync — possible pairing hijack attempt")
+
         # SSP Key sends BTC xpub with custom version bytes (Zpub).
         # Convert to standard xpub format for parsing.
         peer_xpub_wif = _normalize_xpub(peer_xpub_wif)
         self._peer_btc_xpub = HDKey(peer_xpub_wif, network="bitcoin")
+        _logger.info("Peer BTC xpub fingerprint: %s", peer_xpub_wif[-8:])
 
         # Store the BTC identity pubkey
         peer_id = self._peer_btc_xpub.subkey_for_path("10/0")
@@ -291,7 +295,11 @@ class SSPWallet:
         if not peer_xpub_wif:
             raise RelayError("No xpub received from SSP Key")
 
+        if self._peer_xpub is not None:
+            _logger.warning("Peer chain xpub changed during sync — possible pairing hijack attempt")
+
         self._peer_xpub = HDKey(peer_xpub_wif, network=network)
+        _logger.info("Peer chain xpub fingerprint: %s", peer_xpub_wif[-8:])
 
         _logger.info("Received SSP Key chain xpub")
         return peer_xpub_wif
@@ -403,7 +411,7 @@ class SSPWallet:
         else:
             path = "0-0"
 
-        # Post to relay
+        _logger.warning("Sending partially signed transaction to relay — relay can observe transaction details")
         await self.relay.post_action(
             action="tx",
             payload=raw_hex,

@@ -21,6 +21,7 @@
 from fluxwallet.config.secp256k1 import secp256k1_n
 import hashlib
 import os
+import secrets
 from pathlib import Path
 
 from fluxwallet.config.config import DEFAULT_LANGUAGE, FW_INSTALL_DIR, TYPE_TEXT
@@ -140,7 +141,7 @@ class Mnemonic(object):
         """
         if strength % 32 > 0:
             raise ValueError("Strength should be divisible by 32")
-        data = os.urandom(strength // 8)
+        data = secrets.token_bytes(strength // 8)
         return self.to_mnemonic(data, add_checksum=add_checksum)
 
     def to_mnemonic(self, data, add_checksum=True, check_on_curve=True):
@@ -241,7 +242,7 @@ class Mnemonic(object):
                             wlcount[language] += 1
         detlang = max(wlcount.keys(), key=(lambda key: wlcount[key]))
         if not wlcount[detlang]:
-            raise Warning("Could not detect language of Mnemonic sentence %s" % words)
+            raise ValueError("Could not detect language of Mnemonic sentence %s" % words)
         return detlang
 
     def sanitize_mnemonic(self, words):
@@ -263,7 +264,7 @@ class Mnemonic(object):
             wordlist = [w.strip() for w in f.readlines()]
             for word in words:
                 if word not in wordlist:
-                    raise Warning(
+                    raise ValueError(
                         "Unrecognised word %s in mnemonic sentence"
                         % word.encode("utf8")
                     )
