@@ -1,20 +1,7 @@
 import asyncio
 import logging
 
-from sqlalchemy import delete, select, text, update
-from sqlalchemy.orm import selectinload
-
-from fluxwallet.config.config import DEFAULT_WITNESS_TYPE
-from fluxwallet.db import (
-    Db,
-    DbKey,
-    DbKeyMultisigChildren,
-    DbNetwork,
-    DbTransaction,
-    DbTransactionInput,
-    DbTransactionOutput,
-    DbWallet,
-)
+from fluxwallet.config import DEFAULT_WITNESS_TYPE
 from fluxwallet.keys import (
     Address,
     BKeyError,
@@ -30,11 +17,6 @@ _logger = logging.getLogger(__name__)
 
 
 class WalletError(Exception):
-    """
-    Handle Wallet class Exceptions
-
-    """
-
     def __init__(self, msg=""):
         self.msg = msg
         _logger.error(msg)
@@ -44,53 +26,31 @@ class WalletError(Exception):
 
 
 async def wallets_list(db_uri=None, include_cosigners=False):
-    """
-    List Wallets from database
+    """List wallets. Returns list of dicts with id, name, owner, network, etc."""
+    from fluxwallet.wallet.core import _get_store
 
-    :param db_uri: URI of the database
-    :type db_uri: str
-
-    :param include_cosigners: Child wallets for multisig wallets are for internal use only and are skipped by default
-    :type include_cosigners: bool
-
-    :return dict: Dictionary of wallets defined in database
-    """
-    async with Db(db_uri=db_uri) as session:
-        stmt_wallets = select(DbWallet).order_by(DbWallet.id)
-
-        db_wallets = await session.scalars(stmt_wallets)
-
-        wallets = []
-        for w in db_wallets:
-            if w.parent_id and not include_cosigners:
-                continue
-            wallets.append(
-                {
-                    "id": w.id,
-                    "name": w.name,
-                    "owner": w.owner,
-                    "network": w.network_name,
-                    "purpose": w.purpose,
-                    "scheme": w.scheme,
-                    "main_key_id": w.main_key_id,
-                    "parent_id": w.parent_id,
-                }
-            )
+    store = await _get_store()
+    wallets = []
+    for w in store.list_wallets():
+        if w.parent_id and not include_cosigners:
+            continue
+        wallets.append(
+            {
+                "id": w.id,
+                "name": w.name,
+                "owner": w.owner,
+                "network": w.network_name,
+                "purpose": w.purpose,
+                "scheme": w.scheme,
+                "main_key_id": w.main_key_id,
+                "parent_id": w.parent_id,
+            }
+        )
     return wallets
 
 
 async def wallet_exists(wallet, db_uri=None):
-    """
-    Check if Wallets is defined in database
-
-    :param wallet: Wallet ID as integer or Wallet Name as string
-    :type wallet: int, str
-    :param db_uri: URI of the database
-    :type db_uri: str
-
-    :return bool: True if wallet exists otherwise False
-    """
-
+    """Check if wallet exists by name or ID."""
     wl = await wallets_list(db_uri)
     if wallet in [x["name"] for x in wl]:
         return True
@@ -117,286 +77,93 @@ async def wallet_create_or_open(
     key_path=None,
     db_uri=None,
 ):
-    """
-    Create a wallet with specified options if it doesn't exist, otherwise just open
-
-    Returns Wallet object
-
-    See Wallets class create method for option documentation
-    """
+    """Create a wallet if it doesn't exist, otherwise open it."""
     if await wallet_exists(name, db_uri=db_uri):
         if keys or owner or password or witness_type or key_path:
             _logger.warning("Opening existing wallet, extra options are ignored")
         return Wallet(name, db_uri=db_uri)
     else:
         return Wallet.create(
-            name,
-            keys,
-            owner,
-            network,
-            account_id,
-            purpose,
-            scheme,
-            sort_keys,
-            password,
-            witness_type,
-            encoding,
-            multisig,
-            sigs_required,
-            cosigner_id,
-            key_path,
-            db_uri=db_uri,
+            name, keys, owner, network, account_id, purpose, scheme,
+            sort_keys, password, witness_type, encoding, multisig,
+            sigs_required, cosigner_id, key_path, db_uri=db_uri,
         )
 
 
 async def wallet_delete(
     wallet: Wallet | int | str, db_uri: str | None = None, force: bool = False
 ):
-    """
-    Delete wallet and associated keys and transactions from the database. If wallet has unspent outputs it raises a
-    WalletError exception unless 'force=True' is specified
+    """Delete wallet and associated keys and transactions."""
+    from fluxwallet.wallet.core import _get_store, _save_store
 
-    :param wallet: Wallet ID as integer or Wallet Name as string
-    :type wallet: int, str
-    :param db_uri: URI of the database
-    :type db_uri: str
-    :param force: If set to True wallet will be deleted even if unspent outputs are found. Default is False
-    :type force: bool
+    store = await _get_store()
 
-    :return int: Number of rows deleted, so 1 if successful
-    """
-    async with Db(db_uri=db_uri) as session:
-        if isinstance(wallet, int) or wallet.isdigit():
-            res = await session.scalars(select(DbWallet).filter_by(id=wallet))
-        else:
-            res = await session.scalars(select(DbWallet).filter_by(name=wallet))
+    # Find wallet
+    if isinstance(wallet, int) or (isinstance(wallet, str) and wallet.isdigit()):
+        w = store.get_wallet(wallet_id=int(wallet) if isinstance(wallet, str) else wallet)
+    else:
+        w = store.get_wallet(name=str(wallet))
 
-        w = res.first()
+    if not w:
+        raise WalletError("Wallet '%s' not found" % wallet)
 
-        if not w:
-            raise WalletError("Wallet '%s' not found" % wallet)
+    wallet_id = w.id
 
-        wallet_id = w.id
-
-        # Delete co-signer wallets if this is a multisig wallet
-        for cw in await session.scalars(
-            select(DbWallet).filter_by(parent_id=wallet_id)
-        ):
-            await wallet_delete(cw.id, db_uri=db_uri, force=force)
-
-        # Delete keys from this wallet and update transactions (remove key_id)
-        ks = (await session.scalars(select(DbKey).filter_by(wallet_id=wallet_id))).all()
-        if any(k.balance and k.is_private for k in ks) and not force:
+    # Check for unspent outputs
+    if not force:
+        keys = store.get_keys(wallet_id)
+        if any(k.balance and k.is_private for k in keys):
             raise WalletError(
                 "Wallet still has unspent outputs. Use 'force=True' to delete this wallet"
             )
 
-        k_ids = [k.id for k in ks]
-
-        statements = []
-
-        statements.append(
-            update(DbTransactionOutput)
-            .where(DbTransactionOutput.key_id.in_(k_ids))
-            .values(key_id=None)
-        )
-
-        statements.append(
-            update(DbTransactionInput)
-            .where(DbTransactionInput.key_id.in_(k_ids))
-            .values(key_id=None)
-        )
-
-        statements.append(
-            delete(DbKeyMultisigChildren).where(
-                DbKeyMultisigChildren.parent_id.in_(k_ids)
-            )
-        )
-
-        statements.append(
-            delete(DbKeyMultisigChildren).where(
-                DbKeyMultisigChildren.child_id.in_(k_ids)
-            )
-        )
-
-        statements.append(delete(DbKey).where(DbKey.wallet_id == wallet_id))
-
-        for statement in statements:
-            await session.execute(statement)
-
-        statements = []
-
-        txs = await session.scalars(
-            select(DbTransaction).filter_by(wallet_id=wallet_id)
-        )
-
-        for tx in txs:
-            statements.append(
-                delete(DbTransactionOutput).where(
-                    DbTransactionOutput.transaction_id == tx.id
-                )
-            )
-            statements.append(
-                delete(DbTransactionInput).where(
-                    DbTransactionInput.transaction_id == tx.id
-                )
-            )
-
-        statements.append(
-            delete(DbTransaction).where(DbTransaction.wallet_id == wallet_id)
-        )
-
-        for statement in statements:
-            await session.execute(statement)
-
-        statements = []
-
-        # Unlink transactions from this wallet (remove wallet_id)
-        # stmt_unlink_txs = (
-        #     update(DbTransaction)
-        #     .where(DbTransaction.wallet_id == wallet_id)
-        #     .values(wallet_id=None)
-        # )
-
-        # await session.execute(stmt_unlink_txs)
-        stmt_del_wallet = delete(DbWallet).where(DbWallet.id == wallet_id)
-
-        res = await session.execute(stmt_del_wallet)
-        await session.commit()
-        await session.execute(text("VACUUM"))
+    store.delete_wallet(wallet_id)
+    await _save_store()
 
     _logger.info("Wallet '%s' deleted" % wallet)
-
-    return res
+    return True
 
 
 async def wallet_empty(wallet: Wallet | int | str, db_uri: str | None = None):
-    """
-    Remove all generated keys and transactions from wallet. Does not delete the wallet itself or the masterkey,
-    so everything can be recreated.
+    """Remove all generated keys and transactions from wallet, keeping the masterkey."""
+    from fluxwallet.wallet.core import _get_store, _save_store
 
-    :param wallet: Wallet ID as integer or Wallet Name as string
-    :type wallet: int, str
-    :param db_uri: URI of the database
-    :type db_uri: str
+    store = await _get_store()
 
-    :return bool: True if successful
-    """
+    if isinstance(wallet, int) or (isinstance(wallet, str) and wallet.isdigit()):
+        w = store.get_wallet(wallet_id=int(wallet) if isinstance(wallet, str) else wallet)
+    else:
+        w = store.get_wallet(name=str(wallet))
 
-    async with Db(db_uri=db_uri) as session:
-        if isinstance(wallet, int) or wallet.isdigit():
-            res = await session.scalars(select(DbWallet).filter_by(id=wallet))
-        else:
-            res = await session.scalars(select(DbWallet).filter_by(name=wallet))
+    if not w:
+        raise WalletError("Wallet '%s' not found" % wallet)
 
-        w = res.first()
+    wallet_id = w.id
 
-        if not w:
-            raise WalletError("Wallet '%s' not found" % wallet)
+    # Remove non-master keys (parent_id != 0)
+    keys_to_remove = [k for k in store.get_keys(wallet_id) if k.parent_id and k.parent_id != 0]
+    for k in keys_to_remove:
+        store._remove_key(k.id)
 
-        wallet_id = w.id
+    # Remove all transactions
+    tx_ids = list(store._txs_by_wallet.get(wallet_id, []))
+    for tid in tx_ids:
+        store._remove_transaction(tid)
 
-        ks = await session.scalars(
-            select(DbKey).where(DbKey.wallet_id == wallet_id, DbKey.parent_id != 0)
-        )
-
-        k_ids = [k.id for k in ks]
-
-        statements = []
-
-        statements.append(
-            update(DbTransactionOutput)
-            .where(DbTransactionOutput.key_id.in_(k_ids))
-            .values(key_id=None)
-        )
-
-        statements.append(
-            update(DbTransactionInput)
-            .where(DbTransactionInput.key_id.in_(k_ids))
-            .values(key_id=None)
-        )
-
-        statements.append(
-            delete(DbKeyMultisigChildren).where(
-                DbKeyMultisigChildren.parent_id.in_(k_ids)
-            )
-        )
-
-        statements.append(
-            delete(DbKeyMultisigChildren).where(
-                DbKeyMultisigChildren.child_id.in_(k_ids)
-            )
-        )
-
-        for statement in statements:
-            await session.execute(statement)
-
-        statements = []
-
-        txs = await session.scalars(
-            select(DbTransaction).filter_by(wallet_id=wallet_id)
-        )
-
-        for tx in txs:
-            statements.append(
-                delete(DbTransactionOutput).where(
-                    DbTransactionOutput.transaction_id == tx.id
-                )
-            )
-            statements.append(
-                delete(DbTransactionInput).where(
-                    DbTransactionInput.transaction_id == tx.id
-                )
-            )
-
-        statements.append(
-            delete(DbTransaction).where(DbTransaction.wallet_id == wallet_id)
-        )
-
-        for statement in statements:
-            await session.execute(statement)
-
-        await session.commit()
-        await session.execute(text("VACUUM"))
-
-        _logger.info("All keys and transactions from wallet '%s' deleted" % wallet)
-
-        return True
+    await _save_store()
+    _logger.info("All keys and transactions from wallet '%s' deleted" % wallet)
+    return True
 
 
 async def wallet_delete_if_exists(wallet, db_uri=None, force=False):
-    """
-    Delete wallet and associated keys from the database. If wallet has unspent outputs it raises a WalletError exception
-    unless 'force=True' is specified. If the wallet does not exist return False
-
-    :param wallet: Wallet ID as integer or Wallet Name as string
-    :type wallet: int, str
-    :param db_uri: URI of the database
-    :type db_uri: str
-    :param force: If set to True wallet will be deleted even if unspent outputs are found. Default is False
-    :type force: bool
-
-    :return int: Number of rows deleted, so 1 if successful
-    """
-
+    """Delete wallet if it exists, otherwise return False."""
     if await wallet_exists(wallet, db_uri):
         return await wallet_delete(wallet, db_uri, force)
     return False
 
 
 def normalize_path(path):
-    """
-    Normalize BIP0044 key path for HD keys. Using single quotes for hardened keys
-
-    >>> normalize_path("m/44h/2p/1'/0/100")
-    "m/44'/2'/1'/0/100"
-
-    :param path: BIP0044 key path
-    :type path: str
-
-    :return str: Normalized BIP0044 key path with single quotes
-    """
-
+    """Normalize BIP0044 key path — use single quotes for hardened keys."""
     levels = path.split("/")
     npath = ""
     for level in levels:

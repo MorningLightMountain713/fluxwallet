@@ -1,60 +1,20 @@
-# -*- coding: utf-8 -*-
-#
-#    fluxwallet - Python Cryptocurrency Library
-#    CONFIG - Configuration settings
-#    © 2022 October - 1200 Web Development <http://1200wd.com/>
-#
-#    This program is free software: you can redistribute it and/or modify
-#    it under the terms of the GNU Affero General Public License as
-#    published by the Free Software Foundation, either version 3 of the
-#    License, or (at your option) any later version.
-#
-#    This program is distributed in the hope that it will be useful,
-#    but WITHOUT ANY WARRANTY; without even the implied warranty of
-#    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#    GNU Affero General Public License for more details.
-#
-#    You should have received a copy of the GNU Affero General Public License
-#    along with this program.  If not, see <http://www.gnu.org/licenses/>.
-#
-
 import configparser
 import enum
 import locale
 import os
 import platform
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-# General defaults
+# ---------------------------------------------------------------------------
+# Constants (never change at runtime)
+# ---------------------------------------------------------------------------
+
 TYPE_TEXT = str
 TYPE_INT = int
-LOGLEVEL = "DEBUG"
 
-
-# File locations
-FW_CONFIG_FILE = ""
-FW_INSTALL_DIR = Path(__file__).parents[1]
-FW_DATA_DIR = ""
-FW_DATABASE_DIR = ""
-DEFAULT_DATABASE = None
-DEFAULT_DATABASE_CACHE = None
-FW_LOG_FILE = ""
-
-# Main
-ENABLE_fluxwallet_LOGGING = True
-ALLOW_DATABASE_THREADS = None
-
-# Services
-TIMEOUT_REQUESTS = 5
-# MAX_TRANSACTIONS = 20
-MAX_TRANSACTIONS = 20000
-BLOCK_COUNT_CACHE_TIME = 3
-SERVICE_MAX_ERRORS = 3  # Fail service request when more then max errors occur for <SERVICE_MAX_ERRORS> providers
-
-# Transactions
 SCRIPT_TYPES_LOCKING = {
-    # Locking scripts / scriptPubKey (Output)
     "p2pkh": ["OP_DUP", "OP_HASH160", "hash-20", "OP_EQUALVERIFY", "OP_CHECKSIG"],
     "p2sh": ["OP_HASH160", "hash-20", "OP_EQUAL"],
     "p2wpkh": ["OP_0", "hash-20"],
@@ -66,7 +26,6 @@ SCRIPT_TYPES_LOCKING = {
 }
 
 SCRIPT_TYPES_UNLOCKING = {
-    # Unlocking scripts / scriptSig (Input)
     "sig_pubkey": ["signature", "SIGHASH_ALL", "public_key"],
     "p2sh_multisig": ["OP_0", "multisig", "redeemscript"],
     "p2sh_p2wpkh": ["OP_0", "OP_HASH160", "redeemscript", "OP_EQUAL"],
@@ -81,10 +40,8 @@ SIGHASH_NONE = 2
 SIGHASH_SINGLE = 3
 SIGHASH_ANYONECANPAY = 80
 
-SEQUENCE_LOCKTIME_DISABLE_FLAG = 1 << 31  # To enable sequence time locks
-SEQUENCE_LOCKTIME_TYPE_FLAG = (
-    1 << 22
-)  # If set use timestamp based lock otherwise use block height
+SEQUENCE_LOCKTIME_DISABLE_FLAG = 1 << 31
+SEQUENCE_LOCKTIME_TYPE_FLAG = 1 << 22
 SEQUENCE_LOCKTIME_GRANULARITY = 9
 SEQUENCE_LOCKTIME_MASK = 0x0000FFFF
 SEQUENCE_ENABLE_LOCKTIME = 0xFFFFFFFE
@@ -92,38 +49,42 @@ SEQUENCE_REPLACE_BY_FEE = 0xFFFFFFFD
 
 SIGNATURE_VERSION_STANDARD = 0
 
-# Mnemonics
-DEFAULT_LANGUAGE = "english"
+SUPPORTED_ADDRESS_ENCODINGS = ["base58"]
 
-# Networks
-DEFAULT_NETWORK = "flux"
-NETWORK_DENOMINATORS = {  # source: https://en.bitcoin.it/wiki/Units, https://en.wikipedia.org/wiki/Metric_prefix
-    0.00000000000001: "µsat",
-    0.00000000001: "msat",
-    0.000000001: "n",
-    0.00000001: "sat",
-    0.0000001: "fin",
-    0.000001: "µ",
-    0.001: "m",
-    0.01: "c",
-    0.1: "d",
-    1: "",
-    10: "da",
-    100: "h",
-    1000: "k",
-    1000000: "M",
-    1000000000: "G",
-    1000000000000: "T",
-    1000000000000000: "P",
-    1000000000000000000: "E",
-    1000000000000000000000: "Z",
-    1000000000000000000000000: "Y",
+NETWORK_DENOMINATORS = {
+    0.00000000000001: "µsat", 0.00000000001: "msat", 0.000000001: "n",
+    0.00000001: "sat", 0.0000001: "fin", 0.000001: "µ", 0.001: "m",
+    0.01: "c", 0.1: "d", 1: "", 10: "da", 100: "h", 1000: "k",
+    1000000: "M", 1000000000: "G", 1000000000000: "T",
+    1000000000000000: "P", 1000000000000000000: "E",
+    1000000000000000000000: "Z", 1000000000000000000000000: "Y",
 }
 
-if os.name == "nt" and locale.getpreferredencoding() != "UTF-8":
-    # TODO: Find a better windows hack
-    import _locale
+WALLET_KEY_STRUCTURES = [
+    {
+        "purpose": None, "script_type": "p2pkh", "witness_type": "legacy",
+        "multisig": False, "encoding": "base58",
+        "description": "Single key wallet with no hierarchical deterministic key structure",
+        "key_path": ["m"],
+    },
+    {
+        "purpose": 44, "script_type": "p2pkh", "witness_type": "legacy",
+        "multisig": False, "encoding": "base58",
+        "description": "Legacy wallet using pay-to-public-key-hash scripts",
+        "key_path": ["m", "purpose'", "coin_type'", "account'", "change", "address_index"],
+    },
+    {
+        "purpose": 45, "script_type": "p2sh", "witness_type": "legacy",
+        "multisig": True, "encoding": "base58",
+        "description": "Legacy multisig wallet using pay-to-script-hash scripts",
+        "key_path": ["m", "purpose'", "cosigner_index", "change", "address_index"],
+    },
+]
 
+FW_INSTALL_DIR = Path(__file__).parents[1]
+
+if os.name == "nt" and locale.getpreferredencoding() != "UTF-8":
+    import _locale
     _locale._getdefaultlocale = lambda *args: ["en_US", "utf8"]
 elif locale.getpreferredencoding() != "UTF-8":
     raise EnvironmentError(
@@ -132,215 +93,202 @@ elif locale.getpreferredencoding() != "UTF-8":
         % locale.getpreferredencoding()
     )
 
-# Keys / Addresses
-SUPPORTED_ADDRESS_ENCODINGS = ["base58"]
-DEFAULT_WITNESS_TYPE = "legacy"
 
-# Wallets
-WALLET_KEY_STRUCTURES = [
-    {
-        "purpose": None,
-        "script_type": "p2pkh",
-        "witness_type": "legacy",
-        "multisig": False,
-        "encoding": "base58",
-        "description": "Single key wallet with no hierarchical deterministic key structure",
-        "key_path": ["m"],
-    },
-    {
-        "purpose": 44,
-        "script_type": "p2pkh",
-        "witness_type": "legacy",
-        "multisig": False,
-        "encoding": "base58",
-        "description": "Legacy wallet using pay-to-public-key-hash scripts",
-        "key_path": [
-            "m",
-            "purpose'",
-            "coin_type'",
-            "account'",
-            "change",
-            "address_index",
-        ],
-    },
-    {
-        "purpose": 45,
-        "script_type": "p2sh",
-        "witness_type": "legacy",
-        "multisig": True,
-        "encoding": "base58",
-        "description": "Legacy multisig wallet using pay-to-script-hash scripts",
-        "key_path": ["m", "purpose'", "cosigner_index", "change", "address_index"],
-    },
-]
+# ---------------------------------------------------------------------------
+# Mutable config (loaded from config.ini)
+# ---------------------------------------------------------------------------
 
-# UNITTESTS
-UNITTESTS_FULL_DATABASE_TEST = False
 
-# CACHING
-SERVICE_CACHING_ENABLED = True
+@dataclass
+class _Config:
+    # Paths
+    config_file: Path = Path("~/.fluxwallet/config.ini")
+    data_dir: Path = Path("~/.fluxwallet")
+    wallet_dir: Path = Path("~/.fluxwallet/data")
+    wallet_file: Path = Path("~/.fluxwallet/data/fluxwallet.fxwl")
+    cache_dir: Path = Path("~/.fluxwallet/data/cache")
+    log_file: Path = Path("~/.fluxwallet/fluxwallet.log")
+
+    # Logging
+    enable_logging: bool = True
+    loglevel: str = "WARNING"
+
+    # Services
+    timeout_requests: int = 5
+    max_transactions: int = 20000
+    block_count_cache_time: int = 3
+    service_max_errors: int = 3
+    service_caching_enabled: bool = True
+
+    # Defaults
+    default_language: str = "english"
+    default_network: str = "flux"
+    default_witness_type: str = "legacy"
+
+    # Testing
+    unittests_full_database_test: bool = False
+
+    # Version (set after init)
+    version: str = ""
+
+
+_cfg = _Config()
+
+
+def _config_get(config, section, var, fallback, is_boolean=False):
+    try:
+        if is_boolean:
+            return config.getboolean(section, var, fallback=fallback)
+        return config.get(section, var, fallback=fallback)
+    except Exception:
+        return fallback
 
 
 def read_config():
     config = configparser.ConfigParser()
 
-    def config_get(section, var, fallback, is_boolean=False):
-        try:
-            if is_boolean:
-                val = config.getboolean(section, var, fallback=fallback)
-            else:
-                val = config.get(section, var, fallback=fallback)
-            return val
-        except Exception:
-            return fallback
-
-    global FW_INSTALL_DIR, FW_DATABASE_DIR, DEFAULT_DATABASE, FW_DATA_DIR, FW_CONFIG_FILE
-    global ALLOW_DATABASE_THREADS, DEFAULT_DATABASE_CACHE
-    global FW_LOG_FILE, LOGLEVEL, ENABLE_fluxwallet_LOGGING
-    global TIMEOUT_REQUESTS, DEFAULT_LANGUAGE, DEFAULT_NETWORK, DEFAULT_WITNESS_TYPE
-    global UNITTESTS_FULL_DATABASE_TEST, SERVICE_CACHING_ENABLED
-    global SERVICE_MAX_ERRORS, BLOCK_COUNT_CACHE_TIME, MAX_TRANSACTIONS
-
-    # Read settings from Configuration file provided in OS environment~/.fluxwallet/ directory
     config_file_name = os.environ.get("FW_CONFIG_FILE")
     if not config_file_name:
-        FW_CONFIG_FILE = Path("~/.fluxwallet/config.ini").expanduser()
+        _cfg.config_file = Path("~/.fluxwallet/config.ini").expanduser()
     else:
-        FW_CONFIG_FILE = Path(config_file_name)
-        if not FW_CONFIG_FILE.is_absolute():
-            FW_CONFIG_FILE = Path(Path.home(), ".fluxwallet", FW_CONFIG_FILE)
-        if not FW_CONFIG_FILE.exists():
-            FW_CONFIG_FILE = Path(FW_INSTALL_DIR, "data", config_file_name)
-        if not FW_CONFIG_FILE.exists():
-            raise IOError(
-                "fluxwallet configuration file not found: %s" % str(FW_CONFIG_FILE)
-            )
-    data = config.read(str(FW_CONFIG_FILE))
-    FW_DATA_DIR = Path(
-        config_get("locations", "data_dir", fallback="~/.fluxwallet")
+        _cfg.config_file = Path(config_file_name)
+        if not _cfg.config_file.is_absolute():
+            _cfg.config_file = Path(Path.home(), ".fluxwallet", _cfg.config_file)
+        if not _cfg.config_file.exists():
+            _cfg.config_file = Path(FW_INSTALL_DIR, "data", config_file_name)
+        if not _cfg.config_file.exists():
+            raise IOError("fluxwallet configuration file not found: %s" % str(_cfg.config_file))
+
+    data = config.read(str(_cfg.config_file))
+
+    _cfg.data_dir = Path(
+        _config_get(config, "locations", "data_dir", fallback="~/.fluxwallet")
     ).expanduser()
-    # Database settings
-    FW_DATABASE_DIR = Path(
-        FW_DATA_DIR, config_get("locations", "database_dir", "database")
+
+    _cfg.wallet_dir = Path(
+        _cfg.data_dir, _config_get(config, "locations", "wallet_dir", fallback="data")
     )
-    FW_DATABASE_DIR.mkdir(parents=True, exist_ok=True)
-    default_databasefile = DEFAULT_DATABASE = config_get(
-        "locations", "default_databasefile", fallback="fluxwallet.sqlite"
-    )
-    if not default_databasefile.startswith(
-        "postgresql"
-    ) or default_databasefile.startswith("mysql"):
-        DEFAULT_DATABASE = str(Path(FW_DATABASE_DIR, default_databasefile))
-    default_databasefile_cache = DEFAULT_DATABASE_CACHE = config_get(
-        "locations", "default_databasefile_cache", fallback="fluxwallet_cache.sqlite"
-    )
-    if not default_databasefile_cache.startswith(
-        "postgresql"
-    ) or default_databasefile_cache.startswith("mysql"):
-        DEFAULT_DATABASE_CACHE = str(Path(FW_DATABASE_DIR, default_databasefile_cache))
-    ALLOW_DATABASE_THREADS = config_get(
-        "common", "allow_database_threads", fallback=True, is_boolean=True
-    )
-    SERVICE_CACHING_ENABLED = config_get(
-        "common", "service_caching_enabled", fallback=True, is_boolean=True
+    _cfg.wallet_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _cfg.wallet_file = _cfg.wallet_dir / "fluxwallet.fxwl"
+    _cfg.cache_dir = _cfg.wallet_dir / "cache"
+
+    _cfg.service_caching_enabled = _config_get(
+        config, "common", "service_caching_enabled", fallback=True, is_boolean=True
     )
 
-    # Log settings
-    ENABLE_fluxwallet_LOGGING = config_get(
-        "logs", "enable_fluxwallet_logging", fallback=True, is_boolean=True
+    _cfg.enable_logging = _config_get(
+        config, "logs", "enable_fluxwallet_logging", fallback=True, is_boolean=True
     )
-    FW_LOG_FILE = Path(
-        FW_DATA_DIR, config_get("logs", "log_file", fallback="fluxwallet.log")
+    _cfg.log_file = Path(
+        _cfg.data_dir, _config_get(config, "logs", "log_file", fallback="fluxwallet.log")
     )
-    FW_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    LOGLEVEL = config_get("logs", "loglevel", fallback=LOGLEVEL)
+    _cfg.log_file.parent.mkdir(parents=True, exist_ok=True)
+    if _cfg.log_file.exists() and os.name != "nt":
+        os.chmod(_cfg.log_file, 0o600)
+    _cfg.loglevel = _config_get(config, "logs", "loglevel", fallback="WARNING")
 
-    # Service settings
-    TIMEOUT_REQUESTS = int(
-        config_get("common", "timeout_requests", fallback=TIMEOUT_REQUESTS)
+    _cfg.timeout_requests = int(
+        _config_get(config, "common", "timeout_requests", fallback=_cfg.timeout_requests)
     )
-    SERVICE_MAX_ERRORS = int(
-        config_get("common", "service_max_errors", fallback=SERVICE_MAX_ERRORS)
+    _cfg.service_max_errors = int(
+        _config_get(config, "common", "service_max_errors", fallback=_cfg.service_max_errors)
     )
-    MAX_TRANSACTIONS = int(
-        config_get("common", "max_transactions", fallback=MAX_TRANSACTIONS)
+    _cfg.max_transactions = int(
+        _config_get(config, "common", "max_transactions", fallback=_cfg.max_transactions)
     )
-    BLOCK_COUNT_CACHE_TIME = int(
-        config_get("common", "block_count_cache_time", fallback=BLOCK_COUNT_CACHE_TIME)
+    _cfg.block_count_cache_time = int(
+        _config_get(config, "common", "block_count_cache_time", fallback=_cfg.block_count_cache_time)
     )
 
-    # Other settings
-    DEFAULT_LANGUAGE = config_get(
-        "common", "default_language", fallback=DEFAULT_LANGUAGE
+    _cfg.default_language = _config_get(
+        config, "common", "default_language", fallback=_cfg.default_language
     )
-    DEFAULT_NETWORK = config_get("common", "default_network", fallback=DEFAULT_NETWORK)
-    DEFAULT_WITNESS_TYPE = config_get(
-        "common", "default_witness_type", fallback=DEFAULT_WITNESS_TYPE
+    _cfg.default_network = _config_get(
+        config, "common", "default_network", fallback=_cfg.default_network
+    )
+    _cfg.default_witness_type = _config_get(
+        config, "common", "default_witness_type", fallback=_cfg.default_witness_type
     )
 
     full_db_test = os.environ.get("UNITTESTS_FULL_DATABASE_TEST")
-    if full_db_test:
-        if full_db_test in [1, True, "True", "true", "TRUE"]:
-            UNITTESTS_FULL_DATABASE_TEST = True
+    if full_db_test and full_db_test in [1, True, "True", "true", "TRUE"]:
+        _cfg.unittests_full_database_test = True
 
-    if not data:
-        return False
-    return True
+    return bool(data)
 
 
-# Copy data and settings to default settings directory if install.log is not found
 def initialize_lib():
-    global FW_INSTALL_DIR, FW_DATA_DIR, FLUXWALLET_VERSION
     from shutil import copyfile
 
-    # Always sync library-managed JSON data files (networks, providers)
-    # from the bundled source. These are not user-editable.
     for file in Path(FW_INSTALL_DIR, "data").iterdir():
         if file.suffix == ".json":
-            target = Path(FW_DATA_DIR, file.name)
+            target = Path(_cfg.data_dir, file.name)
             copyfile(str(file), target)
 
-    instlogfile = Path(FW_DATA_DIR, "install.log")
+    instlogfile = Path(_cfg.data_dir, "install.log")
     if instlogfile.exists():
         return
 
     with instlogfile.open("w") as f:
-        install_message = (
+        f.write(
             "fluxwallet installed, check further logs in fluxwallet.log\n\n"
-            "If you remove this file all settings will be reset again to the default settings. "
-            "This might be usefull after an update or when problems occur.\n\n"
-            "Installation parameters. Include this parameters when reporting bugs and issues:\n"
+            "Installation parameters:\n"
             "fluxwallet version: %s\n"
             "Installation date : %s\n"
             "Python            : %s\n"
-            "Compiler          : %s\n"
-            "Build             : %s\n"
-            "OS Version        : %s\n"
             "Platform          : %s\n"
-            % (
-                FLUXWALLET_VERSION,
-                datetime.now().isoformat(),
-                platform.python_version(),
-                platform.python_compiler(),
-                platform.python_build(),
-                platform.version(),
-                platform.platform(),
-            )
+            % (_cfg.version, datetime.now().isoformat(),
+               platform.python_version(), platform.platform())
         )
-        f.write(install_message)
 
-    # Copy .ini config only on first install (preserve user customizations)
     for file in Path(FW_INSTALL_DIR, "data").iterdir():
         if file.suffix == ".ini":
-            target = Path(FW_DATA_DIR, file.name)
+            target = Path(_cfg.data_dir, file.name)
             if not target.exists():
                 copyfile(str(file), target)
 
 
-# Initialize library
+# ---------------------------------------------------------------------------
+# Backwards-compatible module-level names
+# These read from _cfg so they stay in sync after read_config()
+# ---------------------------------------------------------------------------
+
+# We define these as module-level attributes via __getattr__ so that
+# `from fluxwallet.config import DEFAULT_WALLET_FILE` works and always
+# returns the current _cfg value (not a stale copy from import time).
+
+_ATTR_MAP = {
+    "FW_CONFIG_FILE": "config_file",
+    "FW_DATA_DIR": "data_dir",
+    "FW_WALLET_DIR": "wallet_dir",
+    "DEFAULT_WALLET_FILE": "wallet_file",
+    "DEFAULT_CACHE_DIR": "cache_dir",
+    "FW_LOG_FILE": "log_file",
+    "ENABLE_LOGGING": "enable_logging",
+    "LOGLEVEL": "loglevel",
+    "TIMEOUT_REQUESTS": "timeout_requests",
+    "MAX_TRANSACTIONS": "max_transactions",
+    "BLOCK_COUNT_CACHE_TIME": "block_count_cache_time",
+    "SERVICE_MAX_ERRORS": "service_max_errors",
+    "SERVICE_CACHING_ENABLED": "service_caching_enabled",
+    "DEFAULT_LANGUAGE": "default_language",
+    "DEFAULT_NETWORK": "default_network",
+    "DEFAULT_WITNESS_TYPE": "default_witness_type",
+    "UNITTESTS_FULL_DATABASE_TEST": "unittests_full_database_test",
+    "FLUXWALLET_VERSION": "version",
+}
+
+
+def __getattr__(name):
+    if name in _ATTR_MAP:
+        return getattr(_cfg, _ATTR_MAP[name])
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+# Initialize on import
 read_config()
 
 with open(Path(FW_INSTALL_DIR, "config/VERSION"), "r") as f:
-    FLUXWALLET_VERSION = f.read().strip()
+    _cfg.version = f.read().strip()
 
 initialize_lib()

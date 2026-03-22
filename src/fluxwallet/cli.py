@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import io
 from functools import wraps
+from pathlib import Path
 from typing import Annotated, Optional
 
 import qrcode
@@ -22,8 +23,10 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from fluxwallet.db import Db, store_key_in_keyring, load_key_from_keyring
+from fluxwallet.config import DEFAULT_WALLET_FILE
 from fluxwallet.wallet import Wallet, WalletError
+from fluxwallet.wallet.core import _get_store, _save_store
+from fluxwallet.wallet_file import change_password as _change_wallet_password, is_wallet_file
 
 console = Console()
 
@@ -32,7 +35,6 @@ console = Console()
 # ---------------------------------------------------------------------------
 
 
-_key_file: str | None = None
 
 
 def async_command(f):
@@ -41,11 +43,7 @@ def async_command(f):
     @wraps(f)
     def wrapper(*args, **kwargs):
         async def _run():
-            await Db.start(key_file=_key_file)
-            try:
-                return await f(*args, **kwargs)
-            finally:
-                await Db.close_all()
+            return await f(*args, **kwargs)
 
         return asyncio.run(_run())
 
@@ -72,33 +70,23 @@ def _print_qr(data: str) -> None:
 
 
 async def _ensure_encrypted():
-    """If DB is unencrypted, prompt user to set a password."""
-    db = Db()
-    if not db.encrypted:
-        console.print("[yellow]Database is not encrypted. Setting up encryption...[/yellow]")
-        password = typer.prompt("Choose a password", hide_input=True)
-        confirm = typer.prompt("Confirm password", hide_input=True)
-        if password != confirm:
-            _handle_error(Exception("Passwords do not match"))
-        key = await db.encrypt_with_password(password)
-        stored = store_key_in_keyring(key)
-        if stored:
-            console.print("[green]Database encrypted. Key stored in OS keychain.[/green]")
-        else:
-            console.print(
-                "[yellow]Database encrypted. No keychain available — remember your password.[/yellow]"
-            )
+    """Ensure wallet store is loaded."""
+    await _get_store()
 
 
 # ---------------------------------------------------------------------------
 # App structure
 # ---------------------------------------------------------------------------
 
+class _CLIState:
+    key_file: str | None = None
+
+_cli = _CLIState()
+
 def _global_options(
     key_file: Annotated[Optional[str], typer.Option("--key-file", help="Path to encryption key file")] = None,
 ):
-    global _key_file
-    _key_file = key_file
+    _cli.key_file = key_file
 
 
 app = typer.Typer(name="fluxwallet", help="Flux blockchain wallet CLI", no_args_is_help=True, callback=_global_options)
@@ -182,7 +170,7 @@ async def wallet_restore(
     """Restore a wallet from a mnemonic seed phrase."""
     try:
         await _ensure_encrypted()
-        mnemonic = typer.prompt("Mnemonic seed phrase")
+        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
         w = await Wallet.create(name, keys=mnemonic, network=network)
         key = await w.new_key()
 
@@ -333,9 +321,10 @@ async def key_address(
 @async_command
 async def key_list(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    limit: Annotated[int, typer.Option("--limit", "-n", help="Max keys to show")] = 0,
 ):
     """List wallet keys and addresses."""
-    from fluxwallet.wallet.wallet import AUTH_ONLY_NETWORKS
+    from fluxwallet.wallet.core import AUTH_ONLY_NETWORKS
 
     try:
         w = await Wallet.open(wallet)
@@ -347,9 +336,12 @@ async def key_list(
         table.add_column("Used")
         table.add_column("Type")
 
+        shown = 0
         for k in keys:
             if k.network_name in AUTH_ONLY_NETWORKS:
                 continue
+            if limit and shown >= limit:
+                break
             key_type = "change" if k.change else "receive"
             if k.depth and k.depth < 4:
                 key_type = "master" if k.depth == 0 else "account"
@@ -359,6 +351,7 @@ async def key_list(
                 "yes" if k.used else "",
                 key_type,
             )
+            shown += 1
 
         console.print(table)
     except WalletError as e:
@@ -590,7 +583,7 @@ async def ssp_pair(
                 _handle_error(WalletError(f"Wallet '{new}' already exists"))
 
             if restore:
-                seed_phrase = typer.prompt("Mnemonic seed phrase")
+                seed_phrase = typer.prompt("Mnemonic seed phrase", hide_input=True)
             else:
                 m = Mnemonic()
                 seed_phrase = m.generate()
@@ -710,102 +703,25 @@ async def ssp_info(
 @db_app.command("info")
 @async_command
 async def db_info():
-    """Show database info."""
-    from fluxwallet.config.config import DEFAULT_DATABASE
-    from fluxwallet.db import DbConfig
-    from sqlalchemy import select
-
-    db = Db()
-    async with db as session:
-        encrypted = (await session.scalars(
-            select(DbConfig.value).filter_by(variable="encrypted")
-        )).first()
-
-    keyring_key = load_key_from_keyring()
+    """Show wallet file info."""
+    wallet_path = str(DEFAULT_WALLET_FILE)
+    exists = Path(wallet_path).exists()
+    encrypted = is_wallet_file(wallet_path) if exists else False
     info = (
-        f"[bold]Path:[/bold]      {DEFAULT_DATABASE}\n"
-        f"[bold]Encrypted:[/bold] {'yes' if encrypted == 'YES' else 'no'}\n"
-        f"[bold]Keychain:[/bold]  {'key stored' if keyring_key else 'no key'}"
+        f"[bold]Path:[/bold]      {wallet_path}\n"
+        f"[bold]Exists:[/bold]    {'yes' if exists else 'no'}\n"
+        f"[bold]Encrypted:[/bold] {'yes' if encrypted else 'n/a'}"
     )
-    console.print(Panel(info, title="Database"))
-
-
-@db_app.command("setup")
-@async_command
-async def db_setup(
-    export_key: Annotated[Optional[str], typer.Option("--export-key", help="Write derived key to this file (chmod 600)")] = None,
-):
-    """Encrypt the database and store the key in your OS keychain."""
-    db = Db()
-    if db.encrypted:
-        console.print("Database is already encrypted.")
-        return
-
-    password = typer.prompt("Choose a password", hide_input=True)
-    confirm = typer.prompt("Confirm password", hide_input=True)
-    if password != confirm:
-        _handle_error(Exception("Passwords do not match"))
-
-    key = await db.encrypt_with_password(password)
-    stored = store_key_in_keyring(key)
-    if stored:
-        console.print("[green]Database encrypted. Key stored in OS keychain.[/green]")
-    else:
-        console.print(
-            "[yellow]Database encrypted. No keychain available.[/yellow]"
-        )
-
-    if export_key:
-        import os
-        fd = os.open(str(export_key), os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600)
-        try:
-            os.write(fd, key.encode())
-        finally:
-            os.close(fd)
-        console.print(f"Key written to {export_key} (chmod 600)")
-    elif not stored:
-        console.print(
-            "[yellow]Use --export-key FILE to save the key for headless use, "
-            "or remember your password for 'fluxwallet db unlock'.[/yellow]"
-        )
-
-
-@db_app.command("unlock")
-@async_command
-async def db_unlock(
-    export_key: Annotated[Optional[str], typer.Option("--export-key", help="Write derived key to this file (chmod 600)")] = None,
-):
-    """Unlock an encrypted database with a password and store key in keychain."""
-    password = typer.prompt("Password", hide_input=True)
-    db = Db()
-    success = await db.unlock_with_password(password)
-    if not success:
-        _handle_error(Exception("Failed to unlock database. Wrong password?"))
-
-    key = db.derive_key(password, await db.get_salt())
-    stored = store_key_in_keyring(key)
-    if stored:
-        console.print("[green]Database unlocked. Key stored in OS keychain.[/green]")
-    else:
-        console.print("[green]Database unlocked.[/green]")
-
-    if export_key:
-        import os
-        fd = os.open(str(export_key), os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600)
-        try:
-            os.write(fd, key.encode())
-        finally:
-            os.close(fd)
-        console.print(f"Key written to {export_key} (chmod 600)")
+    console.print(Panel(info, title="Wallet File"))
 
 
 @db_app.command("change-password")
 @async_command
 async def db_change_password():
-    """Change the database encryption password."""
-    db = Db()
-    if not db.encrypted:
-        console.print("Database is not encrypted. Run 'fluxwallet db setup' first.")
+    """Change the wallet file encryption password."""
+    wallet_path = str(DEFAULT_WALLET_FILE)
+    if not Path(wallet_path).exists():
+        console.print("No wallet file found. Create a wallet first.")
         return
 
     old_password = typer.prompt("Current password", hide_input=True)
@@ -815,10 +731,47 @@ async def db_change_password():
         _handle_error(Exception("Passwords do not match"))
 
     try:
-        await db.change_password(old_password, new_password)
-        console.print("[green]Password changed. Keychain updated.[/green]")
+        _change_wallet_password(wallet_path, old_password, new_password)
+        console.print("[green]Password changed.[/green]")
     except Exception as e:
         _handle_error(e)
+
+
+@db_app.command("migrate")
+@async_command
+async def db_migrate(
+    source: Annotated[str, typer.Option("--from", help="Path to legacy SQLite database")],
+    password: Annotated[Optional[str], typer.Option("--password", "-p", help="Password for new wallet file")] = None,
+):
+    """Migrate a legacy SQLite wallet database to the new encrypted format."""
+    from fluxwallet.migrate import migrate_sqlite_to_store
+
+    if not Path(source).exists():
+        _handle_error(Exception(f"Source file not found: {source}"))
+
+    if not password:
+        password = typer.prompt("Choose a password for the new wallet file", hide_input=True)
+        confirm = typer.prompt("Confirm password", hide_input=True)
+        if password != confirm:
+            _handle_error(Exception("Passwords do not match"))
+
+    wallet_path = str(DEFAULT_WALLET_FILE)
+    if Path(wallet_path).exists():
+        _handle_error(Exception(f"Wallet file already exists at {wallet_path}. Remove it first."))
+
+    store = migrate_sqlite_to_store(source)
+    mk = store.save(password, path=wallet_path)
+
+    from fluxwallet.wallet_file import store_key_in_keyring
+    stored = store_key_in_keyring(mk.hex())
+
+    console.print(f"[green]Migrated {len(store.wallets)} wallets, {len(store.keys)} keys, "
+                  f"{len(store.transactions)} transactions[/green]")
+    console.print(f"Saved to: {wallet_path}")
+    if stored:
+        console.print("[green]Master key stored in OS keychain.[/green]")
+    else:
+        console.print("[yellow]No keychain available — you'll need your password to unlock.[/yellow]")
 
 
 # ---------------------------------------------------------------------------

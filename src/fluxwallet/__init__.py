@@ -1,3 +1,8 @@
+from fluxwallet.secure_mem import sodium_init, disable_core_dumps
+
+disable_core_dumps()
+sodium_init()
+
 import fluxwallet.encoding
 import fluxwallet.keys
 import fluxwallet.mnemonic

@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 
 import logging
 
-from fluxwallet.config.config import (
+from fluxwallet.config import (
     DEFAULT_NETWORK,
     DEFAULT_WITNESS_TYPE,
     SEQUENCE_LOCKTIME_MASK,
@@ -834,9 +834,11 @@ class Output(object):
                 )
         self.spending_txid = spending_txid
         self.spending_index_n = spending_index_n
-        # if self.script_type != 'nulldata' and value < self.network.dust_amount:
-        #     raise TransactionError("Output to %s must be more than dust amount %d" %
-        #                            (self.address, self.network.dust_amount))
+        if value is not None and value < 0:
+            raise TransactionError("Output value cannot be negative: %d" % value)
+        if self.script_type != 'nulldata' and value is not None and value < self.network.dust_amount:
+            raise TransactionError("Output to %s must be more than dust amount %d" %
+                                   (self.address, self.network.dust_amount))
 
     @property
     def address_obj(self):
@@ -1711,7 +1713,7 @@ class BaseTransaction(ABC):
             sig_domain = [""] * n_total_sigs
 
             # this should store on the tx
-            txid = self.signature_hash(tid, witness_type=self.inputs[tid].witness_type)
+            txid = self.signature_hash(tid, hash_type=hash_type, witness_type=self.inputs[tid].witness_type)
             for key in tid_keys:
                 # Check if signature signs known key and is not already in list
                 if key.public_byte not in pub_key_list:
@@ -1745,19 +1747,28 @@ class BaseTransaction(ABC):
             # Add already known signatures on correct position
             n_sigs_to_insert = len(self.inputs[tid].signatures)
             for sig in self.inputs[tid].signatures:
-                if not sig.public_key:
-                    break
-                newsig_pos = pub_key_list.index(sig.public_key.public_byte)
-                if sig_domain[newsig_pos] == "":
-                    sig_domain[newsig_pos] = sig
-                    n_sigs_to_insert -= 1
-            if n_sigs_to_insert:
-                for sig in self.inputs[tid].signatures:
-                    free_positions = [i for i, s in enumerate(sig_domain) if s == ""]
-                    for pos in free_positions:
-                        sig_domain[pos] = sig
+                if sig.public_key:
+                    newsig_pos = pub_key_list.index(sig.public_key.public_byte)
+                    if sig_domain[newsig_pos] == "":
+                        sig_domain[newsig_pos] = sig
                         n_sigs_to_insert -= 1
-                        break
+                else:
+                    # No public_key on sig — verify against each key to find position
+                    placed = False
+                    for pos, pub in enumerate(pub_key_list):
+                        if sig_domain[pos] != "":
+                            continue
+                        if sig.verify(txid, HDKey(pub)):
+                            sig_domain[pos] = sig
+                            n_sigs_to_insert -= 1
+                            placed = True
+                            break
+                    if not placed:
+                        # Fallback: place in first free position
+                        free_positions = [i for i, s in enumerate(sig_domain) if s == ""]
+                        if free_positions:
+                            sig_domain[free_positions[0]] = sig
+                            n_sigs_to_insert -= 1
             if n_sigs_to_insert:
                 _logger.info(
                     "Some signatures are replaced with the signatures of the provided keys"
@@ -2419,7 +2430,7 @@ class FluxTransaction(BaseTransaction):
 
         script_code = self.inputs[sign_id].unlocking_script_unsigned
 
-        sighash = self.sapling_tx.signature_hash(script_code, value, sign_id, n_inputs)
+        sighash = self.sapling_tx.signature_hash(script_code, value, sign_id, sign_id, hash_type)
 
         return sighash
 

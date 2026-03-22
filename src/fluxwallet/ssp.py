@@ -26,7 +26,7 @@ from __future__ import annotations
 import hashlib
 import logging
 
-from fluxwallet.db import Db
+from fluxwallet.wallet.core import _get_store
 from fluxwallet.encoding import change_base, pubkeyhash_to_addr_bech32
 from fluxwallet.keys import HDKey
 from fluxwallet.mnemonic import Mnemonic
@@ -87,7 +87,7 @@ class SSPWallet:
         :param network: Network name (default: 'flux')
         :returns: SSPWallet instance ready for pairing
         """
-        await Db.start()
+        await _get_store()
 
         if isinstance(keys, str) and len(keys.split()) > 1:
             seed = Mnemonic().to_seed(keys)

@@ -9,7 +9,6 @@ import pytest
 import pytest_asyncio
 
 from fluxwallet.config.secp256k1 import secp256k1_n, secp256k1_p
-from fluxwallet.db import Db, _encryption
 from fluxwallet.flux_transaction import (
     MAX_MONEY,
     SAPLING_TX_VERSION,
@@ -21,9 +20,6 @@ from fluxwallet.scripts import Stack, decode_num, encode_num
 from fluxwallet.services.runonflux import FluxClient, _validate_address, _validate_utxo
 from fluxwallet.transactions import Output, TransactionError
 from fluxwallet.values import Value
-
-DB_URI = "sqlite+aiosqlite://"
-
 
 class TestKeyBoundaries(unittest.TestCase):
     def test_private_key_zero_rejected(self):
@@ -143,28 +139,6 @@ class TestFluxClientSecurity:
     async def test_validate_utxo_rejects_invalid_txid(self):
         assert _validate_utxo({"txid": "short", "vout": 0, "satoshis": 1000}) is False
         assert _validate_utxo({"txid": "zz" * 32, "vout": 0, "satoshis": 1000}) is False
-
-
-class TestEncryptionContextVars:
-    @pytest_asyncio.fixture(autouse=True)
-    async def setup_db(self):
-        await Db.close_all()
-        await Db.start(db_uri=DB_URI)
-        yield
-        await Db.close_all()
-
-    @pytest.mark.asyncio
-    async def test_encryption_state_isolated(self):
-        test_key = b"0123456789abcdef0123456789abcdef"
-        _encryption.activate(test_key, "test://isolation")
-        assert _encryption.key == test_key
-        _encryption.reset()
-
-    @pytest.mark.asyncio
-    async def test_password_too_short_rejected(self):
-        db = Db(db_uri=DB_URI)
-        with pytest.raises(ValueError):
-            await db.encrypt_with_password("short")
 
 
 class TestValuePrecision(unittest.TestCase):

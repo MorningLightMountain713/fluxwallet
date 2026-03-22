@@ -23,7 +23,7 @@ import json
 import logging
 from pathlib import Path
 
-from fluxwallet.config.config import DEFAULT_NETWORK, FW_DATA_DIR, FW_INSTALL_DIR
+from fluxwallet.config import DEFAULT_NETWORK, FW_DATA_DIR, FW_INSTALL_DIR
 from fluxwallet.encoding import change_base
 from fluxwallet.main import script_type_default
 

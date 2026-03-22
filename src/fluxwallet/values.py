@@ -20,8 +20,7 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 
-from fluxwallet.config.config import NETWORK_DENOMINATORS
-from fluxwallet.config.config import DEFAULT_NETWORK
+from fluxwallet.config import DEFAULT_NETWORK, NETWORK_DENOMINATORS
 from fluxwallet.networks import NETWORK_DEFINITIONS, Network
 
 

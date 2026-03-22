@@ -24,7 +24,7 @@ import os
 import secrets
 from pathlib import Path
 
-from fluxwallet.config.config import DEFAULT_LANGUAGE, FW_INSTALL_DIR, TYPE_TEXT
+from fluxwallet.config import DEFAULT_LANGUAGE, FW_INSTALL_DIR, TYPE_TEXT
 from fluxwallet.encoding import change_base, normalize_string, to_bytes
 
 
@@ -67,7 +67,14 @@ class Mnemonic(object):
         key_hash = hashlib.sha256(data).digest()
         return change_base(key_hash, 256, 2, 256)[: len(data) * 8 // 32]
 
+    _VALID_LANGUAGES = frozenset({
+        "english", "chinese_simplified", "chinese_traditional",
+        "dutch", "french", "italian", "japanese", "korean", "spanish",
+    })
+
     def change_language(self, language: str):
+        if language not in self._VALID_LANGUAGES or "/" in language or "\\" in language:
+            raise ValueError(f"Invalid language: {language}")
         wordlist_path = Path(FW_INSTALL_DIR) / f"wordlist/{language}.txt"
         self._ingest_wordlist(wordlist_path)
 
@@ -207,7 +214,7 @@ class Mnemonic(object):
             # Check checksum
             checksum = binresult[-len(binresult) // 33 :]
             if checksum != self.checksum(ent):
-                raise ValueError("Invalid checksum %s for entropy %s" % (checksum, ent))
+                raise ValueError("Invalid mnemonic checksum")
 
         return ent
 

@@ -16,7 +16,7 @@ import certifi
 import httpx
 import yarl
 
-from fluxwallet.config.config import TIMEOUT_REQUESTS
+from fluxwallet.config import TIMEOUT_REQUESTS
 from fluxwallet.networks import Network
 from fluxwallet.transactions import FluxTransaction, Input, Output
 
@@ -492,6 +492,8 @@ class FluxClient:
             addresses = script_pub_key.get("addresses", [])
             addr = addresses[0] if addresses else ""
             value = int(Decimal(str(vout.get("value", 0))) * self.units)
+            if value < 0 or value > _MAX_MONEY:
+                raise ValueError(f"API returned invalid output value: {value}")
             out = Output(
                 value=value,
                 address=addr,

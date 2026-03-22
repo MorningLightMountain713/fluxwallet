@@ -192,6 +192,7 @@ class SaplingTx:
         if not (0 <= nExpiryHeight < TX_EXPIRY_HEIGHT_THRESHOLD):
             raise ValueError(f"nExpiryHeight {nExpiryHeight} out of range [0, {TX_EXPIRY_HEIGHT_THRESHOLD})")
         self.nExpiryHeight = nExpiryHeight
+        self.valueBalance = 0
         if self.nVersion >= SAPLING_TX_VERSION:
             if not (-MAX_MONEY <= valuebalance <= MAX_MONEY):
                 raise ValueError(f"valueBalance {valuebalance} out of range [-{MAX_MONEY}, {MAX_MONEY}]")

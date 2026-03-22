@@ -26,18 +26,18 @@ import os
 import sys
 from logging.handlers import RotatingFileHandler
 
-from fluxwallet.config.config import (
-    DEFAULT_DATABASE,
-    DEFAULT_DATABASE_CACHE,
+from fluxwallet.config import (
+    DEFAULT_CACHE_DIR,
     DEFAULT_LANGUAGE,
     DEFAULT_NETWORK,
+    DEFAULT_WALLET_FILE,
     DEFAULT_WITNESS_TYPE,
-    ENABLE_fluxwallet_LOGGING,
+    ENABLE_LOGGING,
     FW_CONFIG_FILE,
     FW_DATA_DIR,
-    FW_DATABASE_DIR,
     FW_INSTALL_DIR,
     FW_LOG_FILE,
+    FW_WALLET_DIR,
     LOGLEVEL,
     MAX_TRANSACTIONS,
     NETWORK_DENOMINATORS,
@@ -64,7 +64,7 @@ from fluxwallet.config.config import (
 logger = logging.getLogger("fluxwallet")
 logger.setLevel(LOGLEVEL)
 
-if ENABLE_fluxwallet_LOGGING:
+if ENABLE_LOGGING:
     handler = RotatingFileHandler(
         str(FW_LOG_FILE), maxBytes=100 * 1024 * 1024, backupCount=2
     )
@@ -81,8 +81,8 @@ if ENABLE_fluxwallet_LOGGING:
     logger.info("Version: %s" % FLUXWALLET_VERSION)
     logger.info("Logger name: %s" % logging.__name__)
     logger.info("Read config from: %s" % FW_CONFIG_FILE)
-    logger.debug("Directory databases: %s" % FW_DATABASE_DIR)
-    logger.debug("Default database: %s" % DEFAULT_DATABASE)
+    logger.debug("Wallet directory: %s" % FW_WALLET_DIR)
+    logger.debug("Wallet file: %s" % DEFAULT_WALLET_FILE)
     logger.debug("Logging to: %s" % FW_LOG_FILE)
     logger.info("Directory for data files: %s" % FW_DATA_DIR)
 

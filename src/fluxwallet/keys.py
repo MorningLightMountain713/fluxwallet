@@ -28,7 +28,7 @@ import time
 from copy import deepcopy
 
 import logging
-from fluxwallet.config.config import (
+from fluxwallet.config import (
     DEFAULT_NETWORK,
     DEFAULT_WITNESS_TYPE,
     SIGHASH_ALL,
@@ -134,7 +134,6 @@ class BKeyError(Exception):
 
     def __init__(self, msg=""):
         self.msg = msg
-        _logger.error(msg)
 
     def __str__(self):
         return self.msg
@@ -425,6 +424,11 @@ def create_multisig_address(pubkeys, n_required, network="flux"):
         raise BKeyError(
             "Number of required signatures (%d) exceeds number of keys (%d)"
             % (n_required, len(pubkeys))
+        )
+    if len(pubkeys) > 15:
+        raise BKeyError(
+            "Number of keys (%d) exceeds maximum of 15 for OP_CHECKMULTISIG"
+            % len(pubkeys)
         )
 
     # BIP67: sort keys lexicographically
@@ -2346,7 +2350,7 @@ class Signature(object):
         )
 
     @staticmethod
-    def create(txid, private, use_rfc6979=True, k=None):
+    def create(txid, private, use_rfc6979=True):
         """
         Sign a transaction hash and create a signature with provided private key.
 
@@ -2380,37 +2384,26 @@ class Signature(object):
         pub_key = private.public()
         secret = private.secret
 
-        # coincurve uses RFC6979 deterministic nonce by default
         txid_bytes = bytes.fromhex(txid)
         sk = coincurve.PrivateKey(secret.to_bytes(32, "big"))
-
-        if k:
-            # Custom k provided — not standard usage, but supported for testing
-            _logger.warning(
-                "Custom k nonce provided for signing. This should only be used for testing."
-            )
-
-        # Sign with hasher=None: txid is already a 32-byte hash digest
         sig_der = sk.sign(txid_bytes, hasher=None)
         # Extract r, s from DER-encoded signature
         signature_hex = convert_der_sig(sig_der)
         r = int(signature_hex[:64], 16)
         s = int(signature_hex[64:], 16)
         # Enforce low-s (BIP62)
-        if s > secp256k1_n / 2:
+        if s > secp256k1_n // 2:
             s = secp256k1_n - s
-        return Signature(r, s, txid, secret, public_key=pub_key)
+        return Signature(r, s, txid, public_key=pub_key)
 
     def __init__(
         self,
         r,
         s,
         txid=None,
-        secret=None,
         signature=None,
         der_signature=None,
         public_key=None,
-        k=None,
         hash_type=SIGHASH_ALL,
     ):
         """
@@ -2454,7 +2447,6 @@ class Signature(object):
             )
         self._txid = None
         self.txid = txid
-        self.secret = None if not secret else int(secret)
         if isinstance(signature, bytes):
             self._signature = signature
             signature = signature.hex()
@@ -2464,7 +2456,6 @@ class Signature(object):
             raise BKeyError("Invalid Signature: length must be 64 bytes")
         self._public_key = None
         self.public_key = public_key
-        self.k = k
         self.hash_type = hash_type
         self.hash_type_byte = self.hash_type.to_bytes(1, "big")
         self.der_signature = der_signature
@@ -2626,7 +2617,7 @@ class Signature(object):
             return False
 
 
-def sign(txid, private, use_rfc6979=True, k=None):
+def sign(txid, private, use_rfc6979=True):
     """
     Sign transaction hash or message with secret private key. Creates a signature object.
 
@@ -2649,7 +2640,7 @@ def sign(txid, private, use_rfc6979=True, k=None):
 
     :return Signature:
     """
-    return Signature.create(txid, private, use_rfc6979, k)
+    return Signature.create(txid, private, use_rfc6979)
 
 
 def verify(txid, signature, public_key=None):

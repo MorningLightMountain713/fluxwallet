@@ -20,7 +20,7 @@
 
 from io import BytesIO
 
-from fluxwallet.config.config import DEFAULT_NETWORK
+from fluxwallet.config import DEFAULT_NETWORK
 from fluxwallet.encoding import (
     double_sha256,
     int_to_varbyteint,

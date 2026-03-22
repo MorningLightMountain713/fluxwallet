@@ -8,14 +8,14 @@ import json
 from unittest.mock import AsyncMock, patch, MagicMock
 
 import pytest
-import pytest_asyncio
 
-from fluxwallet.db import Db
 from fluxwallet.keys import HDKey, sign_message, verify_message, FLUX_MESSAGE_PREFIX
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.wallet import Wallet
+from fluxwallet.wallet_store import WalletStore
 from fluxwallet.wallets import wallet_delete_if_exists
 from fluxwallet.ssp import SSPWallet, SSP_KEY_PATH, SSP_PURPOSE, _derive_identity_key
+import fluxwallet.wallet.core as _wmod
 
 
 KNOWN_MNEMONIC = (
@@ -23,15 +23,14 @@ KNOWN_MNEMONIC = (
     "abandon abandon abandon abandon abandon about"
 )
 
-DB_URI = "sqlite+aiosqlite://"
 
-
-@pytest_asyncio.fixture(autouse=True)
-async def setup_db():
-    await Db.close_all()
-    await Db.start(db_uri=DB_URI)
+@pytest.fixture(autouse=True)
+def fresh_store():
+    _wmod._mgr.reset()
+    _wmod._mgr.store = WalletStore()
+    _wmod._mgr.password = "test"
     yield
-    await Db.close_all()
+    _wmod._mgr.reset()
 
 
 # --- Phase 1: Message Signing ---
@@ -122,14 +121,14 @@ async def test_partial_signing():
     k1 = HDKey(network="flux")
     k2 = HDKey(network="flux")
 
-    await wallet_delete_if_exists("ssp_test_ms", db_uri=DB_URI, force=True)
+    await wallet_delete_if_exists("ssp_test_ms", force=True)
     ms = await Wallet.create(
         "ssp_test_ms",
         keys=[k1, k2.public_master_multisig()],
         sigs_required=2,
         network="flux",
         cosigner_id=0,
-        db_uri=DB_URI,
+        
     )
     key = await ms.new_key()
 

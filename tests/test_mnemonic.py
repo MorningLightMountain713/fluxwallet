@@ -74,7 +74,7 @@ class TestMnemonics(unittest.TestCase):
 
     def test_mnemonic_to_seed_invalid_checksum(self):
         phrase = "runway truly foil future recall scatter garage over floor clutch shy boat"
-        self.assertRaisesRegex(ValueError, "Invalid checksum 0110 for entropy", Mnemonic().to_seed, phrase)
+        self.assertRaisesRegex(ValueError, "Invalid mnemonic checksum", Mnemonic().to_seed, phrase)
 
     def test_mnemonic_exceptions(self):
         self.assertRaisesRegex(ValueError, "Strength should be divisible by 32", Mnemonic().generate, 20)

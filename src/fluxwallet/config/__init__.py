@@ -1,24 +1,30 @@
-# -*- coding: utf-8 -*-
-#
-#    fluxwallet - Python Cryptocurrency Library
-#    © 2016 November - 1200 Web Development <http://1200wd.com/>
-#
-#    This program is free software: you can redistribute it and/or modify
-#    it under the terms of the GNU Affero General Public License as
-#    published by the Free Software Foundation, either version 3 of the
-#    License, or (at your option) any later version.
-#
-#    This program is distributed in the hope that it will be useful,
-#    but WITHOUT ANY WARRANTY; without even the implied warranty of
-#    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#    GNU Affero General Public License for more details.
-#
-#    You should have received a copy of the GNU Affero General Public License
-#    along with this program.  If not, see <http://www.gnu.org/licenses/>.
-#
-
-import fluxwallet.config.config
+import fluxwallet.config.config as _config_mod
 import fluxwallet.config.opcodes
 import fluxwallet.config.secp256k1
 
-__all__ = ["config", "secp256k1", "opcodes"]
+# Re-export constants directly
+from fluxwallet.config.config import (
+    FW_INSTALL_DIR,
+    NETWORK_DENOMINATORS,
+    SCRIPT_TYPES_LOCKING,
+    SCRIPT_TYPES_UNLOCKING,
+    SEQUENCE_ENABLE_LOCKTIME,
+    SEQUENCE_LOCKTIME_GRANULARITY,
+    SEQUENCE_LOCKTIME_MASK,
+    SEQUENCE_LOCKTIME_TYPE_FLAG,
+    SEQUENCE_REPLACE_BY_FEE,
+    SIGHASH_ALL,
+    SIGHASH_ANYONECANPAY,
+    SIGHASH_NONE,
+    SIGHASH_SINGLE,
+    SIGNATURE_VERSION_STANDARD,
+    SUPPORTED_ADDRESS_ENCODINGS,
+    TYPE_INT,
+    TYPE_TEXT,
+    WALLET_KEY_STRUCTURES,
+    read_config,
+)
+
+# Dynamic config values — delegate to config module's __getattr__
+def __getattr__(name):
+    return getattr(_config_mod, name)

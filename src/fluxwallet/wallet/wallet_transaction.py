@@ -1,32 +1,21 @@
 from __future__ import annotations
 
-
-import time
-from itertools import groupby
-from operator import itemgetter
-from typing import TYPE_CHECKING
+import logging
+from copy import deepcopy
+from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     from fluxwallet.wallet import Wallet
 
-from enum import Enum
-from typing import TypeVar
-
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
-
-from fluxwallet.db import (
-    DbKey,
-    DbTransaction,
-    DbTransactionInput,
-    DbTransactionOutput,
+from fluxwallet.wallet_store import (
+    StoredKey,
+    StoredTransaction,
+    StoredTxInput,
+    StoredTxOutput,
+    WalletStore,
 )
 
-import logging
-
-from fluxwallet.config.config import SIGHASH_ALL
-
-# from fluxwallet.db import
+from fluxwallet.config import SIGHASH_ALL
 from fluxwallet.encoding import int_to_varbyteint, to_bytes, to_hexstring, varstr
 from fluxwallet.keys import Address, HDKey, check_network_and_key
 from fluxwallet.mnemonic import Mnemonic
@@ -44,21 +33,15 @@ from fluxwallet.wallet.errors import WalletError
 
 _logger = logging.getLogger(__name__)
 
-
-# class TxDirection(Enum):
-#     INBOUND = "INBOUND"
-#     OUTBOUND = "OUTBOUND"
-
-
 GenericTransaction = TypeVar("GenericTransaction", bound=FluxTransaction)
 
 
 class WalletTransaction:
     """
     Used as attribute of Wallet class. Child of Transaction object with extra reference to
-    wallet and database object.
+    wallet and store object.
 
-    All WalletTransaction items are stored in a database
+    All WalletTransaction items are stored via WalletStore.
     """
 
     def __init__(
@@ -69,20 +52,6 @@ class WalletTransaction:
         *,
         account_id: int | None = None,
     ):
-        """
-        Initialize WalletTransaction object with reference to a Wallet object
-
-        :param hdwallet: Wallet object, wallet name or ID
-        :type hdWallet: HDwallet, str, int
-        :param account_id: Account ID
-        :type account_id: int
-        :param args: Arguments for HDWallet parent class
-        :type args: args
-        :param kwargs: Keyword arguments for Wallet parent class
-        :type kwargs: kwargs
-        """
-        # assert isinstance(hdwallet, Wallet)
-
         self.hdwallet = hdwallet
         self.tx = transaction
 
@@ -91,7 +60,6 @@ class WalletTransaction:
         self.pushed: bool = False
         self.error: str | None = None
 
-        # this refers to the wallet, so can be both
         self.outgoing_tx: bool | None = None
         self.incoming_tx: bool | None = None
 
@@ -102,7 +70,6 @@ class WalletTransaction:
         if hdwallet.witness_type in ["segwit", "p2sh-segwit"]:
             self.tx.witness_type = hdwallet.witness_type
         else:
-            # isn't this the default anyway?
             self.tx.witness_type = "legacy"
 
         self.outgoing_tx = bool(
@@ -120,12 +87,9 @@ class WalletTransaction:
         account_id: int | None = None,
     ) -> WalletTransaction:
         addresslist = await hdwallet.addresslist()
-
-        self = WalletTransaction(
+        return WalletTransaction(
             hdwallet, transaction, addresslist, account_id=account_id
         )
-
-        return self
 
     def __repr__(self):
         return (
@@ -138,7 +102,6 @@ class WalletTransaction:
             )
         )
 
-    # probably don'r need this anymore
     def __deepcopy__(self, memo):
         cls = self.__class__
         result = cls.__new__(cls)
@@ -150,171 +113,115 @@ class WalletTransaction:
         result.hdwallet = self.hdwallet
         return result
 
-    # @classmethod
-    # async def from_transaction(cls, hdwallet: Wallet, t: GenericTransaction):
-    #     """
-    #     Create WalletTransaction object from Transaction object
-
-    #     :param hdwallet: Wallet object, wallet name or ID
-    #     :type hdwallet: HDwallet, str, int
-    #     :param t: Specify Transaction object
-    #     :type t: Transaction
-
-    #     :return WalletClass:
-    #     """
-
-    #     return await cls.create(
-    #         hdwallet=hdwallet,
-    #         inputs=t.inputs,
-    #         outputs=t.outputs,
-    #         locktime=t.locktime,
-    #         version=t.version,
-    #         network=t.network.name,
-    #         fee=t.fee,
-    #         fee_per_kb=t.fee_per_kb,
-    #         size=t.size,
-    #         txid=t.txid,
-    #         txhash=t.txhash,
-    #         date=t.date,
-    #         confirmations=t.confirmations,
-    #         block_height=t.block_height,
-    #         block_hash=t.block_hash,
-    #         input_total=t.input_total,
-    #         output_total=t.output_total,
-    #         rawtx=t.rawtx,
-    #         status=t.status,
-    #         coinbase=t.coinbase,
-    #         verified=t.verified,
-    #         flag=t.flag,
-    #         expiry_height=t.expiry_height,
-    #     )
-
     @classmethod
     async def from_txid(
         cls, hdwallet: Wallet, txid: str, addresslist: list[str] | None
     ):
         """
-        Read single transaction from database with given transaction ID / transaction hash
+        Read single transaction from store with given transaction ID / hash.
 
         :param hdwallet: Wallet object
-        :type hdwallet: Wallet
         :param txid: Transaction hash as hexadecimal string
-        :type txid: str, bytes
-
-        :return WalletClass:
-
+        :return: WalletTransaction or None
         """
         if not addresslist:
             addresslist = await hdwallet.addresslist()
 
-        async with hdwallet.db.get_session() as session:
-            # If txid is unknown add it to database, else update
-            # start = time.perf_counter()
-            res = await session.scalars(
-                select(DbTransaction).filter(
-                    DbTransaction.wallet_id == hdwallet.wallet_id,
-                    DbTransaction.txid == to_bytes(txid),
+        store: WalletStore = hdwallet._store
+        db_tx = store.get_transaction(
+            txid=to_bytes(txid), wallet_id=hdwallet.wallet_id
+        )
+        if not db_tx:
+            return None
+
+        fee_per_kb = None
+        if db_tx.fee and db_tx.size:
+            fee_per_kb = int((db_tx.fee / db_tx.size) * 1000)
+
+        network = Network(db_tx.network_name)
+
+        inputs = []
+        for inp in db_tx.inputs:
+            sequence = inp.sequence if inp.sequence else 0xFFFFFFFF
+            inp_keys = []
+
+            if inp.key_id:
+                key = await hdwallet.key(inp.key_id)
+
+                if key.key_type == "multisig":
+                    db_key = store.get_key(key_id=key.key_id)
+                    if db_key:
+                        for child_id, _ in db_key.multisig_children:
+                            child_key = store.get_key(key_id=child_id)
+                            if child_key and child_key.public:
+                                inp_keys.append(child_key.public.hex())
+                else:
+                    inp_keys = key.key()
+
+            inputs.append(
+                Input(
+                    prev_txid=inp.prev_txid,
+                    output_n=inp.output_n,
+                    keys=inp_keys,
+                    unlocking_script=inp.script,
+                    script_type=inp.script_type,
+                    sequence=sequence,
+                    index_n=inp.index_n,
+                    value=inp.value,
+                    double_spend=inp.double_spend,
+                    witness_type=inp.witness_type,
+                    network=network,
+                    address=inp.address,
+                    witnesses=inp.witnesses,
                 )
             )
-            db_tx: DbTransaction = res.first()
-            if not db_tx:
-                return
 
-            await db_tx.awaitable_attrs.inputs
-            await db_tx.awaitable_attrs.outputs
-            # print(f"Tiem to get full dbtx", time.perf_counter() - start)
+        outputs = []
+        for out in db_tx.outputs:
+            address = ""
+            public_key = b""
 
-            fee_per_kb = None
-            if db_tx.fee and db_tx.size:
-                fee_per_kb = int((db_tx.fee / db_tx.size) * 1000)
+            if out.key_id:
+                key = await hdwallet.key(out.key_id)
+                address = key.address
 
-            network = Network(db_tx.network_name)
+                if key.key_type != "multisig":
+                    if key.key() and not isinstance(key.key(), Address):
+                        public_key = key.key().public_hex
 
-            inputs = []
-            for inp in db_tx.inputs:
-                sequence = 0xFFFFFFFF
-                if inp.sequence:
-                    sequence = inp.sequence
-                inp_keys = []
-
-                if inp.key_id:
-                    key = await hdwallet.key(inp.key_id)
-
-                    if key.key_type == "multisig":
-                        res = await session.scalars(
-                            select(DbKey).filter_by(id=key.key_id)
-                        )
-                        db_key = res.first()
-
-                        for ck in db_key.multisig_children:
-                            inp_keys.append(ck.child_key.public.hex())
-                    else:
-                        inp_keys = key.key()
-
-                inputs.append(
-                    Input(
-                        prev_txid=inp.prev_txid,
-                        output_n=inp.output_n,
-                        keys=inp_keys,
-                        unlocking_script=inp.script,
-                        script_type=inp.script_type,
-                        sequence=sequence,
-                        index_n=inp.index_n,
-                        value=inp.value,
-                        double_spend=inp.double_spend,
-                        witness_type=inp.witness_type,
-                        network=network,
-                        address=inp.address,
-                        witnesses=inp.witnesses,
-                    )
+            outputs.append(
+                Output(
+                    value=out.value,
+                    address=address,
+                    public_key=public_key,
+                    lock_script=out.script,
+                    spent=out.spent,
+                    output_n=out.output_n,
+                    script_type=out.script_type,
+                    network=network,
                 )
-
-            outputs = []
-            for out in db_tx.outputs:
-                address = ""
-                public_key = b""
-
-                if out.key_id:
-                    key = await hdwallet.key(out.key_id)
-                    address = key.address
-
-                    if key.key_type != "multisig":
-                        if key.key() and not isinstance(key.key(), Address):
-                            public_key = key.key().public_hex
-
-                outputs.append(
-                    Output(
-                        value=out.value,
-                        address=address,
-                        public_key=public_key,
-                        lock_script=out.script,
-                        spent=out.spent,
-                        output_n=out.output_n,
-                        script_type=out.script_type,
-                        network=network,
-                    )
-                )
-
-            tx = FluxTransaction(
-                inputs=inputs,
-                outputs=outputs,
-                locktime=db_tx.locktime,
-                version=db_tx.version,
-                network=network,
-                fee=db_tx.fee,
-                fee_per_kb=fee_per_kb,
-                size=db_tx.size,
-                txid=to_hexstring(txid),
-                date=db_tx.date,
-                confirmations=db_tx.confirmations,
-                block_height=db_tx.block_height,
-                input_total=db_tx.input_total,
-                output_total=db_tx.output_total,
-                rawtx=db_tx.raw,
-                status=db_tx.status,
-                coinbase=db_tx.coinbase,
-                verified=db_tx.verified,
             )
+
+        tx = FluxTransaction(
+            inputs=inputs,
+            outputs=outputs,
+            locktime=db_tx.locktime,
+            version=db_tx.version,
+            network=network,
+            fee=db_tx.fee,
+            fee_per_kb=fee_per_kb,
+            size=db_tx.size,
+            txid=to_hexstring(txid),
+            date=db_tx.date,
+            confirmations=db_tx.confirmations,
+            block_height=db_tx.block_height,
+            input_total=db_tx.input_total,
+            output_total=db_tx.output_total,
+            rawtx=db_tx.raw,
+            status=db_tx.status,
+            coinbase=db_tx.coinbase,
+            verified=db_tx.verified,
+        )
 
         return cls(hdwallet, tx, addresslist, account_id=db_tx.account_id)
 
@@ -335,22 +242,13 @@ class WalletTransaction:
         Sign this transaction. Use existing keys from wallet or use keys argument for extra keys.
 
         :param keys: Extra private keys to sign the transaction
-        :type keys: HDKey, str
         :param index_n: Transaction index_n to sign
-        :type index_n: int
-        :param multisig_key_n: Index number of key for multisig input for segwit transactions. Leave empty if not known. If not specified all possibilities will be checked
-        :type multisig_key_n: int
+        :param multisig_key_n: Index number of key for multisig input for segwit transactions
         :param hash_type: Hashtype to use, default is SIGHASH_ALL
-        :type hash_type: int
         :param fail_on_unknown_key: Method fails if public key from signature is not found in public key list
-        :type fail_on_unknown_key: bool
-        :param replace_signatures: Replace signature with new one if already signed.
-        :type replace_signatures: bool
-        :param partial: If True, skip verification after signing. Used for SSP
-            2-of-2 multisig where only one key signs before relay to co-signer.
-        :type partial: bool
-
-        :return None:
+        :param replace_signatures: Replace signature with new one if already signed
+        :param partial: If True, skip verification after signing (used for SSP 2-of-2 multisig)
+        :return: None
         """
         priv_key_list_arg = []
         if keys:
@@ -402,15 +300,11 @@ class WalletTransaction:
 
     async def send(self, offline: bool = False) -> None:
         """
-        Verify and push transaction to network. Update UTXO's in database after successful send
+        Verify and push transaction to network. Update UTXOs in store after successful send.
 
-        :param offline: Just return the transaction object and do not send it when offline = True. Default is False
-        :type offline: bool
-
-        :return None:
-
+        :param offline: Just return the transaction object and do not send it when offline = True
+        :return: None
         """
-
         self.error = None
         if not self.tx.verified or not self.tx.verify():
             self.error = "Cannot verify transaction"
@@ -442,193 +336,79 @@ class WalletTransaction:
 
         await self.store()
 
-        async with self.hdwallet.db.get_session() as session:
-            # Update db: Update spent UTXO's, add transaction to database
-            for inp in self.tx.inputs:
-                txid = inp.prev_txid
-                res = await session.scalars(
-                    select(DbTransactionOutput)
-                    .join(DbTransaction)
-                    .filter(
-                        DbTransaction.txid == txid,
-                        DbTransactionOutput.output_n == inp.output_n_int,
-                        DbTransactionOutput.spent.is_(False),
-                    )
-                )
-                utxos = res.all()
+        store: WalletStore = self.hdwallet._store
+        txid_bytes = bytes.fromhex(self.tx.txid)
 
-                for u in utxos:
-                    u.spent = True
-
-            await session.commit()
+        # Mark spent UTXOs
+        for inp in self.tx.inputs:
+            prev_txid = inp.prev_txid
+            for stx in store.transactions.values():
+                if stx.txid == prev_txid:
+                    for out in stx.outputs:
+                        if out.output_n == inp.output_n_int and not out.spent:
+                            out.spent = True
+                            out.spending_txid = txid_bytes
+                            out.spending_index_n = inp.index_n
+                            store._dirty = True
 
         await self.hdwallet._balance_update(network=self.tx.network.name)
 
     async def sync(self) -> None:
-        """Sync this wallet transaction data with the database"""
-
-        async with self.hdwallet.db.get_session() as session:
-            res = await session.scalars(
-                select(DbTransaction).filter(
-                    DbTransaction.wallet_id == self.hdwallet.wallet_id,
-                    DbTransaction.txid == bytes.fromhex(self.tx.txid),
-                )
-            )
-            db_tx = res.first()
-
-            if not db_tx:
-                return
+        """Sync this wallet transaction data with the store."""
+        store: WalletStore = self.hdwallet._store
+        db_tx = store.get_transaction(
+            txid=bytes.fromhex(self.tx.txid), wallet_id=self.hdwallet.wallet_id
+        )
+        if not db_tx:
+            return
 
         self.tx.block_height = (
             db_tx.block_height if db_tx.block_height else self.tx.block_height
         )
-
         self.tx.confirmations = (
             db_tx.confirmations if db_tx.confirmations else self.tx.confirmations
         )
-
         self.tx.date = db_tx.date if db_tx.date else self.tx.date
-
         self.status = db_tx.status if db_tx.status else self.status
 
     async def store(self):
         """
-        Store this transaction to database
+        Store this transaction to the wallet store.
 
         :return int: Transaction index number
         """
-        async with self.hdwallet.db.get_session() as session:
-            # If txid is unknown add it to database, else update
-            res = await session.scalars(
-                select(DbTransaction).filter(
-                    DbTransaction.wallet_id == self.hdwallet.wallet_id,
-                    DbTransaction.txid == bytes.fromhex(self.tx.txid),
-                )
-            )
-            db_tx = res.first()
+        store: WalletStore = self.hdwallet._store
+        txid_bytes = bytes.fromhex(self.tx.txid)
 
-            if not db_tx:
-                res = await session.scalars(
-                    select(DbTransaction).filter(
-                        DbTransaction.wallet_id.is_(None),
-                        DbTransaction.txid == bytes.fromhex(self.tx.txid),
-                    )
-                )
-                db_tx = res.first()
+        db_tx = store.get_transaction(
+            txid=txid_bytes, wallet_id=self.hdwallet.wallet_id
+        )
 
-                if db_tx:
-                    db_tx.wallet_id = self.hdwallet.wallet_id
+        if not db_tx:
+            # Check for orphan tx (wallet_id not set) — not applicable in flat-file store,
+            # but keep the pattern: just create new if not found.
+            version = 4 if self.tx.network.name == "flux" else 1
 
-            rolled_back = False
-            if not db_tx:
-                # seems dodgey
-                version = 4 if self.tx.network.name == "flux" else 1
-
-                new_tx = DbTransaction(
-                    wallet_id=self.hdwallet.wallet_id,
-                    version=version,
-                    txid=bytes.fromhex(self.tx.txid),
-                    block_height=self.tx.block_height,
-                    size=self.tx.size,
-                    confirmations=self.tx.confirmations,
-                    date=self.tx.date,
-                    fee=self.tx.fee,
-                    status=self.status,
-                    input_total=self.tx.input_total,
-                    output_total=self.tx.output_total,
-                    network_name=self.tx.network.name,
-                    raw=self.tx.rawtx,
-                    verified=self.tx.verified,
-                    account_id=self.account_id,
-                    coinbase=self.tx.coinbase,
-                    expiry_height=self.tx.expiry_height,
-                )
-                session.add(new_tx)
-                try:
-                    await session.commit()
-
-                except IntegrityError:
-                    _logger.debug("Rolled back")
-                    _logger.info(
-                        f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
-                    )
-                    await session.rollback()
-                    rolled_back = True
-
-                except Exception as e:  # pragma: no cover
-                    _logger.warning(f"Tx store failure tx: {e}")
-
-                txidn = new_tx.id
-
-            if db_tx or rolled_back:
-                if rolled_back:
-                    res = await session.scalars(
-                        select(DbTransaction).filter(
-                            DbTransaction.wallet_id == self.hdwallet.wallet_id,
-                            DbTransaction.txid == bytes.fromhex(self.tx.txid),
-                        )
-                    )
-                    db_tx = res.first()
-                    _logger.info(f"Found previously stored transaction: {self.tx.txid}")
-
-                txidn = db_tx.id
-                db_tx.block_height = (
-                    self.tx.block_height if self.tx.block_height else db_tx.block_height
-                )
-                db_tx.confirmations = (
-                    self.tx.confirmations
-                    if self.tx.confirmations
-                    else db_tx.confirmations
-                )
-                db_tx.date = self.tx.date if self.tx.date else db_tx.date
-                db_tx.fee = self.tx.fee if self.tx.fee else db_tx.fee
-                db_tx.status = self.status if self.status else db_tx.status
-                db_tx.input_total = (
-                    self.tx.input_total if self.tx.input_total else db_tx.input_total
-                )
-                db_tx.output_total = (
-                    self.tx.output_total if self.tx.output_total else db_tx.output_total
-                )
-                db_tx.network_name = (
-                    self.tx.network.name if self.tx.network.name else db_tx.network_name
-                )
-                db_tx.raw = self.tx.rawtx if self.tx.rawtx else db_tx.raw
-                db_tx.verified = self.tx.verified
-                db_tx.coinbase = self.tx.coinbase
-
-                await session.commit()
-
+            # Build inputs
+            stored_inputs = []
             for ti in self.tx.inputs:
-                res = await session.scalars(
-                    select(DbKey).filter_by(
-                        wallet_id=self.hdwallet.wallet_id, address=ti.address
-                    )
-                )
-                tx_key = res.first()
-
+                tx_key = store.get_key(address=ti.address)
                 key_id = None
-                if tx_key:
+                if tx_key and tx_key.wallet_id == self.hdwallet.wallet_id:
                     key_id = tx_key.id
                     tx_key.used = True
+                    store._dirty = True
 
-                res = await session.scalars(
-                    select(DbTransactionInput).filter_by(
-                        transaction_id=txidn, index_n=ti.index_n
-                    )
+                witnesses = int_to_varbyteint(len(ti.witnesses)) + b"".join(
+                    [bytes(varstr(w)) for w in ti.witnesses]
                 )
-                tx_input = res.first()
-
-                if not tx_input:
-                    witnesses = int_to_varbyteint(len(ti.witnesses)) + b"".join(
-                        [bytes(varstr(w)) for w in ti.witnesses]
-                    )
-                    new_tx_item = DbTransactionInput(
-                        transaction_id=txidn,
+                stored_inputs.append(
+                    StoredTxInput(
+                        index_n=ti.index_n,
                         output_n=ti.output_n_int,
                         key_id=key_id,
                         value=ti.value,
                         prev_txid=ti.prev_txid,
-                        index_n=ti.index_n,
                         double_spend=ti.double_spend,
                         script=ti.unlocking_script,
                         script_type=ti.script_type,
@@ -637,294 +417,111 @@ class WalletTransaction:
                         address=ti.address,
                         witnesses=witnesses,
                     )
-                    session.add(new_tx_item)
-                elif key_id:
-                    tx_input.key_id = key_id
-                    if ti.value:
-                        tx_input.value = ti.value
-                    if ti.prev_txid:
-                        tx_input.prev_txid = ti.prev_txid
-                    if ti.unlocking_script:
-                        tx_input.script = ti.unlocking_script
-
-                rolled_back = False
-                try:
-                    await session.commit()
-
-                except IntegrityError:
-                    _logger.debug("Rolled back")
-                    _logger.info(
-                        f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
-                    )
-                    await session.rollback()
-                    rolled_back = True
-
-                except Exception as e:  # pragma: no cover
-                    _logger.warning(f"Tx store failure tx: {e}")
-
-                if rolled_back and key_id:
-                    res = await session.scalars(
-                        select(DbTransactionInput).filter_by(
-                            transaction_id=txidn, index_n=ti.index_n
-                        )
-                    )
-                    tx_input = res.first()
-
-                    tx_input.key_id = key_id
-                    if ti.value:
-                        tx_input.value = ti.value
-                    if ti.prev_txid:
-                        tx_input.prev_txid = ti.prev_txid
-                    if ti.unlocking_script:
-                        tx_input.script = ti.unlocking_script
-
-                    await session.commit()
-
-            for to in self.tx.outputs:
-                res = await session.scalars(
-                    select(DbKey).filter_by(
-                        wallet_id=self.hdwallet.wallet_id, address=to.address
-                    )
                 )
-                tx_key = res.first()
-                key_id = None
 
-                if tx_key:
+            # Build outputs
+            stored_outputs = []
+            for to in self.tx.outputs:
+                tx_key = store.get_key(address=to.address)
+                key_id = None
+                if tx_key and tx_key.wallet_id == self.hdwallet.wallet_id:
                     key_id = tx_key.id
                     tx_key.used = True
+                    store._dirty = True
 
-                spent = to.spent
-                res = await session.scalars(
-                    select(DbTransactionOutput).filter_by(
-                        transaction_id=txidn, output_n=to.output_n
-                    )
-                )
-                tx_output = res.first()
-
-                if not tx_output:
-                    new_tx_item = DbTransactionOutput(
-                        transaction_id=txidn,
+                stored_outputs.append(
+                    StoredTxOutput(
                         output_n=to.output_n,
                         key_id=key_id,
                         address=to.address,
                         value=to.value,
-                        spent=spent,
+                        spent=to.spent if to.spent else False,
                         script=to.lock_script,
                         script_type=to.script_type,
                     )
-                    session.add(new_tx_item)
-                elif key_id:
-                    tx_output.key_id = key_id
-                    tx_output.spent = spent if spent is not None else tx_output.spent
-
-                rolled_back = False
-                try:
-                    await session.commit()
-
-                except IntegrityError:
-                    _logger.debug("Rolled back")
-                    _logger.info(
-                        f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
-                    )
-                    await session.rollback()
-                    rolled_back = True
-
-                except Exception as e:  # pragma: no cover
-                    _logger.warning(f"Tx store failure tx: {e}")
-
-                if rolled_back and key_id:
-                    res = await session.scalars(
-                        select(DbTransactionOutput).filter_by(
-                            transaction_id=txidn, output_n=to.output_n
-                        )
-                    )
-                    tx_output = res.first()
-
-                    tx_output.key_id = key_id
-                    tx_output.spent = spent if spent is not None else tx_output.spent
-                    await session.commit()
-
-        return txidn
-
-    async def store_old(self):
-        """
-        Store this transaction to database
-
-        :return int: Transaction index number
-        """
-        async with self.hdwallet.db.get_session() as session:
-            # If txid is unknown add it to database, else update
-            res = await session.scalars(
-                select(DbTransaction).filter(
-                    DbTransaction.wallet_id == self.hdwallet.wallet_id,
-                    DbTransaction.txid == bytes.fromhex(self.tx.txid),
                 )
+
+            new_tx = StoredTransaction(
+                id=0,  # assigned by add_transaction
+                wallet_id=self.hdwallet.wallet_id,
+                version=version,
+                txid=txid_bytes,
+                block_height=self.tx.block_height,
+                size=self.tx.size,
+                confirmations=self.tx.confirmations,
+                date=self.tx.date,
+                fee=self.tx.fee,
+                status=self.status,
+                input_total=self.tx.input_total,
+                output_total=self.tx.output_total,
+                network_name=self.tx.network.name,
+                raw=self.tx.rawtx,
+                verified=self.tx.verified,
+                account_id=self.account_id,
+                coinbase=self.tx.coinbase,
+                expiry_height=self.tx.expiry_height,
+                inputs=stored_inputs,
+                outputs=stored_outputs,
             )
-            db_tx = res.first()
+            txidn = store.add_transaction(new_tx)
 
-            if not db_tx:
-                res = await session.scalars(
-                    select(DbTransaction).filter(
-                        DbTransaction.wallet_id.is_(None),
-                        DbTransaction.txid == bytes.fromhex(self.tx.txid),
-                    )
-                )
-                db_tx = res.first()
+        else:
+            # Update existing transaction
+            txidn = db_tx.id
+            db_tx.block_height = (
+                self.tx.block_height if self.tx.block_height else db_tx.block_height
+            )
+            db_tx.confirmations = (
+                self.tx.confirmations if self.tx.confirmations else db_tx.confirmations
+            )
+            db_tx.date = self.tx.date if self.tx.date else db_tx.date
+            db_tx.fee = self.tx.fee if self.tx.fee else db_tx.fee
+            db_tx.status = self.status if self.status else db_tx.status
+            db_tx.input_total = (
+                self.tx.input_total if self.tx.input_total else db_tx.input_total
+            )
+            db_tx.output_total = (
+                self.tx.output_total if self.tx.output_total else db_tx.output_total
+            )
+            db_tx.network_name = (
+                self.tx.network.name if self.tx.network.name else db_tx.network_name
+            )
+            db_tx.raw = self.tx.rawtx if self.tx.rawtx else db_tx.raw
+            db_tx.verified = self.tx.verified
+            db_tx.coinbase = self.tx.coinbase
+            store._dirty = True
 
-                if db_tx:
-                    db_tx.wallet_id = self.hdwallet.wallet_id
-
-            rolled_back = False
-            if not db_tx:
-                # seems dodgey
-                version = 4 if self.tx.network.name == "flux" else 1
-
-                new_tx = DbTransaction(
-                    wallet_id=self.hdwallet.wallet_id,
-                    version=version,
-                    txid=bytes.fromhex(self.tx.txid),
-                    block_height=self.tx.block_height,
-                    size=self.tx.size,
-                    confirmations=self.tx.confirmations,
-                    date=self.tx.date,
-                    fee=self.tx.fee,
-                    status=self.status,
-                    input_total=self.tx.input_total,
-                    output_total=self.tx.output_total,
-                    network_name=self.tx.network.name,
-                    raw=self.tx.rawtx,
-                    verified=self.tx.verified,
-                    account_id=self.account_id,
-                    coinbase=self.tx.coinbase,
-                    expiry_height=self.tx.expiry_height,
-                )
-                session.add(new_tx)
-                try:
-                    await session.commit()
-
-                except IntegrityError:
-                    _logger.debug("Rolled back")
-                    _logger.info(
-                        f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
-                    )
-                    await session.rollback()
-                    rolled_back = True
-
-                except Exception as e:  # pragma: no cover
-                    _logger.warning(f"Tx store failure tx: {e}")
-
-                txidn = new_tx.id
-
-            if db_tx or rolled_back:
-                if rolled_back:
-                    res = await session.scalars(
-                        select(DbTransaction).filter(
-                            DbTransaction.wallet_id == self.hdwallet.wallet_id,
-                            DbTransaction.txid == bytes.fromhex(self.tx.txid),
-                        )
-                    )
-                    db_tx = res.first()
-                    _logger.info(f"Found previously stored transaction: {self.tx.txid}")
-
-                txidn = db_tx.id
-                db_tx.block_height = (
-                    self.tx.block_height if self.tx.block_height else db_tx.block_height
-                )
-                db_tx.confirmations = (
-                    self.tx.confirmations
-                    if self.tx.confirmations
-                    else db_tx.confirmations
-                )
-                db_tx.date = self.tx.date if self.tx.date else db_tx.date
-                db_tx.fee = self.tx.fee if self.tx.fee else db_tx.fee
-                db_tx.status = self.status if self.status else db_tx.status
-                db_tx.input_total = (
-                    self.tx.input_total if self.tx.input_total else db_tx.input_total
-                )
-                db_tx.output_total = (
-                    self.tx.output_total if self.tx.output_total else db_tx.output_total
-                )
-                db_tx.network_name = (
-                    self.tx.network.name if self.tx.network.name else db_tx.network_name
-                )
-                db_tx.raw = self.tx.rawtx if self.tx.rawtx else db_tx.raw
-                db_tx.verified = self.tx.verified
-                db_tx.coinbase = self.tx.coinbase
-
-                await session.commit()
-
+            # Update/add inputs
+            existing_inputs = {inp.index_n: inp for inp in db_tx.inputs}
             for ti in self.tx.inputs:
-                res = await session.scalars(
-                    select(DbKey).filter_by(
-                        wallet_id=self.hdwallet.wallet_id, address=ti.address
-                    )
-                )
-                tx_key = res.first()
-
+                tx_key = store.get_key(address=ti.address)
                 key_id = None
-                if tx_key:
+                if tx_key and tx_key.wallet_id == self.hdwallet.wallet_id:
                     key_id = tx_key.id
                     tx_key.used = True
 
-                res = await session.scalars(
-                    select(DbTransactionInput).filter_by(
-                        transaction_id=txidn, index_n=ti.index_n
-                    )
-                )
-                tx_input = res.first()
-
-                if not tx_input:
+                if ti.index_n not in existing_inputs:
                     witnesses = int_to_varbyteint(len(ti.witnesses)) + b"".join(
                         [bytes(varstr(w)) for w in ti.witnesses]
                     )
-                    new_tx_item = DbTransactionInput(
-                        transaction_id=txidn,
-                        output_n=ti.output_n_int,
-                        key_id=key_id,
-                        value=ti.value,
-                        prev_txid=ti.prev_txid,
-                        index_n=ti.index_n,
-                        double_spend=ti.double_spend,
-                        script=ti.unlocking_script,
-                        script_type=ti.script_type,
-                        witness_type=ti.witness_type,
-                        sequence=ti.sequence,
-                        address=ti.address,
-                        witnesses=witnesses,
-                    )
-                    session.add(new_tx_item)
-                elif key_id:
-                    tx_input.key_id = key_id
-                    if ti.value:
-                        tx_input.value = ti.value
-                    if ti.prev_txid:
-                        tx_input.prev_txid = ti.prev_txid
-                    if ti.unlocking_script:
-                        tx_input.script = ti.unlocking_script
-
-                rolled_back = False
-                try:
-                    await session.commit()
-
-                except IntegrityError:
-                    _logger.debug("Rolled back")
-                    _logger.info(
-                        f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
-                    )
-                    await session.rollback()
-                    rolled_back = True
-
-                except Exception as e:  # pragma: no cover
-                    _logger.warning(f"Tx store failure tx: {e}")
-
-                if rolled_back and key_id:
-                    res = await session.scalars(
-                        select(DbTransactionInput).filter_by(
-                            transaction_id=txidn, index_n=ti.index_n
+                    db_tx.inputs.append(
+                        StoredTxInput(
+                            index_n=ti.index_n,
+                            output_n=ti.output_n_int,
+                            key_id=key_id,
+                            value=ti.value,
+                            prev_txid=ti.prev_txid,
+                            double_spend=ti.double_spend,
+                            script=ti.unlocking_script,
+                            script_type=ti.script_type,
+                            witness_type=ti.witness_type,
+                            sequence=ti.sequence,
+                            address=ti.address,
+                            witnesses=witnesses,
                         )
                     )
-                    tx_input = res.first()
-
+                elif key_id:
+                    tx_input = existing_inputs[ti.index_n]
                     tx_input.key_id = key_id
                     if ti.value:
                         tx_input.value = ti.value
@@ -933,99 +530,51 @@ class WalletTransaction:
                     if ti.unlocking_script:
                         tx_input.script = ti.unlocking_script
 
-                    await session.commit()
-
+            # Update/add outputs
+            existing_outputs = {out.output_n: out for out in db_tx.outputs}
             for to in self.tx.outputs:
-                res = await session.scalars(
-                    select(DbKey).filter_by(
-                        wallet_id=self.hdwallet.wallet_id, address=to.address
-                    )
-                )
-                tx_key = res.first()
+                tx_key = store.get_key(address=to.address)
                 key_id = None
-
-                if tx_key:
+                if tx_key and tx_key.wallet_id == self.hdwallet.wallet_id:
                     key_id = tx_key.id
                     tx_key.used = True
 
                 spent = to.spent
-                res = await session.scalars(
-                    select(DbTransactionOutput).filter_by(
-                        transaction_id=txidn, output_n=to.output_n
-                    )
-                )
-                tx_output = res.first()
-
-                if not tx_output:
-                    new_tx_item = DbTransactionOutput(
-                        transaction_id=txidn,
-                        output_n=to.output_n,
-                        key_id=key_id,
-                        address=to.address,
-                        value=to.value,
-                        spent=spent,
-                        script=to.lock_script,
-                        script_type=to.script_type,
-                    )
-                    session.add(new_tx_item)
-                elif key_id:
-                    tx_output.key_id = key_id
-                    tx_output.spent = spent if spent is not None else tx_output.spent
-
-                rolled_back = False
-                try:
-                    await session.commit()
-
-                except IntegrityError:
-                    _logger.debug("Rolled back")
-                    _logger.info(
-                        f"Rolling back this transaction, already stored for tx: {self.tx.txid}"
-                    )
-                    await session.rollback()
-                    rolled_back = True
-
-                except Exception as e:  # pragma: no cover
-                    _logger.warning(f"Tx store failure tx: {e}")
-
-                if rolled_back and key_id:
-                    res = await session.scalars(
-                        select(DbTransactionOutput).filter_by(
-                            transaction_id=txidn, output_n=to.output_n
+                if to.output_n not in existing_outputs:
+                    db_tx.outputs.append(
+                        StoredTxOutput(
+                            output_n=to.output_n,
+                            key_id=key_id,
+                            address=to.address,
+                            value=to.value,
+                            spent=spent if spent else False,
+                            script=to.lock_script,
+                            script_type=to.script_type,
                         )
                     )
-                    tx_output = res.first()
-
+                elif key_id:
+                    tx_output = existing_outputs[to.output_n]
                     tx_output.key_id = key_id
                     tx_output.spent = spent if spent is not None else tx_output.spent
-                    await session.commit()
 
         return txidn
 
     def info(self):
-        """
-        Print Wallet transaction information to standard output. Include send information.
-        """
+        """Print Wallet transaction information to standard output."""
         self.tx.info()
-
         print("Pushed to network: %s" % self.pushed)
         print("Wallet: %s" % self.hdwallet.name)
-
         if self.error:
             print("Errors: %s" % self.error)
-
         print("\n")
 
     async def export(self, skip_change=True):
         """
-        Export this transaction as list of tuples in the following format:
+        Export this transaction as list of tuples:
             (transaction_date, transaction_hash, in/out, addresses_in, addresses_out, value, fee)
 
-        A transaction with multiple inputs or outputs results in multiple tuples.
-
-        :param skip_change: Do not include outputs to own wallet (default). Please note: So if this is set to True, then an internal transfer is not exported.
-        :type skip_change: boolean
-
-        :return list of tuple:
+        :param skip_change: Do not include outputs to own wallet (default)
+        :return: list of tuple
         """
         mut_list = []
         wlt_addresslist = await self.hdwallet.addresslist()
@@ -1069,46 +618,3 @@ class WalletTransaction:
                 )
 
         return mut_list
-
-    # def save(self, filename=None):
-    #     """
-    #     Store transaction object as file, so it can be imported in fluxwallet later with the :func:`load` method.
-
-    #     :param filename: Location and name of file, leave empty to store transaction in fluxwallet data directory: .fluxwallet/<transaction_id.tx)
-    #     :type filename: str
-
-    #     :return:
-    #     """
-    #     if not filename:
-    #         p = Path(FW_DATA_DIR, "%s.tx" % self.txid)
-    #     else:
-    #         p = Path(filename)
-    #         if not p.parent or str(p.parent) == ".":
-    #             p = Path(FW_DATA_DIR, filename)
-
-    #     f = p.open("wb")
-    #     t = self.to_transaction()
-    #     pickle.dump(t, f)
-    #     f.close()
-
-    # def delete(self):
-    #     """
-    #     Delete this transaction from database.
-
-    #     WARNING: Results in incomplete wallets, transactions will NOT be automatically downloaded again when scanning or updating wallet. In normal situations only used to remove old unconfirmed transactions
-
-    #     :return int: Number of deleted transactions
-    #     """
-
-    #     session = self.hdwallet._session
-    #     txid = bytes.fromhex(self.txid)
-    #     tx_query = session.query(DbTransaction).filter_by(txid=txid)
-    #     tx = tx_query.scalar()
-    #     session.query(DbTransactionOutput).filter_by(transaction_id=tx.id).delete()
-    #     session.query(DbTransactionInput).filter_by(transaction_id=tx.id).delete()
-    #     session.query(DbKey).filter_by(latest_txid=txid).update(
-    #         {DbKey.latest_txid: None}
-    #     )
-    #     res = tx_query.delete()
-    #     self.hdwallet._commit()
-    #     return res

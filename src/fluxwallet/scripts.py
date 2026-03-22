@@ -23,7 +23,7 @@ from io import BytesIO
 import hashlib
 import logging
 
-from fluxwallet.config.config import SIGHASH_ALL
+from fluxwallet.config import SIGHASH_ALL
 from fluxwallet.config.opcodes import OP_N_CODES, op, opcodenames
 from fluxwallet.encoding import hash160, ripemd160
 from fluxwallet.keys import Key, Signature
@@ -232,7 +232,9 @@ class Script(object):
                     elif tc == 'signature':
                         command = self.signatures
                     elif tc == 'key':
-                        command = self.keys
+                        # BIP67: sort keys lexicographically for deterministic multisig scripts
+                        # BIP67: sort by compressed public key bytes for deterministic multisig
+                        command = sorted(self.keys, key=lambda k: k.public_byte if hasattr(k, 'public_byte') else k) if st == 'multisig' else self.keys
                     elif tc == 'op_n':
                         command = [sig_n_and_m.pop() + 80]
                     elif tc == 'redeemscript':
@@ -403,6 +405,8 @@ class Script(object):
                 if s.sigs_required > len(keys):
                     raise ScriptError("Number of signatures required (%d) is higher then number of keys (%d)" %
                                       (s.sigs_required, len(keys)))
+                if len(keys) > 15:
+                    raise ScriptError("Number of keys (%d) exceeds maximum of 15 for OP_CHECKMULTISIG" % len(keys))
                 if len(s.keys) != s.commands[-2] - 80:
                     raise ScriptError("%d keys found but %d keys expected" %
                                       (len(s.keys), s.commands[-2] - 80))

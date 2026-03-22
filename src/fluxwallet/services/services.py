@@ -30,19 +30,17 @@ import logging
 import secrets
 import time
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 
 import yarl
 
-from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
-
 from fluxwallet import services
 
 # from fluxwallet.blocks import Block
-from fluxwallet.config.config import (
+from fluxwallet.cache_store import CacheStore
+from fluxwallet.config import (
     BLOCK_COUNT_CACHE_TIME,
     DEFAULT_NETWORK,
     FW_DATA_DIR,
@@ -52,14 +50,6 @@ from fluxwallet.config.config import (
     SERVICE_MAX_ERRORS,
     TIMEOUT_REQUESTS,
     TYPE_TEXT,
-)
-from fluxwallet.db_cache import (
-    DbCache,
-    DbCacheAddress,
-    DbCacheBlock,
-    DbCacheTransaction,
-    DbCacheTransactionNode,
-    DbCacheVars,
 )
 from fluxwallet.encoding import int_to_varbyteint, to_bytes, varstr
 from fluxwallet.networks import Network
@@ -234,18 +224,6 @@ class Service(metaclass=SingletonNetwork):
         self.results_cache_n = 0
         self.ignore_priority = ignore_priority
         self.strict = strict
-        # if self.min_providers > 1:
-        #     self._blockcount = Service(
-        #         network=network, cache_uri=cache_uri
-        #     ).blockcount()
-        # else:
-        #     self._blockcount = self.blockcount()
-
-    # def __exit__(self):
-    #     try:
-    #         self.cache.session.close()
-    #     except Exception:
-    #         pass
 
     def _reset_results(self):
         self.results = {}
@@ -365,11 +343,11 @@ class Service(metaclass=SingletonNetwork):
                 db_addr = await self.cache.getaddress(address)
                 if (
                     db_addr
-                    and db_addr.last_block
-                    and db_addr.last_block >= await self.blockcount()
-                    and db_addr.balance
+                    and db_addr.get("last_block")
+                    and db_addr["last_block"] >= await self.blockcount()
+                    and db_addr.get("balance")
                 ):
-                    tot_balance += db_addr.balance
+                    tot_balance += db_addr["balance"]
                     addresslist.remove(address)
 
             balance: int = await self._provider_execute(
@@ -415,17 +393,11 @@ class Service(metaclass=SingletonNetwork):
             self.results_cache_n = len(utxos_cache)
 
             # Last updated block does not always include spent info...
-            # if db_addr and db_addr.last_block and db_addr.last_block >= self.blockcount():
-            #     return utxos_cache
             after_txid = utxos_cache[-1:][0]["txid"]
 
         utxos: list[dict] = await self._provider_execute(
             "getutxos", address, after_txid, limit
         )
-        # start raising errors
-
-        # if utxos is False:
-        #     raise ServiceError("Error when retrieving UTXO's")
 
         # Update cache_transactions_node
         tasks = []
@@ -520,7 +492,6 @@ class Service(metaclass=SingletonNetwork):
                 if tx and tx.txid not in cache_misses:
                     _logger.warning("Incorrect txid after parsing")
                     continue
-                    # tx.txid = txid
                 provider_txs.append(tx)
 
                 # what is this results thing?
@@ -577,8 +548,8 @@ class Service(metaclass=SingletonNetwork):
         if (
             not (
                 db_addr
-                and db_addr.last_block
-                and db_addr.last_block >= await self.blockcount()
+                and db_addr.get("last_block")
+                and db_addr["last_block"] >= await self.blockcount()
             )
             or not caching_enabled
         ):
@@ -705,19 +676,6 @@ class Service(metaclass=SingletonNetwork):
         :return int:
         """
 
-        # this method can only be called once at a time. Fetching the blockcount takes time,
-        # so we need to wait for the network to deliver the result (lock), then just use the
-        # cache for the next 3 seconds.
-
-        # since I've made the service a singleton per network (probably wrong), the
-        # cache for blockcount is kinda pointless, as we're not instantianting a new
-        # service on every scan. Should probably just make it a wallet property
-
-        # the way this worked prior was totally wrong. BLOCK_COUNT_CACHE_TIME had no
-        # effect as the cache was hardcoded to expire after 60 seconds not
-        # BLOCK_COUNT_CACHE_TIME. I noticed this as scans were using cached blockcount
-        # sometimes (blocks less than 60 sec apart)
-
         if self.wihin_blockcount_cache_time():
             return self._blockcount
         else:
@@ -729,13 +687,10 @@ class Service(metaclass=SingletonNetwork):
                 self._blockcount = await self._provider_execute("blockcount")
                 self._blockcount_update = time.monotonic()
 
-                # is this necessary? what is this?
-                # Store result in cache, not actually using this right now
+                # Store result in cache
                 if len(self.results) and list(self.results.keys())[0] != "caching":
                     await self.cache.store_blockcount(self._blockcount)
                     return self._blockcount
-
-        # return self._blockcount
 
     async def getblock(
         self,
@@ -824,11 +779,10 @@ class Service(metaclass=SingletonNetwork):
             if parse_transactions and self.min_providers <= 1:
                 order_n = (page - 1) * limit
                 for tx in block.transactions:
-                    self.cache.store_transaction(tx, order_n, commit=False)
+                    await self.cache.store_transaction(tx, order_n)
                     order_n += 1
-                self.cache.commit()
             self.complete = True if len(block.transactions) == block.tx_count else False
-            self.cache.store_block(block)
+            await self.cache.store_block(block)
         return block
 
     async def getrawblock(self, blockid: str | int):
@@ -873,11 +827,11 @@ class Service(metaclass=SingletonNetwork):
         addr_dict = {"address": address}
         addr_rec = await self.cache.getaddress(address)
 
-        if isinstance(addr_rec, DbCacheAddress):
-            addr_dict["balance"] = addr_rec.balance
-            addr_dict["last_block"] = addr_rec.last_block
-            addr_dict["n_txs"] = addr_rec.n_txs
-            addr_dict["n_utxos"] = addr_rec.n_utxos
+        if isinstance(addr_rec, dict):
+            addr_dict["balance"] = addr_rec.get("balance")
+            addr_dict["last_block"] = addr_rec.get("last_block")
+            addr_dict["n_txs"] = addr_rec.get("n_txs")
+            addr_dict["n_utxos"] = addr_rec.get("n_utxos")
 
         return addr_dict
 
@@ -931,7 +885,7 @@ class Service(metaclass=SingletonNetwork):
 
 class Cache:
     """
-    Store transaction, utxo and address information in database to increase speed and avoid duplicate calls to
+    Store transaction, utxo and address information in LMDB cache to increase speed and avoid duplicate calls to
     service providers.
 
     Once confirmed a transaction is immutable so we have to fetch it from a service provider only once. When checking
@@ -947,94 +901,81 @@ class Cache:
 
         :param network: Specify network used
         :type network: Network
-        :param db_uri: Database to use for caching
+        :param db_uri: Path for LMDB cache directory
         :type db_uri: str
         """
 
-        # self.session = None
-        # if SERVICE_CACHING_ENABLED:
-        #     self.cache = DbCache(db_uri)
-
         self.db_uri = db_uri
         self.network = network
-        self.cache: DbCache | None = None
+        self.cache: CacheStore | None = None
         self.cache_started = False
-
-    def __exit__(self):
-        try:
-            self.session.close()
-        except Exception:
-            pass
 
     async def cache_enabled(self) -> bool:
         """
-        Check if caching is enabled. Returns False if SERVICE_CACHING_ENABLED is False or no session is defined.
+        Check if caching is enabled. Returns False if SERVICE_CACHING_ENABLED is False or no cache is available.
 
         :return bool:
         """
         if not self.cache_started and SERVICE_CACHING_ENABLED:
-            self.cache = await DbCache.start(self.db_uri)
-            self.cache_started = True
+            try:
+                path = self.db_uri if self.db_uri else str(Path(FW_DATA_DIR, "cache.lmdb"))
+                self.cache = CacheStore(path)
+                self.cache_started = True
+            except Exception as e:
+                _logger.warning("Could not open CacheStore: %s" % e)
+                return False
 
-        if not SERVICE_CACHING_ENABLED or not self.cache.connection_possible:
+        if not SERVICE_CACHING_ENABLED or not self.cache:
             return False
 
         return True
 
-    # def commit(self):
-    #     """
-    #     Commit queries in self.session. Rollback if commit fails.
-
-    #     :return:
-    #     """
-    #     if not self.session:
-    #         return
-    #     try:
-    #         self.session.commit()
-    #     except Exception:
-    #         self.session.rollback()
-    #         raise
-
     @staticmethod
-    def _parse_db_transaction(db_tx: DbCacheTransaction):
-        # probably store this on provider or something
+    def _parse_cached_transaction(txid: bytes, tx_data: dict, nodes: list[dict]):
+        """Build a FluxTransaction from cached dicts."""
         t = FluxTransaction(
-            locktime=db_tx.locktime,
-            version=db_tx.version,
-            network=db_tx.network_name,
-            fee=db_tx.fee,
-            txid=db_tx.txid.hex(),
-            date=db_tx.date,
-            confirmations=db_tx.confirmations,
-            block_height=db_tx.block_height,
+            locktime=tx_data.get("locktime", 0),
+            version=tx_data.get("version", 1),
+            network=tx_data.get("network_name", ""),
+            fee=tx_data.get("fee", 0),
+            txid=txid.hex(),
+            date=datetime.fromisoformat(tx_data["date"]) if isinstance(tx_data.get("date"), str) else tx_data.get("date"),
+            confirmations=tx_data.get("confirmations", 0),
+            block_height=tx_data.get("block_height"),
             status="confirmed",
-            witness_type=db_tx.witness_type.value,
+            witness_type=tx_data.get("witness_type", "legacy"),
         )
 
-        for n in db_tx.nodes:
-            if n.is_input:
-                if n.ref_txid == b"\00" * 32:
+        for n in nodes:
+            if n.get("is_input"):
+                ref_txid = n.get("ref_txid", b"\x00" * 32)
+                if isinstance(ref_txid, str):
+                    ref_txid = bytes.fromhex(ref_txid)
+                if ref_txid == b"\x00" * 32:
                     t.coinbase = True
                 t.add_input(
-                    n.ref_txid.hex(),
-                    n.ref_index_n,
-                    unlocking_script=n.script,
-                    address=n.address,
-                    sequence=n.sequence,
-                    value=n.value,
-                    index_n=n.index_n,
-                    witnesses=n.witnesses,
+                    ref_txid.hex() if isinstance(ref_txid, bytes) else ref_txid,
+                    n.get("ref_index_n", 0),
+                    unlocking_script=n.get("script", b""),
+                    address=n.get("address", ""),
+                    sequence=n.get("sequence", 0xFFFFFFFF),
+                    value=n.get("value", 0),
+                    index_n=n.get("index_n", 0),
+                    witnesses=n.get("witnesses", b""),
                     strict=False,
                 )
             else:
+                ref_txid = n.get("ref_txid")
+                if isinstance(ref_txid, bytes):
+                    ref_txid = ref_txid.hex()
                 t.add_output(
-                    n.value,
-                    n.address,
-                    lock_script=n.script,
-                    spent=n.spent,
-                    output_n=n.index_n,
-                    spending_txid=None if not n.ref_txid else n.ref_txid.hex(),
-                    spending_index_n=n.ref_index_n,
+                    n.get("value", 0),
+                    n.get("address", ""),
+                    lock_script=n.get("script", b""),
+                    spent=n.get("spent"),
+                    output_n=n.get("index_n", 0),
+                    spending_txid=ref_txid,
+                    spending_index_n=n.get("ref_index_n"),
                     strict=False,
                 )
 
@@ -1045,139 +986,115 @@ class Cache:
         return t
 
     @test_cache
-    async def get_transaction(self, txid: bytes) -> GenericTransaction:
+    async def get_transaction(self, txid: bytes) -> GenericTransaction | None:
         """
-        Get transaction from cache. Returns False if not available
+        Get transaction from cache. Returns None if not available.
 
         :param txid: Transaction identification hash
         :type txid: bytes
 
         :return Transaction: A single Transaction object
         """
-        async with self.cache.get_session() as session:
-            res = await session.scalars(
-                select(DbCacheTransaction).filter_by(
-                    txid=txid, network_name=self.network.name
-                )
-            )
+        tx_data = self.cache.get_transaction(txid)
+        if not tx_data:
+            return None
 
-            db_tx = res.first()
+        # Only return if this tx belongs to our network
+        if tx_data.get("network_name") and tx_data["network_name"] != self.network.name:
+            return None
 
-            if not db_tx:
-                return False
+        nodes = self.cache.get_tx_nodes(txid)
 
-            await db_tx.awaitable_attrs.nodes
-
-        # ??? removed this
-        # db_tx.txid = txid
-
-        t = self._parse_db_transaction(db_tx)
+        t = self._parse_cached_transaction(txid, tx_data, nodes)
 
         if t.block_height:
-            t.confirmations = (await self.blockcount() - t.block_height) + 1
+            bc = await self.blockcount()
+            if bc:
+                t.confirmations = (bc - t.block_height) + 1
 
         return t
 
     @test_cache
-    async def getaddress(self, address: str) -> DbCacheAddress | None:
+    async def getaddress(self, address: str) -> dict | None:
         """
-        Get address information from cache, with links to transactions and utxo's and latest update information.
+        Get address information from cache.
 
         :param address: Address string
         :type address: str
 
-        :return DbCacheAddress: An address cache database object
+        :return dict: Address cache data or None
         """
-        async with self.cache.get_session() as session:
-            res = await session.scalars(
-                select(DbCacheAddress).filter_by(
-                    address=address, network_name=self.network.name
-                )
-            )
-
-        return res.first()
+        data = self.cache.get_address(address)
+        if not data:
+            return None
+        if data.get("network_name") and data["network_name"] != self.network.name:
+            return None
+        return data
 
     @test_cache
     async def get_transactions(
-        self, address: str, after_txid: bytes = b"", limit: int = MAX_TRANSACTIONS
+        self, address: str, after_tx_index: int = 0, limit: int = MAX_TRANSACTIONS
     ) -> list[GenericTransaction]:
         """
-        Get transactions from cache. Returns empty list if no transactions are found or caching is disabled.
+        Get transactions from cache for an address. Returns empty list if none found.
 
         :param address: Address string
         :type address: str
-        :param after_txid: Transaction ID of last known transaction. Only check for transactions after given tx id. Default: Leave empty to return all transaction. If used only provide a single address
-        :type after_txid: bytes
+        :param after_tx_index: Skip transactions before this index
+        :type after_tx_index: int
         :param limit: Maximum number of transactions to return
         :type limit: int
 
         :return list: List of Transaction objects
         """
         db_addr = await self.getaddress(address)
-
         if not db_addr:
             return []
 
-        async with self.cache.get_session() as session:
-            if after_txid:
-                res = await session.scalars(
-                    select(DbCacheTransaction).filter_by(
-                        txid=after_txid, network_name=self.network.name
-                    )
-                )
-                target_tx = res.first()
+        # Scan all cached transactions to find those referencing this address
+        # We iterate over all transactions and check their nodes for the address
+        txs_for_address = self._find_transactions_for_address(address)
 
-                if target_tx and db_addr.last_block and target_tx.block_height:
-                    res = await session.scalars(
-                        select(DbCacheTransaction)
-                        .join(DbCacheTransactionNode)
-                        .filter(
-                            DbCacheTransactionNode.address == address,
-                            DbCacheTransaction.block_height >= target_tx.block_height,
-                            DbCacheTransaction.block_height <= db_addr.last_block,
-                        )
-                        .order_by(
-                            DbCacheTransaction.block_height,
-                            DbCacheTransaction.order_n,
-                        )
-                    )
-                    db_txs = res.all()
-
-                    db_txs2 = []
-                    # this seems fucked, add breakpoint
-                    for d in db_txs:
-                        db_txs2.append(d)
-                        if d.txid == after_txid:
-                            db_txs2 = []
-                    db_txs = db_txs2
-                else:
-                    return []
-            else:
-                res = await session.scalars(
-                    select(DbCacheTransaction)
-                    .join(DbCacheTransactionNode)
-                    .filter(DbCacheTransactionNode.address == address)
-                    .order_by(
-                        DbCacheTransaction.block_height, DbCacheTransaction.order_n
-                    )
-                )
-                db_txs = res.all()
-
-            for db_tx in db_txs:
-                await db_tx.awaitable_attrs.nodes
+        if after_tx_index:
+            # Filter to transactions at or after the given index
+            txs_for_address = txs_for_address[after_tx_index:]
 
         txs: list[GenericTransaction] = []
-        for db_tx in db_txs:
-            t = self._parse_db_transaction(db_tx)
-
+        for txid, tx_data, nodes in txs_for_address:
+            t = self._parse_cached_transaction(txid, tx_data, nodes)
             if t:
                 if t.block_height:
-                    t.confirmations = (await self.blockcount() - t.block_height) + 1
+                    bc = await self.blockcount()
+                    if bc:
+                        t.confirmations = (bc - t.block_height) + 1
                 txs.append(t)
                 if len(txs) >= limit:
                     break
 
         return txs
+
+    def _find_transactions_for_address(self, address: str) -> list[tuple[bytes, dict, list[dict]]]:
+        """Scan cache for all transactions that have a node referencing the given address.
+
+        Returns list of (txid, tx_data, nodes) sorted by block_height then order_n.
+        """
+        results = []
+        # Iterate over all transactions in the LMDB store
+        with self.cache._env.begin(db=self.cache._db_transactions) as txn:
+            cursor = txn.cursor()
+            for raw_txid, raw_data in cursor:
+                tx_data = self.cache._decrypt(raw_data)
+                if tx_data.get("network_name") and tx_data["network_name"] != self.network.name:
+                    continue
+                nodes = self.cache.get_tx_nodes(raw_txid)
+                for node in nodes:
+                    if node.get("address") == address:
+                        results.append((raw_txid, tx_data, nodes))
+                        break
+
+        # Sort by block_height, then order_n
+        results.sort(key=lambda x: (x[1].get("block_height") or 0, x[1].get("order_n") or 0))
+        return results
 
     @test_cache
     async def getblocktransactions(
@@ -1198,20 +1115,23 @@ class Cache:
         n_from = (page - 1) * limit
         n_to = page * limit
 
-        async with self.cache.get_session() as session:
-            res = await session.scalars(
-                select(DbCacheTransaction).filter(
-                    DbCacheTransaction.block_height == height,
-                    DbCacheTransaction.order_n >= n_from,
-                    DbCacheTransaction.order_n < n_to,
-                )
-            )
-            db_txs = res.all()
+        # Scan transactions for those at the given block height
+        matching = []
+        with self.cache._env.begin(db=self.cache._db_transactions) as txn:
+            cursor = txn.cursor()
+            for raw_txid, raw_data in cursor:
+                tx_data = self.cache._decrypt(raw_data)
+                if tx_data.get("block_height") == height:
+                    order_n = tx_data.get("order_n", 0)
+                    if n_from <= order_n < n_to:
+                        nodes = self.cache.get_tx_nodes(raw_txid)
+                        matching.append((raw_txid, tx_data, nodes, order_n))
+
+        matching.sort(key=lambda x: x[3])
 
         txs: list[GenericTransaction] = []
-        for db_tx in db_txs:
-            t = self._parse_db_transaction(db_tx)
-            # why if here?
+        for raw_txid, tx_data, nodes, _ in matching:
+            t = self._parse_cached_transaction(raw_txid, tx_data, nodes)
             if t:
                 txs.append(t)
         return txs
@@ -1219,25 +1139,21 @@ class Cache:
     @test_cache
     async def getrawtransaction(self, txid: bytes) -> str | None:
         """
-        Get a raw transaction string from the database cache if available
+        Get a raw transaction string from cache if available.
 
         :param txid: Transaction identification hash
         :type txid: bytes
 
         :return str: Raw transaction as hexstring
         """
-        async with self.cache.get_session() as session:
-            res = await session.scalars(
-                select(DbCacheTransaction).filter_by(
-                    txid=txid, network_name=self.network.name
-                )
-            )
-            tx = res.first()
+        tx_data = self.cache.get_transaction(txid)
+        if not tx_data:
+            return None
+        if tx_data.get("network_name") and tx_data["network_name"] != self.network.name:
+            return None
 
-        if not tx:
-            return
-
-        t = self._parse_db_transaction(tx)
+        nodes = self.cache.get_tx_nodes(txid)
+        t = self._parse_cached_transaction(txid, tx_data, nodes)
         return t.raw_hex()
 
     @test_cache
@@ -1245,7 +1161,7 @@ class Cache:
         self, address: str, after_txid: bytes | None = None
     ) -> list[dict]:
         """
-        Get list of unspent outputs (UTXO's) for specified address from database cache.
+        Get list of unspent outputs (UTXO's) for specified address from cache.
 
         Sorted from old to new, so highest number of confirmations first.
 
@@ -1256,50 +1172,36 @@ class Cache:
 
         :return dict: UTXO's per address
         """
-        async with self.cache.get_session() as session:
-            db_utxos = await session.execute(
-                select(
-                    DbCacheTransactionNode.spent,
-                    DbCacheTransactionNode.index_n,
-                    DbCacheTransactionNode.value,
-                    DbCacheTransaction.confirmations,
-                    DbCacheTransaction.block_height,
-                    DbCacheTransaction.fee,
-                    DbCacheTransaction.date,
-                    DbCacheTransaction.txid,
-                )
-                .join(DbCacheTransaction.nodes)
-                .order_by(DbCacheTransaction.block_height, DbCacheTransaction.order_n)
-                .filter(
-                    DbCacheTransactionNode.address == address,
-                    DbCacheTransactionNode.is_input == False,
-                    DbCacheTransaction.network_name == self.network.name,
-                )
-            )
+        # Find all transactions with outputs for this address
+        txs_for_address = self._find_transactions_for_address(address)
 
         utxos: list[dict] = []
-        for db_utxo in db_utxos:
-            if db_utxo.spent is False:
-                utxos.append(
-                    {
-                        "address": address,
-                        "txid": db_utxo.txid.hex(),
-                        "confirmations": db_utxo.confirmations,
-                        "output_n": db_utxo.index_n,
-                        "input_n": 0,
-                        "block_height": db_utxo.block_height,
-                        "fee": db_utxo.fee,
-                        "size": 0,
-                        "value": db_utxo.value,
-                        "script": "",
-                        "date": db_utxo.date,
-                    }
-                )
-            elif db_utxo.spent is None:
-                return utxos
+        for txid_bytes, tx_data, nodes in txs_for_address:
+            for node in nodes:
+                if node.get("is_input") or node.get("address") != address:
+                    continue
 
-            if db_utxo.txid == after_txid:
-                # this makes no sense
+                if node.get("spent") is False:
+                    utxos.append(
+                        {
+                            "address": address,
+                            "txid": txid_bytes.hex(),
+                            "confirmations": tx_data.get("confirmations", 0),
+                            "output_n": node.get("index_n", 0),
+                            "input_n": 0,
+                            "block_height": tx_data.get("block_height"),
+                            "fee": tx_data.get("fee", 0),
+                            "size": 0,
+                            "value": node.get("value", 0),
+                            "script": "",
+                            "date": tx_data.get("date"),
+                        }
+                    )
+                elif node.get("spent") is None:
+                    # Unknown spent status, stop here
+                    return utxos
+
+            if txid_bytes == after_txid:
                 utxos = []
 
         return utxos
@@ -1308,8 +1210,6 @@ class Cache:
     async def estimatefee(self, blocks) -> int | None:
         """
         Get fee estimation from cache for confirmation within specified amount of blocks.
-
-        Stored in cache in three groups: low, medium and high fees.
 
         :param blocks: Expected confirmation time in blocks.
         :type blocks: int
@@ -1323,76 +1223,80 @@ class Cache:
         else:
             varname = "fee_low"
 
-        async with self.cache.get_session() as session:
-            res = await session.scalars(
-                select(DbCacheVars)
-                .filter_by(varname=varname, network_name=self.network.name)
-                .filter(DbCacheVars.expires > datetime.now())
-            )
-
-        if dbvar := res.first():
-            return int(dbvar.value)
+        value = self.cache.get_var(varname, self.network.name)
+        if value:
+            return int(value)
+        return None
 
     @test_cache
     async def blockcount(self, never_expires=False) -> int | None:
         """
         Get number of blocks on the current network from cache if recent data is available.
 
-        :param never_expires: Always return latest blockcount found. Can be used to avoid return to old blocks if service providers are not up-to-date.
+        :param never_expires: Always return latest blockcount found.
         :type never_expires: bool
 
         :return int:
         """
-        async with self.cache.get_session() as session:
-            stmt = select(DbCacheVars).filter_by(
-                varname="blockcount", network_name=self.network.name
-            )
-            if not never_expires:
-                stmt = stmt.filter(DbCacheVars.expires > datetime.now())
+        # get_var already handles TTL expiration; for never_expires we need raw access
+        if never_expires:
+            # Read directly, bypassing TTL check
+            with self.cache._env.begin(db=self.cache._db_vars) as txn:
+                raw = txn.get(self.cache._var_key("blockcount", self.network.name))
+            if raw is None:
+                return 0
+            import msgpack
+            data = self.cache._decrypt(raw)
+            return int(data.get("value", 0))
 
-            res = await session.scalars(stmt)
-
-        if dbvar := res.first():
-            return int(dbvar.value)
-        else:
-            return 0
+        value = self.cache.get_var("blockcount", self.network.name)
+        if value:
+            return int(value)
+        return 0
 
     @test_cache
     async def getblock(self, blockid: int | str) -> Block | None:
         """
-        Get specific block from database cache.
+        Get specific block from cache.
 
         :param blockid: Block height or block hash
         :type blockid: int, str
 
         :return Block:
         """
-        async with self.cache.get_session() as session:
-            stmt = select(DbCacheBlock)
-
-            if isinstance(blockid, int):
-                stmt = stmt.where(height=blockid, network_name=self.network.name)
-            else:
-                stmt = stmt.where(block_hash=to_bytes(blockid))
-
-            res = await session.scalars(stmt)
-            block = res.first()
-
-        if not block:
-            return
+        if isinstance(blockid, int):
+            block_data = self.cache.get_block(blockid)
+            if not block_data:
+                return None
+            if block_data.get("network_name") and block_data["network_name"] != self.network.name:
+                return None
+        else:
+            # Search by block hash - scan blocks
+            block_data = None
+            target_hash = to_bytes(blockid)
+            # Scan is acceptable here; blocks DB is small
+            with self.cache._env.begin(db=self.cache._db_blocks) as txn:
+                cursor = txn.cursor()
+                for _, raw in cursor:
+                    data = self.cache._decrypt(raw)
+                    if data.get("block_hash") == target_hash:
+                        block_data = data
+                        break
+            if not block_data:
+                return None
 
         b = Block(
-            block_hash=block.block_hash,
-            height=block.height,
-            network=block.network_name,
-            merkle_root=block.merkle_root,
-            time=block.time,
-            nonce=block.nonce,
-            version=block.version,
-            prev_block=block.prev_block,
-            bits=block.bits,
+            block_hash=block_data.get("block_hash"),
+            height=block_data.get("height"),
+            network=block_data.get("network_name"),
+            merkle_root=block_data.get("merkle_root"),
+            time=block_data.get("time"),
+            nonce=block_data.get("nonce"),
+            version=block_data.get("version"),
+            prev_block=block_data.get("prev_block"),
+            bits=block_data.get("bits"),
         )
-        b.tx_count = block.tx_count
+        b.tx_count = block_data.get("tx_count", 0)
         _logger.info("Retrieved block with height %d from cache" % b.height)
         return b
 
@@ -1406,34 +1310,28 @@ class Cache:
 
         :return:
         """
-        async with self.cache.get_session() as session:
-            dbvar = DbCacheVars(
-                varname="blockcount",
-                network_name=self.network.name,
-                value=str(blockcount),
-                type="int",
-                expires=datetime.now() + timedelta(seconds=60),
-            )
-            await session.merge(dbvar)
-            await session.commit()
+        self.cache.put_var(
+            "blockcount",
+            self.network.name,
+            str(blockcount),
+            expires=datetime.now(timezone.utc) + timedelta(seconds=60),
+        )
 
     @test_cache
     async def store_transaction(
         self, t: GenericTransaction, order_n: int | None = None
     ):
         """
-        Store transaction in cache. Use order number to determine order in a block
+        Store transaction in cache.
 
         :param t: Transaction
         :type t: Transaction
         :param order_n: Order in block
         :type order_n: int
-        :param commit: Commit transaction to database. Default is True. Can be disabled if a larger number of transactions are added to cache, so you can commit outside this method.
-        :type commit: bool
 
         :return:
         """
-        # Only store complete and confirmed transaction in cache
+        # Only store complete and confirmed transactions
         if not t.txid:  # pragma: no cover
             _logger.info("Caching failure tx: Missing transaction hash")
             return
@@ -1445,132 +1343,93 @@ class Cache:
         elif not t.coinbase and [i for i in t.inputs if not i.value]:
             _logger.info("Caching failure tx: One the transaction inputs has value 0")
             return
-        # TODO: Check if inputs / outputs are complete? script, value, prev_txid, sequence, output/input_n
 
         txid = bytes.fromhex(t.txid)
 
-        async with self.cache.get_session() as session:
-            res = await session.scalars(
-                select(DbCacheTransaction.txid).where(DbCacheTransaction.txid == txid)
-            )
-            found = res.first()
+        # Skip if already cached
+        if self.cache.get_transaction(txid):
+            return
 
-            # breakpoint()
-            if found:
+        tx_data = {
+            "date": t.date.isoformat() if isinstance(t.date, datetime) else t.date,
+            "confirmations": t.confirmations,
+            "block_height": t.block_height,
+            "network_name": t.network.name,
+            "fee": t.fee,
+            "order_n": order_n,
+            "version": t.version_int,
+            "locktime": t.locktime,
+            "witness_type": t.witness_type if isinstance(t.witness_type, str) else t.witness_type.value,
+            "expiry_height": t.expiry_height,
+        }
+        self.cache.put_transaction(txid, tx_data)
+
+        for i in t.inputs:
+            if (
+                i.value is None or i.address is None or i.output_n is None
+            ):  # pragma: no cover
+                _logger.info(
+                    "Caching failure tx: Input value, address or output_n missing"
+                )
                 return
 
-            new_tx = DbCacheTransaction(
-                txid=txid,
-                date=t.date,
-                confirmations=t.confirmations,
-                block_height=t.block_height,
-                network_name=t.network.name,
-                fee=t.fee,
-                order_n=order_n,
-                version=t.version_int,
-                locktime=t.locktime,
-                witness_type=t.witness_type,
-                expiry_height=t.expiry_height,
+            witnesses = int_to_varbyteint(len(i.witnesses)) + b"".join(
+                [bytes(varstr(w)) for w in i.witnesses]
             )
-            session.add(new_tx)
 
-            for i in t.inputs:
-                if (
-                    i.value is None or i.address is None or i.output_n is None
-                ):  # pragma: no cover
-                    _logger.info(
-                        "Caching failure tx: Input value, address or output_n missing"
-                    )
-                    return
+            node_data = {
+                "address": i.address,
+                "value": i.value,
+                "ref_txid": i.prev_txid if isinstance(i.prev_txid, bytes) else bytes.fromhex(i.prev_txid),
+                "ref_index_n": i.output_n_int,
+                "script": i.unlocking_script if isinstance(i.unlocking_script, bytes) else bytes(i.unlocking_script) if i.unlocking_script else b"",
+                "sequence": i.sequence,
+                "witnesses": witnesses,
+            }
+            self.cache.put_tx_node(txid, i.index_n, True, node_data)
 
-                witnesses = int_to_varbyteint(len(i.witnesses)) + b"".join(
-                    [bytes(varstr(w)) for w in i.witnesses]
-                )
-
-                new_node = DbCacheTransactionNode(
-                    txid=txid,
-                    address=i.address,
-                    index_n=i.index_n,
-                    value=i.value,
-                    is_input=True,
-                    ref_txid=i.prev_txid,
-                    ref_index_n=i.output_n_int,
-                    script=i.unlocking_script,
-                    sequence=i.sequence,
-                    witnesses=witnesses,
-                )
-                session.add(new_node)
-
-            for o in t.outputs:
-                if (
-                    o.value is None or o.address is None or o.output_n is None
-                ):  # pragma: no cover
-                    _logger.info(
-                        "Caching failure tx: Output value, address or output_n missing"
-                    )
-                    return
-
-                new_node = DbCacheTransactionNode(
-                    txid=txid,
-                    address=o.address,
-                    index_n=o.output_n,
-                    value=o.value,
-                    is_input=False,
-                    spent=o.spent,
-                    ref_txid=None
-                    if not o.spending_txid
-                    else bytes.fromhex(o.spending_txid),
-                    ref_index_n=o.spending_index_n,
-                    script=o.lock_script,
-                )
-                session.add(new_node)
-
-            try:
-                await session.commit()
-                _logger.info(f"Added transaction {t.txid} to cache")
-
-            except IntegrityError:
+        for o in t.outputs:
+            if (
+                o.value is None or o.address is None or o.output_n is None
+            ):  # pragma: no cover
                 _logger.info(
-                    f"Rolling back this transaction, already stored for tx: {txid}"
+                    "Caching failure tx: Output value, address or output_n missing"
                 )
-                await session.rollback()
+                return
 
-            except Exception as e:  # pragma: no cover
-                _logger.warning(f"Caching failure tx: {e}")
+            node_data = {
+                "address": o.address,
+                "value": o.value,
+                "spent": o.spent,
+                "ref_txid": (
+                    None
+                    if not o.spending_txid
+                    else (bytes.fromhex(o.spending_txid) if isinstance(o.spending_txid, str) else o.spending_txid)
+                ),
+                "ref_index_n": o.spending_index_n,
+                "script": o.lock_script if isinstance(o.lock_script, bytes) else bytes(o.lock_script) if o.lock_script else b"",
+            }
+            self.cache.put_tx_node(txid, o.output_n, False, node_data)
+
+        _logger.info(f"Added transaction {t.txid} to cache")
 
     @test_cache
     async def store_utxo(self, txid: str, index_n: int):
         """
-        Store utxo in cache. Updates only known transaction outputs for transactions which are fully cached
+        Mark a transaction output as unspent in cache.
 
         :param txid: Transaction ID
         :type txid: str
         :param index_n: Index number of output
         :type index_n: int
-        :param commit: Commit transaction to database. Default is True. Can be disabled if a larger number of transactions are added to cache, so you can commit outside this method.
-        :type commit: bool
 
         :return:
         """
-        txid = bytes.fromhex(txid)
-
-        async with self.cache.get_session() as session:
-            result = await session.execute(
-                update(DbCacheTransactionNode)
-                .filter(
-                    DbCacheTransactionNode.txid == txid,
-                    DbCacheTransactionNode.index_n == index_n,
-                    DbCacheTransactionNode.is_input == False,
-                )
-                .values(spent=False)
-            )
-
-            try:
-                await session.commit()
-            except Exception as e:  # pragma: no cover
-                _logger.warning(
-                    "Caching failure utxo %s:%d: %s" % (txid.hex(), index_n, e)
-                )
+        txid_bytes = bytes.fromhex(txid)
+        node = self.cache.get_tx_node(txid_bytes, index_n, False)
+        if node:
+            node["spent"] = False
+            self.cache.put_tx_node(txid_bytes, index_n, False, node)
 
     @test_cache
     async def store_address(
@@ -1584,106 +1443,82 @@ class Cache:
         last_tx_index: int | None = None,
     ):
         """
-               Store address information in cache
+        Store address information in cache.
 
-               :param address: Address string
-               :type address: str
-               :param last_block: Number or last block retrieved from service provider. For instance if address contains a large number of transactions and they will be retrieved in more then one request.
-               :type last_block: int
-               :param balance: Total balance of address in sathosis, or smallest network detominator
-               :type balance: int
-               :param n_utxos: Total number of UTXO's for this address
-               :type n_utxos: int
-               :param txs_complete: True if all transactions for this address are added to cache
-               :type txs_complete: bool
-               :param last_txid: Transaction ID of last transaction downloaded from blockchain
-               :type last_txid: bytes
+        :param address: Address string
+        :type address: str
+        :param last_block: Number of last block retrieved
+        :type last_block: int
+        :param balance: Total balance of address in satoshis
+        :type balance: int
+        :param n_utxos: Total number of UTXO's for this address
+        :type n_utxos: int
+        :param txs_complete: True if all transactions for this address are cached
+        :type txs_complete: bool
+        :param last_txid: Transaction ID of last downloaded transaction
+        :type last_txid: bytes
+        :param last_tx_index: Index of last transaction
+        :type last_tx_index: int
 
-        .       :return:
+        :return:
         """
         n_txs = None
-        async with self.cache.get_session() as session:
-            if txs_complete:
-                res = await session.scalars(
-                    select(DbCacheTransaction)
-                    .join(DbCacheTransactionNode)
-                    .filter(DbCacheTransactionNode.address == address)
-                )
-                n_txs = len(res.all())
 
-                if n_utxos is None:
-                    n_utxos = await session.scalars(
-                        select(func.count(DbCacheTransactionNode.txid)).where(
-                            DbCacheTransactionNode.address == address,
-                            DbCacheTransactionNode.spent.is_(False),
-                            DbCacheTransactionNode.is_input.is_(False),
-                        )
-                    )
-                    if await session.scalars(
-                        select(func.count(DbCacheTransactionNode.txid)).where(
-                            DbCacheTransactionNode.address == address,
-                            DbCacheTransactionNode.spent.is_(None),
-                            DbCacheTransactionNode.is_input.is_(False),
-                        )
-                    ):
-                        n_utxos = None
+        if txs_complete:
+            # Count transactions and utxos for this address by scanning cache
+            txs_for_address = self._find_transactions_for_address(address)
+            n_txs = len(txs_for_address)
 
-                if not balance:
-                    res = await session.execute(
-                        select(
-                            DbCacheTransactionNode.is_input,
-                            func.sum(DbCacheTransactionNode.value),
-                        )
-                        .filter(DbCacheTransactionNode.address == address)
-                        .group_by(DbCacheTransactionNode.is_input)
-                    )
-                    plusmin = res.all()
+            if n_utxos is None:
+                unspent_count = 0
+                has_unknown_spent = False
+                for _, _, nodes in txs_for_address:
+                    for node in nodes:
+                        if node.get("is_input") or node.get("address") != address:
+                            continue
+                        if node.get("spent") is False:
+                            unspent_count += 1
+                        elif node.get("spent") is None:
+                            has_unknown_spent = True
+                n_utxos = None if has_unknown_spent else unspent_count
 
-                    # this could really use some explaining
-                    balance = (
-                        0
-                        if not plusmin
-                        else sum([(-p[1] if p[0] else p[1]) for p in plusmin])
-                    )
+            if not balance:
+                # Calculate balance from inputs and outputs
+                total_in = 0
+                total_out = 0
+                for _, _, nodes in txs_for_address:
+                    for node in nodes:
+                        if node.get("address") != address:
+                            continue
+                        if node.get("is_input"):
+                            total_in += node.get("value", 0)
+                        else:
+                            total_out += node.get("value", 0)
+                balance = total_out - total_in
 
-            db_addr = await self.getaddress(address)
+        existing = await self.getaddress(address)
 
-            # this seems ridiculous
-            new_address = DbCacheAddress(
-                address=address,
-                network_name=self.network.name,
-                last_block=last_block
-                if last_block
-                else getattr(db_addr, "last_block", None),
-                balance=balance
-                if balance is not None
-                else getattr(db_addr, "balance", None),
-                n_utxos=n_utxos
-                if n_utxos is not None
-                else getattr(db_addr, "n_utxos", None),
-                n_txs=n_txs if n_txs is not None else getattr(db_addr, "n_txs", None),
-                last_txid=last_txid
+        addr_data = {
+            "network_name": self.network.name,
+            "last_block": last_block if last_block else (existing.get("last_block") if existing else None),
+            "balance": balance if balance is not None else (existing.get("balance") if existing else None),
+            "n_utxos": n_utxos if n_utxos is not None else (existing.get("n_utxos") if existing else None),
+            "n_txs": n_txs if n_txs is not None else (existing.get("n_txs") if existing else None),
+            "last_txid": (last_txid.hex() if isinstance(last_txid, bytes) else last_txid)
                 if last_txid is not None
-                else getattr(db_addr, "last_txid", None),
-                last_tx_index=last_tx_index
-                if last_tx_index is not None
-                else getattr(db_addr, "last_tx_index", None),
-            )
-
-            await session.merge(new_address)
-            try:
-                await session.commit()
-            except Exception as e:  # pragma: no cover
-                _logger.warning("Caching failure addr: %s" % e)
+                else (existing.get("last_txid") if existing else None),
+            "last_tx_index": last_tx_index if last_tx_index is not None else (existing.get("last_tx_index") if existing else None),
+        }
+        self.cache.put_address(address, addr_data)
 
     @test_cache
     async def store_estimated_fee(self, blocks: int, fee: int):
         """
-        Store estimated fee retrieved from service providers in cache.
+        Store estimated fee in cache.
 
         :param blocks: Confirmation within x blocks
         :type blocks: int
-        :param fee: Estimated fee in Sathosis
+        :param fee: Estimated fee in satoshis
         :type fee: int
 
         :return:
@@ -1694,30 +1529,25 @@ class Cache:
             varname = "fee_medium"
         else:
             varname = "fee_low"
-        dbvar = DbCacheVars(
-            varname=varname,
-            network_name=self.network.name,
-            value=str(fee),
-            type="int",
-            expires=datetime.now() + timedelta(seconds=600),
-        )
 
-        async with self.cache.get_session() as session:
-            await session.merge(dbvar)
-            await session.commit()
+        self.cache.put_var(
+            varname,
+            self.network.name,
+            str(fee),
+            expires=datetime.now(timezone.utc) + timedelta(seconds=600),
+        )
 
     @test_cache
     async def store_block(self, block: Block):
         """
-        Store block in cache database
+        Store block in cache.
 
         :param block: Block
         :type block: Block
 
         :return:
         """
-
-        # this genesis block thing seems fucked
+        # Genesis block exception
         if (
             not (
                 block.height
@@ -1734,22 +1564,17 @@ class Cache:
             _logger.info("Caching failure block: incomplete data")
             return
 
-        new_block = DbCacheBlock(
-            block_hash=block.block_hash,
-            height=block.height,
-            network_name=self.network.name,
-            version=block.version_int,
-            prev_block=block.prev_block,
-            bits=block.bits_int,
-            merkle_root=block.merkle_root,
-            nonce=block.nonce_int,
-            time=block.time,
-            tx_count=block.tx_count,
-        )
-        async with self.cache.get_session() as session:
-            await session.merge(new_block)
-
-            try:
-                await session.commit()
-            except Exception as e:  # pragma: no cover
-                _logger.warning("Caching failure block: %s" % e)
+        block_data = {
+            "block_hash": block.block_hash,
+            "network_name": self.network.name,
+            "version": block.version_int,
+            "prev_block": block.prev_block,
+            "bits": block.bits_int,
+            "merkle_root": block.merkle_root,
+            "nonce": block.nonce_int,
+            "time": block.time,
+            "tx_count": block.tx_count,
+            "height": block.height,
+        }
+        self.cache.put_block(block.height, block_data)
+        _logger.info("Stored block %d in cache" % block.height)

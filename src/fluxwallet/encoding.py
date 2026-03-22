@@ -26,7 +26,7 @@ from copy import deepcopy
 
 import logging
 
-from fluxwallet.config.config import TYPE_TEXT
+from fluxwallet.config import TYPE_TEXT
 
 _logger = logging.getLogger(__name__)
 
@@ -617,7 +617,8 @@ def addr_base58_to_pubkeyhash(address, as_hex=False):
     check = address[-4:]
     pkh = address[:-4]
     checksum = double_sha256(pkh)[0:4]
-    if check != checksum:
+    import hmac as _hmac
+    if not _hmac.compare_digest(check, checksum):
         raise ValueError("Invalid address, checksum incorrect")
     if as_hex:
         return pkh.hex()[2:]
