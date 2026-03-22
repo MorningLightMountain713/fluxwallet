@@ -19,6 +19,7 @@
 #
 from __future__ import annotations
 
+import collections.abc
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -29,7 +30,7 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
@@ -38,7 +39,7 @@ import yarl
 
 from fluxwallet import services
 
-# from fluxwallet.blocks import Block
+from fluxwallet.blocks import Block
 from fluxwallet.cache_store import CacheStore
 from fluxwallet.config import (
     BLOCK_COUNT_CACHE_TIME,
@@ -61,21 +62,22 @@ from fluxwallet.transactions import (
 _logger = logging.getLogger(__name__)
 
 
-def test_cache(f):
+def test_cache(f: Callable[..., collections.abc.Coroutine[None, None, FluxTransaction | list[FluxTransaction] | dict[str, str | int | None] | list[dict[str, str | int | None]] | str | int | bool | None]]) -> Callable[..., collections.abc.Coroutine[None, None, FluxTransaction | list[FluxTransaction] | dict[str, str | int | None] | list[dict[str, str | int | None]] | str | int | bool | None]]:
     @wraps(f)
-    async def inner(ref: Cache, *args, **kwargs):
+    async def inner(ref: Cache, *args: str | int | bytes | bool | None, **kwargs: str | int | bytes | bool | None) -> FluxTransaction | list[FluxTransaction] | dict[str, str | int | None] | list[dict[str, str | int | None]] | str | int | bool | None:
         if await ref.cache_enabled():
             return await f(ref, *args, **kwargs)
+        return None
 
     return inner
 
 
 class SingletonNetwork(type):
-    _instances = {}
+    _instances: dict[tuple[str | Network, bool], Service] = {}
 
-    def __call__(cls, *args, **kwargs):
-        network = kwargs["network"]
-        key = (network, kwargs.get("strict", False))
+    def __call__(cls, *args: str | int | bool | list[str] | None, **kwargs: str | int | bool | list[str] | Network | None) -> Service:
+        network: str | Network = kwargs["network"]
+        key: tuple[str | Network, bool] = (network, kwargs.get("strict", False))
 
         if key not in cls._instances:
             cls._instances[key] = super().__call__(*args, **kwargs)
@@ -84,11 +86,11 @@ class SingletonNetwork(type):
 
 
 class ServiceError(Exception):
-    def __init__(self, msg=""):
-        self.msg = msg
+    def __init__(self, msg: str = "") -> None:
+        self.msg: str = msg
         _logger.error(msg)
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.msg
 
 
@@ -108,14 +110,14 @@ class Service(metaclass=SingletonNetwork):
         network: str | Network = DEFAULT_NETWORK,
         min_providers: int = 1,
         max_providers: int = 1,
-        providers: list | None = None,
+        providers: list[str] | None = None,
         timeout: int = TIMEOUT_REQUESTS,
         cache_uri: str | None = None,
         ignore_priority: bool = False,
-        exclude_providers: list | None = None,
+        exclude_providers: list[str] | None = None,
         max_errors: int = SERVICE_MAX_ERRORS,
         strict: bool = True,
-    ):
+    ) -> None:
         """
         Create a service object for the specified network. By default, the object connect to 1 service provider, but you
         can specify a list of providers or a minimum or maximum number of providers.
@@ -225,13 +227,13 @@ class Service(metaclass=SingletonNetwork):
         self.ignore_priority = ignore_priority
         self.strict = strict
 
-    def _reset_results(self):
+    def _reset_results(self) -> None:
         self.results = {}
         self.errors = {}
         self.complete = None
         self.resultcount = 0
 
-    async def _provider_execute(self, method: str, *arguments):
+    async def _provider_execute(self, method: str, *arguments: str | int | bool | list[str]) -> FluxTransaction | list[FluxTransaction] | AsyncGenerator[list[FluxTransaction], None] | dict[str, str | int | bool | None] | list[dict[str, str | int | bool | None]] | str | int | bool:
         self._reset_results()
 
         provider_lst = [
@@ -364,7 +366,7 @@ class Service(metaclass=SingletonNetwork):
 
     async def getutxos(
         self, address: str, after_txid: str = "", limit: int = MAX_TRANSACTIONS
-    ):
+    ) -> list[dict[str, str | int | None]]:
         """
         Get list of unspent outputs (UTXO's) for specified address.
 
@@ -416,7 +418,7 @@ class Service(metaclass=SingletonNetwork):
 
     async def getutxos_multi(
         self, addresslist: list[str], limit: int = 0
-    ) -> list[dict]:
+    ) -> list[dict[str, str | int]]:
         """Get UTXOs for multiple addresses in a single API call.
 
         :param addresslist: List of address strings
@@ -502,7 +504,7 @@ class Service(metaclass=SingletonNetwork):
 
     async def get_transactions_by_address(
         self, address: str, after_tx_index: int = 0, limit: int = MAX_TRANSACTIONS
-    ) -> Iterator[list[FluxTransaction]]:
+    ) -> AsyncGenerator[list[FluxTransaction], None]:
         """
         Get all transactions for specified address.
 
@@ -600,7 +602,7 @@ class Service(metaclass=SingletonNetwork):
 
         return await self._provider_execute("getrawtransaction", txid)
 
-    async def sendrawtransaction(self, rawtx: str) -> dict:
+    async def sendrawtransaction(self, rawtx: str) -> dict[str, str]:
         """
         Push a raw transaction to the network
 
@@ -611,7 +613,7 @@ class Service(metaclass=SingletonNetwork):
         """
         return await self._provider_execute("sendrawtransaction", rawtx)
 
-    async def estimatefee(self, blocks: int = 3, priority: str = ""):
+    async def estimatefee(self, blocks: int = 3, priority: str = "") -> int:
         """
         Estimate fee per kilobyte for a transaction for this network with expected confirmation within a certain
         amount of blocks
@@ -659,7 +661,7 @@ class Service(metaclass=SingletonNetwork):
         self._blockcount = blockcount
         await self.cache.store_blockcount(blockcount)
 
-    def wihin_blockcount_cache_time(self) -> int | None:
+    def wihin_blockcount_cache_time(self) -> bool:
         now = time.monotonic()
 
         if self._blockcount_update + BLOCK_COUNT_CACHE_TIME < now:
@@ -785,7 +787,7 @@ class Service(metaclass=SingletonNetwork):
             await self.cache.store_block(block)
         return block
 
-    async def getrawblock(self, blockid: str | int):
+    async def getrawblock(self, blockid: str | int) -> str:
         """
         Get raw block as hexadecimal string for block with specified hash or block height.
 
@@ -799,7 +801,7 @@ class Service(metaclass=SingletonNetwork):
         """
         return await self._provider_execute("getrawblock", blockid)
 
-    async def mempool(self, txid: str = "") -> list:
+    async def mempool(self, txid: str = "") -> list[str]:
         """
         Get list of all transaction IDs in the current mempool
 
@@ -813,7 +815,7 @@ class Service(metaclass=SingletonNetwork):
         """
         return await self._provider_execute("mempool", txid)
 
-    async def getcacheaddressinfo(self, address: str) -> dict[str, str]:
+    async def getcacheaddressinfo(self, address: str) -> dict[str, str | int | None]:
         """
         Get address information from cache. I.e. balance, number of transactions, number of utox's, etc
 
@@ -852,7 +854,7 @@ class Service(metaclass=SingletonNetwork):
         else:
             return bool(await self._provider_execute("isspent", txid, output_n))
 
-    async def getinfo(self):
+    async def getinfo(self) -> dict[str, str | int | float | bool | None]:
         """
         Returns info about current network. Such as difficulty, latest block, mempool size and network hashrate.
 
@@ -895,7 +897,7 @@ class Cache:
 
     """
 
-    def __init__(self, network: Network, db_uri: str = ""):
+    def __init__(self, network: Network, db_uri: str = "") -> None:
         """
         Open Cache class
 
@@ -905,10 +907,10 @@ class Cache:
         :type db_uri: str
         """
 
-        self.db_uri = db_uri
-        self.network = network
+        self.db_uri: str = db_uri
+        self.network: Network = network
         self.cache: CacheStore | None = None
-        self.cache_started = False
+        self.cache_started: bool = False
 
     async def cache_enabled(self) -> bool:
         """
@@ -931,7 +933,7 @@ class Cache:
         return True
 
     @staticmethod
-    def _parse_cached_transaction(txid: bytes, tx_data: dict, nodes: list[dict]):
+    def _parse_cached_transaction(txid: bytes, tx_data: dict[str, str | int | float | bool | None], nodes: list[dict[str, str | int | bytes | bool | None]]) -> FluxTransaction:
         """Build a FluxTransaction from cached dicts."""
         t = FluxTransaction(
             locktime=tx_data.get("locktime", 0),
@@ -1015,7 +1017,7 @@ class Cache:
         return t
 
     @test_cache
-    async def getaddress(self, address: str) -> dict | None:
+    async def getaddress(self, address: str) -> dict[str, str | int | None] | None:
         """
         Get address information from cache.
 
@@ -1073,7 +1075,7 @@ class Cache:
 
         return txs
 
-    def _find_transactions_for_address(self, address: str) -> list[tuple[bytes, dict, list[dict]]]:
+    def _find_transactions_for_address(self, address: str) -> list[tuple[bytes, dict[str, str | int | float | bool | None], list[dict[str, str | int | bytes | bool | None]]]]:
         """Scan cache for all transactions that have a node referencing the given address.
 
         Returns list of (txid, tx_data, nodes) sorted by block_height then order_n.
@@ -1159,7 +1161,7 @@ class Cache:
     @test_cache
     async def getutxos(
         self, address: str, after_txid: bytes | None = None
-    ) -> list[dict]:
+    ) -> list[dict[str, str | int | None]]:
         """
         Get list of unspent outputs (UTXO's) for specified address from cache.
 
@@ -1207,7 +1209,7 @@ class Cache:
         return utxos
 
     @test_cache
-    async def estimatefee(self, blocks) -> int | None:
+    async def estimatefee(self, blocks: int) -> int | None:
         """
         Get fee estimation from cache for confirmation within specified amount of blocks.
 
@@ -1229,7 +1231,7 @@ class Cache:
         return None
 
     @test_cache
-    async def blockcount(self, never_expires=False) -> int | None:
+    async def blockcount(self, never_expires: bool = False) -> int | None:
         """
         Get number of blocks on the current network from cache if recent data is available.
 
@@ -1301,7 +1303,7 @@ class Cache:
         return b
 
     @test_cache
-    async def store_blockcount(self, blockcount: int | str):
+    async def store_blockcount(self, blockcount: int | str) -> None:
         """
         Store network blockcount in cache for 60 seconds
 
@@ -1320,7 +1322,7 @@ class Cache:
     @test_cache
     async def store_transaction(
         self, t: GenericTransaction, order_n: int | None = None
-    ):
+    ) -> None:
         """
         Store transaction in cache.
 
@@ -1414,7 +1416,7 @@ class Cache:
         _logger.info(f"Added transaction {t.txid} to cache")
 
     @test_cache
-    async def store_utxo(self, txid: str, index_n: int):
+    async def store_utxo(self, txid: str, index_n: int) -> None:
         """
         Mark a transaction output as unspent in cache.
 
@@ -1441,7 +1443,7 @@ class Cache:
         txs_complete: bool = False,
         last_txid: bytes | None = None,
         last_tx_index: int | None = None,
-    ):
+    ) -> None:
         """
         Store address information in cache.
 
@@ -1512,7 +1514,7 @@ class Cache:
         self.cache.put_address(address, addr_data)
 
     @test_cache
-    async def store_estimated_fee(self, blocks: int, fee: int):
+    async def store_estimated_fee(self, blocks: int, fee: int) -> None:
         """
         Store estimated fee in cache.
 
@@ -1538,7 +1540,7 @@ class Cache:
         )
 
     @test_cache
-    async def store_block(self, block: Block):
+    async def store_block(self, block: Block) -> None:
         """
         Store block in cache.
 

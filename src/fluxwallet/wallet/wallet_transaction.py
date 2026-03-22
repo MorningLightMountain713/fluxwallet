@@ -51,9 +51,9 @@ class WalletTransaction:
         addresslist: list[str],
         *,
         account_id: int | None = None,
-    ):
-        self.hdwallet = hdwallet
-        self.tx = transaction
+    ) -> None:
+        self.hdwallet: Wallet = hdwallet
+        self.tx: GenericTransaction = transaction
 
         self.status = "confirmed" if self.tx.confirmations else "new"
 
@@ -91,7 +91,7 @@ class WalletTransaction:
             hdwallet, transaction, addresslist, account_id=account_id
         )
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return (
             "<WalletTransaction(input_count=%d, output_count=%d, status=%s, network=%s)>"
             % (
@@ -102,11 +102,11 @@ class WalletTransaction:
             )
         )
 
-    def __deepcopy__(self, memo):
+    def __deepcopy__(self, memo: dict[int, WalletTransaction]) -> WalletTransaction:
         cls = self.__class__
         result = cls.__new__(cls)
         memo[id(self)] = result
-        self_dict = self.__dict__
+        self_dict: dict[str, Wallet | GenericTransaction | str | bool | int | None] = self.__dict__
         for k, v in self_dict.items():
             if k != "hdwallet":
                 setattr(result, k, deepcopy(v, memo))
@@ -116,7 +116,7 @@ class WalletTransaction:
     @classmethod
     async def from_txid(
         cls, hdwallet: Wallet, txid: str, addresslist: list[str] | None
-    ):
+    ) -> WalletTransaction | None:
         """
         Read single transaction from store with given transaction ID / hash.
 
@@ -230,14 +230,14 @@ class WalletTransaction:
 
     def sign(
         self,
-        keys: HDKey | str | None = None,
+        keys: HDKey | str | list[HDKey | str] | None = None,
         index_n: int = 0,
         multisig_key_n: int | None = None,
         hash_type: int = SIGHASH_ALL,
         fail_on_unknown_key: bool = False,
         replace_signatures: bool = False,
         partial: bool = False,
-    ):
+    ) -> None:
         """
         Sign this transaction. Use existing keys from wallet or use keys argument for extra keys.
 
@@ -371,7 +371,7 @@ class WalletTransaction:
         self.tx.date = db_tx.date if db_tx.date else self.tx.date
         self.status = db_tx.status if db_tx.status else self.status
 
-    async def store(self):
+    async def store(self) -> int:
         """
         Store this transaction to the wallet store.
 
@@ -559,7 +559,7 @@ class WalletTransaction:
 
         return txidn
 
-    def info(self):
+    def info(self) -> None:
         """Print Wallet transaction information to standard output."""
         self.tx.info()
         print("Pushed to network: %s" % self.pushed)
@@ -568,7 +568,7 @@ class WalletTransaction:
             print("Errors: %s" % self.error)
         print("\n")
 
-    async def export(self, skip_change=True):
+    async def export(self, skip_change: bool = True) -> list[tuple[str | None, str, str, list[str], str, int, int | float]]:
         """
         Export this transaction as list of tuples:
             (transaction_date, transaction_hash, in/out, addresses_in, addresses_out, value, fee)

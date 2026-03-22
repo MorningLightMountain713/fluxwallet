@@ -20,10 +20,10 @@ _SYSTEM = platform.system()
 
 
 class _SodiumState:
-    def __init__(self):
-        self.lib = None
-        self.available = False
-        self.initialized = False
+    def __init__(self) -> None:
+        self.lib: ctypes.CDLL | None = None
+        self.available: bool = False
+        self.initialized: bool = False
 
     def load(self) -> bool:
         if self.lib is not None:
@@ -267,19 +267,18 @@ class SecureBuffer:
 
     _live_buffers: list[SecureBuffer] = []
 
-    def __init__(self, size: int):
-        self._size = size
-        self._closed = False
+    def __init__(self, size: int) -> None:
+        self._size: int = size
+        self._closed: bool = False
+        self._using_sodium: bool = _sodium_state.available
+        self._ptr: ctypes.c_void_p | None = None
+        self._bytearray: bytearray | None = None
 
-        if _sodium_state.available:
+        if self._using_sodium:
             self._ptr = secure_alloc(size)
-            self._bytearray = None
-            self._using_sodium = True
         else:
-            self._ptr = None
             self._bytearray = bytearray(size)
             _mlock_bytearray(self._bytearray)
-            self._using_sodium = False
 
         SecureBuffer._live_buffers.append(self)
 
@@ -378,7 +377,7 @@ class SecureBuffer:
     def __enter__(self) -> SecureBuffer:
         return self
 
-    def __exit__(self, *exc) -> None:
+    def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: object) -> None:
         self.close()
 
     def __del__(self) -> None:
@@ -406,8 +405,9 @@ def wipe_all_buffers() -> None:
 
 def _setup_signal_handlers() -> None:
     import signal
+    from types import FrameType
 
-    def _cleanup_handler(signum, frame):
+    def _cleanup_handler(signum: int, frame: FrameType | None) -> None:
         wipe_all_buffers()
         signal.signal(signum, signal.SIG_DFL)
         sys.exit(128 + signum)

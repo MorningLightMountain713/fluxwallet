@@ -1,8 +1,9 @@
+from __future__ import annotations
+
 import struct
 from dataclasses import dataclass
 from hashlib import blake2b
 from io import BytesIO
-from typing import BinaryIO
 
 from fluxwallet.encoding import read_varbyteint
 
@@ -30,7 +31,7 @@ SIGHASH_SINGLE = 3
 SIGHASH_ANYONECANPAY = 0x80
 
 
-def write_compact_size(n, allow_u64=False):
+def write_compact_size(n: int, allow_u64: bool = False) -> bytes:
     if not allow_u64 and n > MAX_COMPACT_SIZE:
         raise ValueError("Compact size exceeds maximum")
     if n < 253:
@@ -47,14 +48,14 @@ def write_compact_size(n, allow_u64=False):
 class Script:
     _script: bytes = b""
 
-    def __bool__(self):
+    def __bool__(self) -> bool:
         return bool(self._script)
 
-    def __bytes__(self):
+    def __bytes__(self) -> bytes:
         return write_compact_size(len(self._script)) + self._script
 
     @staticmethod
-    def encode(operations: list) -> bytes:
+    def encode(operations: list[int | bytes]) -> bytes:
         encoded = b""
         for op in operations:
             if isinstance(op, int):
@@ -64,7 +65,7 @@ class Script:
         return encoded
 
     @classmethod
-    def from_bytes(cls, b: bytes):
+    def from_bytes(cls, b: bytes) -> Script:
         try:
             b: BinaryIO = BytesIO(b)
         except TypeError:
@@ -109,24 +110,24 @@ class Script:
 
         return msg
 
-    def raw(self):
+    def raw(self) -> bytes:
         return self._script
 
 
 class P2PKHScript(Script):
-    def __init__(self, pubkey_hash: bytes):
+    def __init__(self, pubkey_hash: bytes) -> None:
         self._script = self.encode(
             [OP_DUP, OP_HASH160, pubkey_hash, OP_EQUALVERIFY, OP_CHECKSIG]
         )
 
 
 class P2SHScript(Script):
-    def __init__(self, script_hash: bytes):
+    def __init__(self, script_hash: bytes) -> None:
         self._script = self.encode([OP_HASH160, script_hash, OP_EQUAL])
 
 
 class MessageScript(Script):
-    def __init__(self, message: str):
+    def __init__(self, message: str) -> None:
         self._script = self.encode([OP_RETURN, message.encode("utf-8")])
 
 
@@ -135,7 +136,7 @@ class OutPoint:
     txid: bytes
     n: int
 
-    def __bytes__(self):
+    def __bytes__(self) -> bytes:
         return self.txid + struct.pack("<I", self.n)
 
 
@@ -145,7 +146,7 @@ class TxIn:
     scriptSig: Script
     nSequence: int
 
-    def __bytes__(self):
+    def __bytes__(self) -> bytes:
         return (
             bytes(self.prevout)
             + bytes(self.scriptSig)
@@ -158,22 +159,22 @@ class TxOut:
     nValue: int
     script: Script
 
-    def __bytes__(self):
+    def __bytes__(self) -> bytes:
         return struct.pack("<Q", self.nValue) + bytes(self.script)
 
 
 class SaplingTx:
     def __init__(
         self,
-        version,
+        version: int,
         vin: list[TxIn] | None = None,
         vout: list[TxOut] | None = None,
         nLockTime: int = 0,
         nExpiryHeight: int = 0,
         valuebalance: int = 0,
-        shielded_spends: list | None = None,
-        shielded_outputs: list | None = None,
-    ):
+        shielded_spends: list[bytes] | None = None,
+        shielded_outputs: list[bytes] | None = None,
+    ) -> None:
         if version == OVERWINTER_TX_VERSION:
             self.fOverwintered = True
             self.nVersionGroupId = OVERWINTER_VERSION_GROUP_ID
@@ -203,7 +204,7 @@ class SaplingTx:
 
         self.vJoinSplit = []
 
-    def __bytes__(self):
+    def __bytes__(self) -> bytes:
         ret = b""
         ret += struct.pack("<I", self.version_bytes())
         if self.fOverwintered:
@@ -257,46 +258,44 @@ class SaplingTx:
 
         return ret
 
-    def __repr__(self):
-        resp = ""
+    def __repr__(self) -> str:
+        resp: str = ""
         for k, v in self.__dict__.items():
             resp += f"{k}: {v}\n"
         return resp
 
-    def version_bytes(self):
+    def version_bytes(self) -> int:
         return self.nVersion | (1 << 31 if self.fOverwintered else 0)
 
-    def getHashPrevouts(self, person=b"ZcashPrevoutHash"):
+    def getHashPrevouts(self, person: bytes = b"ZcashPrevoutHash") -> bytes:
         digest = blake2b(digest_size=32, person=person)
 
         for x in self.vin:
             digest.update(bytes(x.prevout))
         return digest.digest()
 
-    def getHashSequence(self, person=b"ZcashSequencHash"):
+    def getHashSequence(self, person: bytes = b"ZcashSequencHash") -> bytes:
         digest = blake2b(digest_size=32, person=person)
-
         for x in self.vin:
             digest.update(struct.pack("<I", x.nSequence))
         return digest.digest()
 
-    def getHashOutputs(self, person=b"ZcashOutputsHash"):
+    def getHashOutputs(self, person: bytes = b"ZcashOutputsHash") -> bytes:
         digest = blake2b(digest_size=32, person=person)
         for x in self.vout:
             digest.update(bytes(x))
         return digest.digest()
 
-    def getHashJoinSplits(self):
+    def getHashJoinSplits(self) -> bytes:
         digest = blake2b(digest_size=32, person=b"ZcashJSplitsHash")
         for jsdesc in self.vJoinSplit:
             digest.update(bytes(jsdesc))
         digest.update(self.joinSplitPubKey)
         return digest.digest()
 
-    def getHashShieldedSpends(self):
+    def getHashShieldedSpends(self) -> bytes:
         digest = blake2b(digest_size=32, person=b"ZcashSSpendsHash")
         for desc in self.vShieldedSpends:
-            # We don't pass in serialized form of desc as spendAuthSig is not part of the hash
             digest.update(bytes(desc.cv))
             digest.update(bytes(desc.anchor))
             digest.update(desc.nullifier)
@@ -304,7 +303,7 @@ class SaplingTx:
             digest.update(bytes(desc.proof))
         return digest.digest()
 
-    def getHashShieldedOutputs(self):
+    def getHashShieldedOutputs(self) -> bytes:
         digest = blake2b(digest_size=32, person=b"ZcashSOutputHash")
         for desc in self.vShieldedOutputs:
             digest.update(bytes(desc))
@@ -316,9 +315,9 @@ class SaplingTx:
         value: int,
         input_n: int,
         nIn: int,
-        hash_type: str = SIGHASH_ALL,
+        hash_type: int = SIGHASH_ALL,
     ) -> bytes:
-        consensusBranchId = getattr(self, "consensus_branch_id", 0x76B809BB)
+        consensusBranchId: int = getattr(self, "consensus_branch_id", 0x76B809BB)
         if input_n is None:
             return b""
 

@@ -71,7 +71,7 @@ AUTH_ONLY_NETWORKS = frozenset({"bitcoin"})
 class _StoreManager:
     """Manages the singleton WalletStore lifecycle."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.store: WalletStore | None = None
         self.password: str | None = None
         self.master_key: bytes | None = None
@@ -92,7 +92,7 @@ class _StoreManager:
             self.path = Path(path)
             return self.store
 
-        def _load():
+        def _load() -> None:
             # Fast path: keychain or key file has the master key
             mk = try_auto_unlock(str(path), key_file=self.key_file)
             if mk:
@@ -118,7 +118,7 @@ class _StoreManager:
         if not self.store._file_path:
             return
 
-        def _save():
+        def _save() -> None:
             if self.master_key:
                 self.store.save_with_key(self.master_key)
             elif self.password:
@@ -220,7 +220,7 @@ class Wallet:
         multisig: bool,
         sigs_required: int,
         cosigner_id: int,
-        key_path: list | str | None,
+        key_path: list[str] | str | None,
         db_uri: str,
     ) -> Wallet:
         store = await _get_store()
@@ -342,7 +342,7 @@ class Wallet:
         multisig: bool | None = None,
         sigs_required: int | None = None,
         cosigner_id: int | None = None,
-        key_path: list | str | None = None,
+        key_path: list[str] | str | None = None,
         db_uri: str | None = None,
     ) -> Wallet:
         """
@@ -614,7 +614,7 @@ class Wallet:
 
         return wallet
 
-    def __enter__(self):
+    def __enter__(self) -> Wallet:
         return self
 
     def __init__(
@@ -622,7 +622,7 @@ class Wallet:
         stored_wallet: StoredWallet,
         *,
         main_key: HDKey | None = None,
-    ):
+    ) -> None:
         """
         Open a wallet with given StoredWallet object.
 
@@ -632,56 +632,55 @@ class Wallet:
         :type main_key: HDKey
         """
 
-        self.wallet_id = stored_wallet.id
+        self.wallet_id: int = stored_wallet.id
 
-        self._name = stored_wallet.name
-        self._owner = stored_wallet.owner
+        self._name: str = stored_wallet.name
+        self._owner: str = stored_wallet.owner
 
-        self.network = Network(stored_wallet.network_name)
+        self.network: Network = Network(stored_wallet.network_name)
 
-        self.purpose = stored_wallet.purpose
-        self.scheme = stored_wallet.scheme
+        self.purpose: int = stored_wallet.purpose
+        self.scheme: str = stored_wallet.scheme
 
-        self._balance = None
-        self._balances = []
+        self._balance: int | None = None
+        self._balances: list[dict[str, str | int]] = []
 
-        self.main_key_id = stored_wallet.main_key_id
+        self.main_key_id: int | None = stored_wallet.main_key_id
 
-        self.main_key = main_key
+        self.main_key: WalletKey | HDKey | None = main_key
 
-        self._default_account_id = stored_wallet.default_account_id
-        self.multisig_n_required = stored_wallet.multisig_n_required
+        self._default_account_id: int | None = stored_wallet.default_account_id
+        self.multisig_n_required: int = stored_wallet.multisig_n_required
 
-        self.sort_keys = stored_wallet.sort_keys
+        self.sort_keys: bool = stored_wallet.sort_keys
 
-        self.providers = None
-        self.witness_type = stored_wallet.witness_type
-        self.encoding = stored_wallet.encoding
-        self.multisig = stored_wallet.multisig
-        self.cosigner_id = stored_wallet.cosigner_id
-        self.ssp_peer_pubkey = stored_wallet.ssp_peer_pubkey
+        self.providers: list[str] | None = None
+        self.witness_type: str = stored_wallet.witness_type
+        self.encoding: str = stored_wallet.encoding
+        self.multisig: bool = stored_wallet.multisig
+        self.cosigner_id: int | None = stored_wallet.cosigner_id
+        self.ssp_peer_pubkey: str | None = stored_wallet.ssp_peer_pubkey
 
-        self.script_type = script_type_default(
+        self.script_type: str = script_type_default(
             self.witness_type, self.multisig, locking_script=True
         )
 
-        self.key_path = [] if not stored_wallet.key_path else stored_wallet.key_path.split("/")
-        self.depth_public_master = 0
-        self.parent_id = stored_wallet.parent_id
+        self.key_path: list[str] = [] if not stored_wallet.key_path else stored_wallet.key_path.split("/")
+        self.depth_public_master: int = 0
+        self.parent_id: int | None = stored_wallet.parent_id
 
-        self.discovered = stored_wallet.discovered
+        self.discovered: bool = stored_wallet.discovered
 
         self.last_scanned_height: int = 0
 
-        self.processed_txids: set | None = None
+        self.processed_txids: set[str] | None = None
 
-        # Cache URI for service providers (no longer a DB URI, just a label)
-        self.db_cache_uri = ""
+        self.db_cache_uri: str = ""
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f'<Wallet(name="{self.name}")>'
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
     async def _get_account_defaults(
@@ -733,7 +732,7 @@ class Wallet:
         return network, account_id, first_key
 
     @property
-    def default_account_id(self):
+    def default_account_id(self) -> int | None:
         return self._default_account_id
 
     async def set_default_account_id(self, value: int) -> None:
@@ -746,7 +745,7 @@ class Wallet:
         await _save_store()
 
     @property
-    def owner(self):
+    def owner(self) -> str:
         return self._owner
 
     async def set_owner(self, value: str) -> None:
@@ -769,7 +768,7 @@ class Wallet:
         await _save_store()
 
     @property
-    def name(self):
+    def name(self) -> str:
         return self._name
 
     async def set_name(self, value: str) -> None:
@@ -790,7 +789,7 @@ class Wallet:
             cosigners.append(cosigner)
         return cosigners
 
-    async def sync(self, session=None) -> None:
+    async def sync(self, session: object = None) -> None:
         """Load wallet state including cosigners."""
         await self._sync_from_store()
 
@@ -812,7 +811,7 @@ class Wallet:
 
         _logger.info("Opening wallet '%s'" % self.name)
 
-        self._key_objects = {self.main_key_id: self.main_key}
+        self._key_objects: dict[int | None, WalletKey | HDKey | None] = {self.main_key_id: self.main_key}
 
         if self.main_key and self.main_key.depth > 0:
             self.depth_public_master = self.main_key.depth
@@ -826,7 +825,7 @@ class Wallet:
 
         self.cosigner = await self.get_cosigner()
 
-    async def default_network_set(self, network) -> None:
+    async def default_network_set(self, network: str | Network) -> None:
         if not isinstance(network, Network):
             network = Network(network)
         self.network = network
@@ -837,7 +836,7 @@ class Wallet:
             store._dirty = True
         await _save_store()
 
-    async def import_master_key(self, hdkey, name="Masterkey (imported)"):
+    async def import_master_key(self, hdkey: HDKey | str, name: str = "Masterkey (imported)") -> WalletKey:
         """
         Import (another) masterkey in this wallet
 
@@ -1060,7 +1059,7 @@ class Wallet:
             )
 
     async def _new_key_multisig(
-        self, public_keys, name, account_id, change, cosigner_id, network, address_index
+        self, public_keys: list[WalletKey], name: str, account_id: int, change: int, cosigner_id: int | None, network: str, address_index: int
     ) -> WalletKey:
         if self.sort_keys:
             public_keys.sort(key=lambda pubk: pubk.key_public)
@@ -1127,7 +1126,7 @@ class Wallet:
         return wallet_key
 
     async def new_key(
-        self, name="", account_id=None, change=0, cosigner_id=None, network=None
+        self, name: str = "", account_id: int | None = None, change: int = 0, cosigner_id: int | None = None, network: str | None = None
     ) -> WalletKey:
         """
         Create a new HD Key derived from this wallet's masterkey.
@@ -1203,7 +1202,7 @@ class Wallet:
             address_index=address_index,
         )
 
-    def new_key_change(self, name="", account_id=None, network=None):
+    def new_key_change(self, name: str = "", account_id: int | None = None, network: str | None = None) -> WalletKey:
         """Create new change key. Calls :func:`new_key` with change=1."""
         return self.new_key(name=name, account_id=account_id, network=network, change=1)
 
@@ -1613,7 +1612,7 @@ class Wallet:
         number_of_keys: int = 1,
         key_type: KeyType = KeyType.PAYMENT,
         force_create: bool = False,
-    ):
+    ) -> list[WalletKey]:
         """Get a list of unused keys or create new ones."""
         if self.scheme == "single":
             raise WalletError(
@@ -1628,14 +1627,14 @@ class Wallet:
             force_create=force_create,
         )
 
-    async def get_key_change(self, account_id=None, network=None):
+    async def get_key_change(self, account_id: int | None = None, network: str | None = None) -> WalletKey:
         """Get unused change key."""
         keys = await self._get_unused_keys(
             account_id=account_id, network=network, key_type=KeyType.CHANGE
         )
         return keys[0]
 
-    async def get_keys_change(self, account_id=None, network=None, number_of_keys=1):
+    async def get_keys_change(self, account_id: int | None = None, network: str | None = None, number_of_keys: int = 1) -> list[WalletKey]:
         """Get unused change keys."""
         return await self._get_unused_keys(
             account_id=account_id,
@@ -1644,7 +1643,7 @@ class Wallet:
             number_of_keys=number_of_keys,
         )
 
-    async def new_account(self, name="", account_id=None, network=None):
+    async def new_account(self, name: str = "", account_id: int | None = None, network: str | None = None) -> WalletKey | None:
         """
         Create a new account with a child key for payments and 1 for change.
 
@@ -1723,14 +1722,14 @@ class Wallet:
 
     async def path_expand(
         self,
-        path,
-        level_offset=None,
-        account_id=None,
-        cosigner_id=0,
-        address_index=None,
-        change=0,
-        network=DEFAULT_NETWORK,
-    ):
+        path: list[str | int] | str,
+        level_offset: int | None = None,
+        account_id: int | None = None,
+        cosigner_id: int = 0,
+        address_index: int | None = None,
+        change: int = 0,
+        network: str = DEFAULT_NETWORK,
+    ) -> list[str]:
         """
         Create key path. Specify part of key path to expand to key path used in this wallet.
 
@@ -1767,15 +1766,15 @@ class Wallet:
 
     async def key_for_path(
         self,
-        path,
-        level_offset=None,
-        name=None,
-        account_id=None,
-        cosigner_id=None,
-        address_index=0,
-        change=0,
-        network=None,
-        recreate=False,
+        path: list[str | int] | str,
+        level_offset: int | None = None,
+        name: str | None = None,
+        account_id: int | None = None,
+        cosigner_id: int | None = None,
+        address_index: int = 0,
+        change: int = 0,
+        network: str | None = None,
+        recreate: bool = False,
     ) -> WalletKey | None:
         """
         Return key for specified path. Derive all wallet keys in path if they don't already exist.
@@ -2082,8 +2081,8 @@ class Wallet:
         )
 
     async def keys_accounts(
-        self, account_id=None, network=DEFAULT_NETWORK, as_dict=False
-    ):
+        self, account_id: int | None = None, network: str = DEFAULT_NETWORK, as_dict: bool = False
+    ) -> list[StoredKey]:
         """Get account key(s) for current wallet."""
         return await self.keys(
             account_id, depth=self.depth_public_master, network=network, as_dict=as_dict
@@ -2091,14 +2090,14 @@ class Wallet:
 
     async def keys_addresses(
         self,
-        account_id=None,
-        used=None,
-        is_active=None,
-        change=None,
-        network=None,
-        depth=None,
-        as_dict=False,
-    ):
+        account_id: int | None = None,
+        used: bool | None = None,
+        is_active: bool | None = None,
+        change: int | None = None,
+        network: str | None = None,
+        depth: int | None = None,
+        as_dict: bool = False,
+    ) -> list[StoredKey]:
         """Get address keys of specified account_id for current wallet."""
         if depth is None:
             depth = self.key_depth
@@ -2113,8 +2112,8 @@ class Wallet:
         )
 
     async def keys_address_payment(
-        self, account_id=None, used=None, network=None, as_dict=False
-    ):
+        self, account_id: int | None = None, used: bool | None = None, network: str | None = None, as_dict: bool = False
+    ) -> list[StoredKey]:
         """Get payment addresses (change=0)."""
         return await self.keys(
             account_id,
@@ -2126,8 +2125,8 @@ class Wallet:
         )
 
     async def keys_address_change(
-        self, account_id=None, used=None, network=None, as_dict=False
-    ):
+        self, account_id: int | None = None, used: bool | None = None, network: str | None = None, as_dict: bool = False
+    ) -> list[StoredKey]:
         """Get change addresses (change=1)."""
         return await self.keys(
             account_id,
@@ -2140,12 +2139,12 @@ class Wallet:
 
     async def addresslist(
         self,
-        account_id=None,
-        used=None,
-        network=None,
-        change=None,
-        depth=None,
-        key_id=None,
+        account_id: int | None = None,
+        used: bool | None = None,
+        network: str | None = None,
+        change: int | None = None,
+        depth: int | None = None,
+        key_id: int | None = None,
     ) -> list[str]:
         """Get list of addresses defined in current wallet."""
         addresslist = []
@@ -2167,7 +2166,7 @@ class Wallet:
             addresslist.append(key.address)
         return addresslist
 
-    async def key(self, term) -> WalletKey:
+    async def key(self, term: int | str | StoredKey) -> WalletKey:
         """
         Return single key with given ID or name as WalletKey object.
 
@@ -2240,7 +2239,7 @@ class Wallet:
             )
         return await self.key(matching[0].id)
 
-    async def accounts(self, network=DEFAULT_NETWORK):
+    async def accounts(self, network: str = DEFAULT_NETWORK) -> list[int]:
         """Get list of accounts for this wallet."""
         if self.multisig and self.cosigner:
             if self.cosigner_id is None:
@@ -2261,7 +2260,7 @@ class Wallet:
             accounts = [self.default_account_id]
         return list(dict.fromkeys(accounts))
 
-    async def networks(self, as_dict=False):
+    async def networks(self, as_dict: bool = False) -> list[Network] | list[dict[str, object]]:
         """Get list of networks used by this wallet."""
         nw_list = [self.network]
         if self.multisig and self.cosigner:
@@ -2293,11 +2292,11 @@ class Wallet:
 
         return networks
 
-    async def network_list(self, field="name"):
+    async def network_list(self, field: str = "name") -> list[str]:
         """Returns flat list of currently used networks."""
         return [getattr(x, field) for x in await self.networks()]
 
-    async def balance_update_from_serviceprovider(self, account_id=None, network=None):
+    async def balance_update_from_serviceprovider(self, account_id: int | None = None, network: str | None = None) -> int:
         """Update balance from service provider."""
         network, account_id, _ = await self._get_account_defaults(network, account_id)
         balance = await Service(
@@ -2321,7 +2320,7 @@ class Wallet:
                 self._balances.append(new_balance)
         return balance
 
-    async def balance(self, account_id=None, network=None, as_string=False):
+    async def balance(self, account_id: int | None = None, network: str | None = None, as_string: bool = False) -> float | str:
         """Get total of unspent outputs."""
         await self._balance_update(account_id, network)
         network, account_id, _ = await self._get_account_defaults(network, account_id)
@@ -2340,8 +2339,8 @@ class Wallet:
             return float(Value.from_satoshi(balance, network=network))
 
     async def _balance_update(
-        self, account_id=None, network=None, key_id=None, min_confirms=0
-    ):
+        self, account_id: int | None = None, network: str | None = None, key_id: int | None = None, min_confirms: int = 0
+    ) -> list[dict[str, str | int]]:
         """Update balance from UTXO's in store."""
         store = await _get_store()
 
@@ -2441,17 +2440,17 @@ class Wallet:
 
     async def utxos_update(
         self,
-        account_id=None,
-        used=None,
-        networks=None,
-        key_id=None,
-        depth=None,
-        change=None,
-        utxos=None,
-        update_balance=True,
-        max_utxos=MAX_TRANSACTIONS,
-        rescan_all=True,
-    ):
+        account_id: int | None = None,
+        used: bool | None = None,
+        networks: list[str] | str | None = None,
+        key_id: int | None = None,
+        depth: int | None = None,
+        change: int | None = None,
+        utxos: list[dict[str, str | int | bool]] | None = None,
+        update_balance: bool = True,
+        max_utxos: int = MAX_TRANSACTIONS,
+        rescan_all: bool = True,
+    ) -> int:
         """Update UTXO's for addresses/keys in this wallet using Service providers."""
         _, account_id, _ = await self._get_account_defaults("", account_id, key_id)
 
@@ -2631,7 +2630,7 @@ class Wallet:
                 utxos = None
         return count_utxos
 
-    async def utxos(self, account_id=None, network=None, min_confirms=0, key_id=None):
+    async def utxos(self, account_id: int | None = None, network: str | None = None, min_confirms: int = 0, key_id: int | list[int] | None = None) -> list[dict[str, str | int | bool | bytes]]:
         """Get UTXO's from store."""
         first_key_id = key_id
         if isinstance(key_id, list):
@@ -2685,7 +2684,7 @@ class Wallet:
         res.sort(key=lambda x: x["confirmations"], reverse=True)
         return res
 
-    async def utxo_add(self, address, value, txid, output_n, confirmations=1, script=""):
+    async def utxo_add(self, address: str, value: int, txid: str | bytes | int, output_n: int, confirmations: int = 1, script: str = "") -> int:
         """Add a single UTXO to the wallet store."""
         if isinstance(txid, bytes):
             txid = txid.hex()
@@ -2718,7 +2717,7 @@ class Wallet:
 
         return "" if best is None else best[0]
 
-    async def transactions_update_confirmations(self):
+    async def transactions_update_confirmations(self) -> None:
         """Update number of confirmations and status for transactions in store."""
         network = self.network.name
 
@@ -2741,7 +2740,7 @@ class Wallet:
 
         await _save_store()
 
-    async def transactions_update_by_txids(self, txids: list[bytes] | bytes):
+    async def transactions_update_by_txids(self, txids: list[bytes] | bytes) -> None:
         """Update transactions with provided transaction IDs."""
         if not isinstance(txids, list):
             txids = [txids]
@@ -2817,7 +2816,7 @@ class Wallet:
 
         await _save_store()
 
-    async def store_transactions(self, txs: list[WalletTransaction]) -> tuple[set, set]:
+    async def store_transactions(self, txs: list[WalletTransaction]) -> tuple[set[tuple[str, int]], set[int]]:
         utxo_set = set()
         tx_ids = set()
 
@@ -3142,7 +3141,7 @@ class Wallet:
         include_new: bool = False,
         key_id: int | None = None,
         skip_change: bool = True,
-    ):
+    ) -> list[tuple[object, ...]]:
         """Export wallet transactions as list of tuples."""
         txs_tuples = []
         cumulative_value = 0
@@ -3176,7 +3175,7 @@ class Wallet:
         """Get WalletTransaction object for given transaction ID."""
         return await WalletTransaction.from_txid(self, txid, addresslist)
 
-    async def transaction_spent(self, txid: str, output_n: int | bytes):
+    async def transaction_spent(self, txid: str, output_n: int | bytes) -> str | None:
         """Check if transaction output is spent, return spending txid."""
         txid_bytes = to_bytes(txid)
 
@@ -3215,16 +3214,16 @@ class Wallet:
 
     async def select_inputs(
         self,
-        amount,
-        variance=None,
-        input_key_id=None,
-        account_id=None,
-        network=None,
-        min_confirms=1,
-        max_utxos=None,
-        return_input_obj=True,
-        skip_dust_amounts=True,
-    ):
+        amount: int,
+        variance: int | None = None,
+        input_key_id: int | list[int] | None = None,
+        account_id: int | None = None,
+        network: str | None = None,
+        min_confirms: int = 1,
+        max_utxos: int | None = None,
+        return_input_obj: bool = True,
+        skip_dust_amounts: bool = True,
+    ) -> list[Input] | list[StoredTxOutput]:
         """Select available UTXO's which can be used as inputs for a transaction."""
 
         network, account_id, _ = await self._get_account_defaults(network, account_id)
@@ -3330,7 +3329,7 @@ class Wallet:
 
     async def transaction_create(
         self,
-        output_arr: list[Output] | tuple,
+        output_arr: list[Output] | list[tuple[str, int]],
         input_arr: list[Input] | None = None,
         input_key_id: int | None = None,
         account_id: int | None = None,
@@ -3701,7 +3700,7 @@ class Wallet:
         return wallet_tx
 
     async def transaction_import(
-        self, t: GenericTransaction | dict
+        self, t: GenericTransaction | dict[str, object]
     ) -> WalletTransaction:
         """Import a Transaction into this wallet."""
         if isinstance(t, BaseTransaction):
@@ -3789,7 +3788,7 @@ class Wallet:
         self,
         output_arr: list[tuple[str, int]],
         input_arr: list[tuple[str, int, int, int]] | None = None,
-        input_key_id: int | list | None = None,
+        input_key_id: int | list[int] | None = None,
         account_id: int | None = None,
         network: str | None = None,
         fee: int | None = None,
@@ -3868,7 +3867,7 @@ class Wallet:
         self,
         to_address: str | Address | HDKey | WalletKey,
         amount: int,
-        input_key_id: int | list | None = None,
+        input_key_id: int | list[int] | None = None,
         account_id: int | None = None,
         network: str | None = None,
         fee: int | None = None,
@@ -3878,7 +3877,7 @@ class Wallet:
         offline: bool = True,
         number_of_change_outputs: int = 1,
         message: str = "",
-    ):
+    ) -> WalletTransaction:
         """Create transaction and send it. Wrapper for wallet :func:`send` method."""
 
         outputs = [(to_address, amount)]
@@ -3899,17 +3898,17 @@ class Wallet:
 
     async def sweep(
         self,
-        to_address,
-        account_id=None,
-        input_key_id=None,
-        network=None,
-        max_utxos=999,
-        min_confirms=1,
-        fee_per_kb=None,
-        fee=None,
-        locktime=0,
-        offline=True,
-    ):
+        to_address: str | list[tuple[str, int]],
+        account_id: int | None = None,
+        input_key_id: int | list[int] | None = None,
+        network: str | None = None,
+        max_utxos: int = 999,
+        min_confirms: int = 1,
+        fee_per_kb: int | None = None,
+        fee: int | str | None = None,
+        locktime: int = 0,
+        offline: bool = True,
+    ) -> WalletTransaction:
         """Sweep all unspent transaction outputs and send them to one or more output addresses."""
 
         network, account_id, _ = await self._get_account_defaults(network, account_id)
@@ -3986,7 +3985,7 @@ class Wallet:
             offline=offline,
         )
 
-    def wif(self, is_private=False, account_id=0):
+    def wif(self, is_private: bool = False, account_id: int = 0) -> str | list[str]:
         """Return Wallet Import Format string for master key."""
         if not self.multisig or not self.cosigner:
             if is_private and self.main_key:
@@ -4008,8 +4007,8 @@ class Wallet:
             return wiflist
 
     async def public_master(
-        self, account_id=None, name=None, as_private=False, network=None
-    ):
+        self, account_id: int | None = None, name: str | None = None, as_private: bool = False, network: str | None = None
+    ) -> WalletKey | list[WalletKey]:
         """Return public master key(s) for this wallet."""
         if self.main_key and self.main_key.key_type == "single":
             key = self.main_key
@@ -4031,7 +4030,7 @@ class Wallet:
                 pm_list.append(cs.public_master(account_id, name, as_private, network))
             return pm_list
 
-    def transaction_load(self, txid=None, filename=None):
+    def transaction_load(self, txid: str | None = None, filename: str | None = None) -> WalletTransaction:
         """Load transaction object from file."""
         if not filename and not txid:
             raise WalletError("Please supply filename or txid")
@@ -4046,7 +4045,7 @@ class Wallet:
         t = FluxTransaction.from_dict(data)
         return self.transaction_import(t)
 
-    async def info(self, detail=3):
+    async def info(self, detail: int = 3) -> None:
         """Prints wallet information to standard output."""
 
         print("=== WALLET ===")
@@ -4181,7 +4180,7 @@ class Wallet:
             )
         print("\n")
 
-    async def as_dict(self, include_private=False):
+    async def as_dict(self, include_private: bool = False) -> dict[str, object]:
         """Return wallet information in dictionary format."""
         if include_private:
             _logger.warning("Exporting wallet with private keys — handle output securely")
@@ -4232,7 +4231,7 @@ class Wallet:
             "transactions": transactions,
         }
 
-    def as_json(self, include_private=False):
+    def as_json(self, include_private: bool = False) -> str:
         """Get current key as json formatted string."""
         import json
         adict = self.as_dict(include_private=include_private)

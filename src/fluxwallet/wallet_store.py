@@ -11,7 +11,6 @@ import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
 
 from fluxwallet.secure_mem import SecureBuffer, secure_wipe, wipe_all_buffers
 from fluxwallet.wallet_file import load_wallet, save_wallet
@@ -138,7 +137,7 @@ class StoredConfig:
 
 
 # Name validation
-_NAME_RE = re.compile(r"^[\w\-. ]{1,80}$")
+_NAME_RE: re.Pattern[str] = re.compile(r"^[\w\-. ]{1,80}$")
 
 
 def _validate_wallet_name(name: str) -> None:
@@ -154,7 +153,7 @@ def _validate_wallet_name(name: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _key_to_dict(k: StoredKey) -> dict:
+def _key_to_dict(k: StoredKey) -> dict[str, int | str | bytes | bool | list[tuple[int, int]] | None]:
     return {
         "id": k.id, "wallet_id": k.wallet_id, "parent_id": k.parent_id,
         "name": k.name, "account_id": k.account_id, "depth": k.depth,
@@ -169,15 +168,16 @@ def _key_to_dict(k: StoredKey) -> dict:
     }
 
 
-def _key_from_dict(d: dict) -> StoredKey:
-    fields = {k: v for k, v in d.items() if k in StoredKey.__dataclass_fields__}
-    # msgpack deserializes tuples as lists
+def _key_from_dict(d: dict[str, int | str | bytes | bool | list[tuple[int, int]] | None]) -> StoredKey:
+    fields: dict[str, int | str | bytes | bool | list[tuple[int, int]] | None] = {
+        k: v for k, v in d.items() if k in StoredKey.__dataclass_fields__
+    }
     if "multisig_children" in fields and fields["multisig_children"]:
         fields["multisig_children"] = [tuple(x) for x in fields["multisig_children"]]
     return StoredKey(**fields)
 
 
-def _tx_input_to_dict(i: StoredTxInput) -> dict:
+def _tx_input_to_dict(i: StoredTxInput) -> dict[str, int | str | bytes | bool | None]:
     return {
         "index_n": i.index_n, "key_id": i.key_id, "address": i.address,
         "witnesses": i.witnesses, "witness_type": i.witness_type,
@@ -187,12 +187,12 @@ def _tx_input_to_dict(i: StoredTxInput) -> dict:
     }
 
 
-def _tx_input_from_dict(d: dict) -> StoredTxInput:
+def _tx_input_from_dict(d: dict[str, int | str | bytes | bool | None]) -> StoredTxInput:
     return StoredTxInput(**{k: v for k, v in d.items() if k in StoredTxInput.__dataclass_fields__})
 
 
-def _tx_output_to_dict(o: StoredTxOutput) -> dict:
-    d = {
+def _tx_output_to_dict(o: StoredTxOutput) -> dict[str, int | str | bytes | bool | None]:
+    d: dict[str, int | str | bytes | bool | None] = {
         "output_n": o.output_n, "key_id": o.key_id, "address": o.address,
         "script": o.script, "script_type": o.script_type, "value": o.value,
         "spent": o.spent, "spending_txid": o.spending_txid,
@@ -203,15 +203,17 @@ def _tx_output_to_dict(o: StoredTxOutput) -> dict:
     return d
 
 
-def _tx_output_from_dict(d: dict) -> StoredTxOutput:
-    d2 = {k: v for k, v in d.items() if k in StoredTxOutput.__dataclass_fields__}
+def _tx_output_from_dict(d: dict[str, int | str | bytes | bool | None]) -> StoredTxOutput:
+    d2: dict[str, int | str | bytes | bool | datetime | None] = {
+        k: v for k, v in d.items() if k in StoredTxOutput.__dataclass_fields__
+    }
     if isinstance(d2.get("locked_until"), str):
         d2["locked_until"] = datetime.fromisoformat(d2["locked_until"])
     return StoredTxOutput(**d2)
 
 
-def _tx_to_dict(t: StoredTransaction) -> dict:
-    d = {
+def _tx_to_dict(t: StoredTransaction) -> dict[str, int | str | bytes | bool | list[dict[str, int | str | bytes | bool | None]] | None]:
+    d: dict[str, int | str | bytes | bool | list[dict[str, int | str | bytes | bool | None]] | None] = {
         "id": t.id, "wallet_id": t.wallet_id, "txid": t.txid,
         "account_id": t.account_id, "witness_type": t.witness_type,
         "version": t.version, "locktime": t.locktime,
@@ -228,17 +230,19 @@ def _tx_to_dict(t: StoredTransaction) -> dict:
     return d
 
 
-def _tx_from_dict(d: dict) -> StoredTransaction:
-    inputs = [_tx_input_from_dict(i) for i in d.get("inputs", [])]
-    outputs = [_tx_output_from_dict(o) for o in d.get("outputs", [])]
-    fields = {k: v for k, v in d.items()
-              if k in StoredTransaction.__dataclass_fields__ and k not in ("inputs", "outputs")}
+def _tx_from_dict(d: dict[str, int | str | bytes | bool | list[dict[str, int | str | bytes | bool | None]] | None]) -> StoredTransaction:
+    inputs: list[StoredTxInput] = [_tx_input_from_dict(i) for i in d.get("inputs", [])]
+    outputs: list[StoredTxOutput] = [_tx_output_from_dict(o) for o in d.get("outputs", [])]
+    fields: dict[str, int | str | bytes | bool | datetime | None] = {
+        k: v for k, v in d.items()
+        if k in StoredTransaction.__dataclass_fields__ and k not in ("inputs", "outputs")
+    }
     if isinstance(fields.get("date"), str):
         fields["date"] = datetime.fromisoformat(fields["date"])
     return StoredTransaction(**fields, inputs=inputs, outputs=outputs)
 
 
-def _wallet_to_dict(w: StoredWallet) -> dict:
+def _wallet_to_dict(w: StoredWallet) -> dict[str, int | str | bool | None]:
     return {
         "id": w.id, "name": w.name, "owner": w.owner,
         "network_name": w.network_name, "purpose": w.purpose, "scheme": w.scheme,
@@ -251,7 +255,7 @@ def _wallet_to_dict(w: StoredWallet) -> dict:
     }
 
 
-def _wallet_from_dict(d: dict) -> StoredWallet:
+def _wallet_from_dict(d: dict[str, int | str | bool | None]) -> StoredWallet:
     return StoredWallet(**{k: v for k, v in d.items() if k in StoredWallet.__dataclass_fields__})
 
 
@@ -263,17 +267,16 @@ def _wallet_from_dict(d: dict) -> StoredWallet:
 class WalletStore:
     """In-memory store for all wallet data, backed by an encrypted flat file."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.wallets: dict[int, StoredWallet] = {}
         self.keys: dict[int, StoredKey] = {}
         self.transactions: dict[int, StoredTransaction] = {}
         self.config: StoredConfig = StoredConfig()
 
-        self._next_wallet_id = 1
-        self._next_key_id = 1
-        self._next_tx_id = 1
+        self._next_wallet_id: int = 1
+        self._next_key_id: int = 1
+        self._next_tx_id: int = 1
 
-        # Indexes
         self._wallets_by_name: dict[str, int] = {}
         self._keys_by_address: dict[str, int] = {}
         self._keys_by_wallet: dict[int, list[int]] = {}
@@ -281,13 +284,15 @@ class WalletStore:
         self._txs_by_wallet: dict[int, list[int]] = {}
         self._txs_by_txid: dict[bytes, list[int]] = {}
 
-        self._dirty = False
+        self._dirty: bool = False
         self._file_path: str | None = None
 
     # -- Persistence ---------------------------------------------------------
 
     def load(self, path: str, password: str | bytearray | None = None, master_key: bytes | None = None) -> None:
-        data = load_wallet(path, password=password, master_key=master_key)
+        data: dict[str, str | list[dict[str, int | str | bytes | bool | None]]] = load_wallet(
+            path, password=password, master_key=master_key
+        )
         self._file_path = path
         self.config = StoredConfig(
             version=data.get("version", ""),
@@ -304,7 +309,7 @@ class WalletStore:
         self._rebuild_indexes()
         self._dirty = False
 
-    def _to_dict(self) -> dict:
+    def _to_dict(self) -> dict[str, str | list[dict[str, int | str | bytes | bool | list[dict[str, int | str | bytes | bool | None]] | None]]]:
         return {
             "version": self.config.version,
             "installation_date": self.config.installation_date,
@@ -318,7 +323,7 @@ class WalletStore:
         path = path or self._file_path
         if not path:
             raise RuntimeError("No file path set — call load() first or pass path")
-        mk = save_wallet(path, self._to_dict(), password=password)
+        mk: bytes = save_wallet(path, self._to_dict(), password=password)
         self._file_path = path
         self._dirty = False
         return mk
@@ -371,7 +376,7 @@ class WalletStore:
         if wallet_id is not None:
             return self.wallets.get(wallet_id)
         if name is not None:
-            wid = self._wallets_by_name.get(name)
+            wid: int | None = self._wallets_by_name.get(name)
             return self.wallets.get(wid) if wid is not None else None
         return None
 
@@ -382,22 +387,19 @@ class WalletStore:
         return list(self.wallets.values())
 
     def delete_wallet(self, wallet_id: int) -> None:
-        wallet = self.wallets.get(wallet_id)
+        wallet: StoredWallet | None = self.wallets.get(wallet_id)
         if not wallet:
             return
 
-        # Cascade: remove keys
-        key_ids = list(self._keys_by_wallet.get(wallet_id, []))
+        key_ids: list[int] = list(self._keys_by_wallet.get(wallet_id, []))
         for kid in key_ids:
             self._remove_key(kid)
 
-        # Cascade: remove transactions
-        tx_ids = list(self._txs_by_wallet.get(wallet_id, []))
+        tx_ids: list[int] = list(self._txs_by_wallet.get(wallet_id, []))
         for tid in tx_ids:
             self._remove_transaction(tid)
 
-        # Remove child wallets
-        child_ids = [w.id for w in self.wallets.values() if w.parent_id == wallet_id]
+        child_ids: list[int] = [w.id for w in self.wallets.values() if w.parent_id == wallet_id]
         for cid in child_ids:
             self.delete_wallet(cid)
 
@@ -407,7 +409,7 @@ class WalletStore:
 
     def rename_wallet(self, wallet_id: int, new_name: str) -> None:
         _validate_wallet_name(new_name)
-        wallet = self.wallets.get(wallet_id)
+        wallet: StoredWallet | None = self.wallets.get(wallet_id)
         if not wallet:
             raise ValueError(f"Wallet {wallet_id} not found")
         if new_name in self._wallets_by_name and self._wallets_by_name[new_name] != wallet_id:
@@ -441,7 +443,7 @@ class WalletStore:
         if key_id is not None:
             return self.keys.get(key_id)
         if address is not None:
-            kid = self._keys_by_address.get(address)
+            kid: int | None = self._keys_by_address.get(address)
             return self.keys.get(kid) if kid is not None else None
         if wif is not None:
             kid = self._keys_by_wif.get(wif)
@@ -460,10 +462,10 @@ class WalletStore:
         is_private: bool | None = None,
         has_balance: bool = False,
     ) -> list[StoredKey]:
-        key_ids = self._keys_by_wallet.get(wallet_id, [])
-        result = []
+        key_ids: list[int] = self._keys_by_wallet.get(wallet_id, [])
+        result: list[StoredKey] = []
         for kid in key_ids:
-            k = self.keys[kid]
+            k: StoredKey = self.keys[kid]
             if account_id is not None and k.account_id != account_id:
                 continue
             if network_name is not None and k.network_name != network_name:
@@ -492,14 +494,14 @@ class WalletStore:
         ]
 
     def _remove_key(self, key_id: int) -> None:
-        key = self.keys.pop(key_id, None)
+        key: StoredKey | None = self.keys.pop(key_id, None)
         if not key:
             return
         if key.address:
             self._keys_by_address.pop(key.address, None)
         if key.wif:
             self._keys_by_wif.pop(key.wif, None)
-        wallet_keys = self._keys_by_wallet.get(key.wallet_id, [])
+        wallet_keys: list[int] = self._keys_by_wallet.get(key.wallet_id, [])
         if key_id in wallet_keys:
             wallet_keys.remove(key_id)
         self._dirty = True
@@ -521,9 +523,9 @@ class WalletStore:
         if tx_id is not None:
             return self.transactions.get(tx_id)
         if txid is not None:
-            candidates = self._txs_by_txid.get(txid, [])
+            candidates: list[int] = self._txs_by_txid.get(txid, [])
             for tid in candidates:
-                tx = self.transactions[tid]
+                tx: StoredTransaction = self.transactions[tid]
                 if wallet_id is None or tx.wallet_id == wallet_id:
                     return tx
         return None
@@ -536,10 +538,10 @@ class WalletStore:
         min_confirmations: int | None = None,
         network_name: str | None = None,
     ) -> list[StoredTransaction]:
-        tx_ids = self._txs_by_wallet.get(wallet_id, [])
-        result = []
+        tx_ids: list[int] = self._txs_by_wallet.get(wallet_id, [])
+        result: list[StoredTransaction] = []
         for tid in tx_ids:
-            t = self.transactions[tid]
+            t: StoredTransaction = self.transactions[tid]
             if account_id is not None and t.account_id != account_id:
                 continue
             if status is not None and t.status != status:
@@ -552,13 +554,13 @@ class WalletStore:
         return result
 
     def _remove_transaction(self, tx_id: int) -> None:
-        tx = self.transactions.pop(tx_id, None)
+        tx: StoredTransaction | None = self.transactions.pop(tx_id, None)
         if not tx:
             return
-        wallet_txs = self._txs_by_wallet.get(tx.wallet_id, [])
+        wallet_txs: list[int] = self._txs_by_wallet.get(tx.wallet_id, [])
         if tx_id in wallet_txs:
             wallet_txs.remove(tx_id)
-        txid_list = self._txs_by_txid.get(tx.txid, [])
+        txid_list: list[int] = self._txs_by_txid.get(tx.txid, [])
         if tx_id in txid_list:
             txid_list.remove(tx_id)
         self._dirty = True
@@ -572,8 +574,8 @@ class WalletStore:
         key_id: int | None = None,
     ) -> list[tuple[StoredTransaction, StoredTxOutput]]:
         """Get all unspent outputs for a wallet."""
-        now = datetime.now(timezone.utc)
-        result = []
+        now: datetime = datetime.now(timezone.utc)
+        result: list[tuple[StoredTransaction, StoredTxOutput]] = []
         for tx in self.get_transactions(wallet_id, min_confirmations=min_confirmations):
             for out in tx.outputs:
                 if out.spent:
@@ -597,29 +599,28 @@ class WalletStore:
         key_id: int | None = None,
     ) -> list[tuple[StoredTransaction, StoredTxOutput]]:
         """Select UTXOs to cover amount. Randomized to prevent chain analysis fingerprinting."""
-        utxos = self.get_utxos(wallet_id, min_confirmations=min_confirmations, key_id=key_id)
+        utxos: list[tuple[StoredTransaction, StoredTxOutput]] = self.get_utxos(
+            wallet_id, min_confirmations=min_confirmations, key_id=key_id
+        )
 
-        # Filter dust
         utxos = [(tx, out) for tx, out in utxos if out.value > dust_amount]
 
-        # Randomize to prevent deterministic selection patterns
-        rng = secrets.SystemRandom()
+        rng: secrets.SystemRandom = secrets.SystemRandom()
         rng.shuffle(utxos)
 
-        # Try exact match first (within dust variance)
         for tx, out in utxos:
             if amount <= out.value <= amount + dust_amount:
                 return [(tx, out)]
 
-        # Try single UTXO exceeding amount (pick smallest that works)
-        singles = [(tx, out) for tx, out in utxos if out.value >= amount]
+        singles: list[tuple[StoredTransaction, StoredTxOutput]] = [
+            (tx, out) for tx, out in utxos if out.value >= amount
+        ]
         if singles:
             singles.sort(key=lambda x: x[1].value)
             return [singles[0]]
 
-        # Accumulate multiple (already shuffled for randomness)
-        selected = []
-        total = 0
+        selected: list[tuple[StoredTransaction, StoredTxOutput]] = []
+        total: int = 0
         for tx, out in utxos:
             selected.append((tx, out))
             total += out.value
@@ -633,7 +634,7 @@ class WalletStore:
     def lock_utxos(self, utxos: list[tuple[StoredTransaction, StoredTxOutput]], minutes: int = 5) -> None:
         """Mark UTXOs as locked to prevent double-selection in concurrent sends."""
         from datetime import timedelta
-        lock_until = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+        lock_until: datetime = datetime.now(timezone.utc) + timedelta(minutes=minutes)
         for _, out in utxos:
             out.locked_until = lock_until
         self._dirty = True
@@ -641,7 +642,7 @@ class WalletStore:
     def mark_output_spent(
         self, tx_id: int, output_n: int, spending_txid: bytes, spending_index_n: int
     ) -> None:
-        tx = self.transactions.get(tx_id)
+        tx: StoredTransaction | None = self.transactions.get(tx_id)
         if not tx:
             return
         for out in tx.outputs:

@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import io
+from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated, TypeVar
 
 import qrcode
 import typer
@@ -37,17 +38,20 @@ console = Console()
 
 
 
-def async_command(f):
+_F = TypeVar("_F", bound=Callable[..., object])
+
+
+def async_command(f: _F) -> _F:
     """Wrap an async function for use as a typer command."""
 
     @wraps(f)
-    def wrapper(*args, **kwargs):
-        async def _run():
+    def wrapper(*args: object, **kwargs: object) -> object:
+        async def _run() -> object:
             return await f(*args, **kwargs)
 
         return asyncio.run(_run())
 
-    return wrapper
+    return wrapper  # type: ignore[return-value]
 
 
 def _handle_error(e: Exception) -> None:
@@ -69,7 +73,7 @@ def _print_qr(data: str) -> None:
     console.print(buf.getvalue())
 
 
-async def _ensure_encrypted():
+async def _ensure_encrypted() -> None:
     """Ensure wallet store is loaded."""
     await _get_store()
 
@@ -84,8 +88,8 @@ class _CLIState:
 _cli = _CLIState()
 
 def _global_options(
-    key_file: Annotated[Optional[str], typer.Option("--key-file", help="Path to encryption key file")] = None,
-):
+    key_file: Annotated[str | None, typer.Option("--key-file", help="Path to encryption key file")] = None,
+) -> None:
     _cli.key_file = key_file
 
 
@@ -110,7 +114,7 @@ app.add_typer(db_app, name="db")
 
 @wallet_app.command("list")
 @async_command
-async def wallet_list():
+async def wallet_list() -> None:
     """List all wallets."""
     from fluxwallet.wallets import wallets_list
 
@@ -144,7 +148,7 @@ async def wallet_list():
 async def wallet_create(
     name: Annotated[str, typer.Argument(help="Wallet name")],
     network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
-):
+) -> None:
     """Create a new wallet with a random key."""
     try:
         await _ensure_encrypted()
@@ -166,7 +170,7 @@ async def wallet_create(
 async def wallet_restore(
     name: Annotated[str, typer.Argument(help="Wallet name")],
     network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
-):
+) -> None:
     """Restore a wallet from a mnemonic seed phrase."""
     try:
         await _ensure_encrypted()
@@ -188,7 +192,7 @@ async def wallet_restore(
 @async_command
 async def wallet_info(
     name: Annotated[str, typer.Argument(help="Wallet name")],
-):
+) -> None:
     """Show wallet details, balance, and receive address."""
     try:
         w = await Wallet.open(name)
@@ -218,7 +222,7 @@ async def wallet_info(
 async def wallet_rename(
     name: Annotated[str, typer.Argument(help="Current wallet name")],
     new_name: Annotated[str, typer.Argument(help="New wallet name")],
-):
+) -> None:
     """Rename a wallet."""
     try:
         w = await Wallet.open(name)
@@ -233,7 +237,7 @@ async def wallet_rename(
 async def wallet_delete(
     name: Annotated[str, typer.Argument(help="Wallet name")],
     force: Annotated[bool, typer.Option("--force", "-f", help="Skip confirmation")] = False,
-):
+) -> None:
     """Delete a wallet."""
     from fluxwallet.wallets import wallet_delete as _wallet_delete
 
@@ -250,7 +254,7 @@ async def wallet_delete(
 @async_command
 async def wallet_balance(
     name: Annotated[str, typer.Argument(help="Wallet name")],
-):
+) -> None:
     """Show wallet balance."""
     try:
         w = await Wallet.open(name)
@@ -266,7 +270,7 @@ async def wallet_balance(
 @async_command
 async def wallet_scan(
     name: Annotated[str, typer.Argument(help="Wallet name")],
-):
+) -> None:
     """Full scan wallet from network."""
     try:
         w = await Wallet.open(name)
@@ -287,7 +291,7 @@ async def wallet_scan(
 @async_command
 async def key_import(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-):
+) -> None:
     """Import a private key (WIF) or public key into a wallet."""
     try:
         key = typer.prompt("Key (WIF or public)")
@@ -303,7 +307,7 @@ async def key_import(
 async def key_address(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     qr: Annotated[bool, typer.Option("--qr", help="Display QR code")] = False,
-):
+) -> None:
     """Show next unused receive and change addresses."""
     try:
         w = await Wallet.open(wallet)
@@ -322,7 +326,7 @@ async def key_address(
 async def key_list(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     limit: Annotated[int, typer.Option("--limit", "-n", help="Max keys to show")] = 0,
-):
+) -> None:
     """List wallet keys and addresses."""
     from fluxwallet.wallet.core import AUTH_ONLY_NETWORKS
 
@@ -364,7 +368,7 @@ async def key_new(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     change: Annotated[bool, typer.Option("--change", help="Generate change address")] = False,
     qr: Annotated[bool, typer.Option("--qr", help="Display QR code")] = False,
-):
+) -> None:
     """Generate a new receiving address."""
     try:
         w = await Wallet.open(wallet)
@@ -385,7 +389,7 @@ async def key_new(
 @async_command
 async def tx_list(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-):
+) -> None:
     """List wallet transactions."""
     try:
         w = await Wallet.open(wallet)
@@ -419,7 +423,7 @@ async def tx_list(
 @async_command
 async def tx_utxos(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-):
+) -> None:
     """List unspent transaction outputs."""
     try:
         w = await Wallet.open(wallet)
@@ -460,7 +464,7 @@ async def tx_utxos(
 @async_command
 async def tx_update(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-):
+) -> None:
     """Update UTXOs from network."""
     try:
         w = await Wallet.open(wallet)
@@ -479,11 +483,11 @@ async def tx_send(
     address: Annotated[str, typer.Argument(help="Destination address")],
     amount: Annotated[str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")],
     sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
-    fee: Annotated[Optional[int], typer.Option("--fee", help="Fee in satoshis")] = None,
+    fee: Annotated[int | None, typer.Option("--fee", help="Fee in satoshis")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
     relay: Annotated[str, typer.Option("--relay", help="SSP relay server URL")] = "relay.sspwallet.io",
     timeout: Annotated[int, typer.Option("--timeout", help="SSP Key approval timeout in seconds")] = 300,
-):
+) -> None:
     """Send a transaction. Automatically uses SSP co-signing for multisig wallets."""
     from fluxwallet.values import Value, value_to_satoshi
 
@@ -532,9 +536,9 @@ async def tx_send(
 async def tx_sweep(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     address: Annotated[str, typer.Argument(help="Destination address")],
-    fee: Annotated[Optional[int], typer.Option("--fee", help="Fee in satoshis")] = None,
+    fee: Annotated[int | None, typer.Option("--fee", help="Fee in satoshis")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
-):
+) -> None:
     """Sweep all funds to an address."""
     try:
         w = await Wallet.open(wallet)
@@ -562,11 +566,11 @@ async def tx_sweep(
 @ssp_app.command("pair")
 @async_command
 async def ssp_pair(
-    wallet: Annotated[Optional[str], typer.Argument(help="Existing multisig wallet to re-pair")] = None,
-    new: Annotated[Optional[str], typer.Option("--new", help="Create new multisig wallet with this name")] = None,
+    wallet: Annotated[str | None, typer.Argument(help="Existing multisig wallet to re-pair")] = None,
+    new: Annotated[str | None, typer.Option("--new", help="Create new multisig wallet with this name")] = None,
     restore: Annotated[bool, typer.Option("--restore", "-r", help="Restore from existing mnemonic (prompted)")] = False,
     relay: Annotated[str, typer.Option("--relay", help="Relay server URL")] = "relay.sspwallet.io",
-):
+) -> None:
     """Pair or re-pair a wallet with SSP Key."""
     from fluxwallet.mnemonic import Mnemonic
     from fluxwallet.ssp import SSPWallet
@@ -656,7 +660,7 @@ async def ssp_pair(
 @async_command
 async def ssp_info(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-):
+) -> None:
     """Show SSP wallet identity info."""
     try:
         w = await Wallet.open(wallet)
@@ -702,7 +706,7 @@ async def ssp_info(
 
 @db_app.command("info")
 @async_command
-async def db_info():
+async def db_info() -> None:
     """Show wallet file info."""
     wallet_path = str(DEFAULT_WALLET_FILE)
     exists = Path(wallet_path).exists()
@@ -717,7 +721,7 @@ async def db_info():
 
 @db_app.command("change-password")
 @async_command
-async def db_change_password():
+async def db_change_password() -> None:
     """Change the wallet file encryption password."""
     wallet_path = str(DEFAULT_WALLET_FILE)
     if not Path(wallet_path).exists():
@@ -741,8 +745,8 @@ async def db_change_password():
 @async_command
 async def db_migrate(
     source: Annotated[str, typer.Option("--from", help="Path to legacy SQLite database")],
-    password: Annotated[Optional[str], typer.Option("--password", "-p", help="Password for new wallet file")] = None,
-):
+    password: Annotated[str | None, typer.Option("--password", "-p", help="Password for new wallet file")] = None,
+) -> None:
     """Migrate a legacy SQLite wallet database to the new encrypted format."""
     from fluxwallet.migrate import migrate_sqlite_to_store
 
@@ -782,7 +786,7 @@ async def db_migrate(
 @app.command("mnemonic")
 def mnemonic_generate(
     words: Annotated[int, typer.Option("--words", "-w", help="Number of words (12 or 24)")] = 24,
-):
+) -> None:
     """Generate a new mnemonic seed phrase."""
     from fluxwallet.mnemonic import Mnemonic
 

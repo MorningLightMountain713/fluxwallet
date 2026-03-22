@@ -7,6 +7,7 @@ Primary endpoint: explorer.runonflux.io (same backend as SSP wallet).
 from __future__ import annotations
 
 import asyncio
+import collections.abc
 import logging
 import re
 import ssl
@@ -39,7 +40,7 @@ def _validate_address(address: str) -> None:
         raise ValueError(f"Invalid address format: {address!r}")
 
 
-def _validate_utxo(u: dict) -> bool:
+def _validate_utxo(u: dict[str, str | int | bool]) -> bool:
     txid = u.get("txid", "")
     if not _TXID_RE.match(str(txid)):
         _logger.warning("Skipping UTXO with invalid txid: %s", txid)
@@ -58,8 +59,8 @@ def _validate_utxo(u: dict) -> bool:
 class ClientError(Exception):
     """Error raised by the Flux service client."""
 
-    def __init__(self, msg: str = ""):
-        self.msg = msg
+    def __init__(self, msg: str = "") -> None:
+        self.msg: str = msg
         _logger.warning(msg)
 
     def __str__(self) -> str:
@@ -80,11 +81,11 @@ class FluxClient:
         denominator: int,
         api_key: str = "",
         provider_coin_id: str = "",
-        network_overrides: dict | None = None,
+        network_overrides: dict[str, str] | None = None,
         timeout: int = TIMEOUT_REQUESTS,
         latest_block: int | None = None,
         strict: bool = True,
-    ):
+    ) -> None:
         if not isinstance(network, Network):
             self.network = Network(network)
         else:
@@ -106,7 +107,7 @@ class FluxClient:
 
     # --- HTTP helpers ---
 
-    async def _get(self, path: str) -> dict | list | int | str:
+    async def _get(self, path: str) -> dict[str, str | int | float | bool | None | list[dict[str, str | int | float | bool | None]]] | list[dict[str, str | int | float | bool | None]] | int | str:
         """GET request to the Insight API.
 
         :param path: API path (appended to base_url/api)
@@ -128,7 +129,7 @@ class FluxClient:
         except httpx.RequestError as e:
             raise ClientError(f"Request failed for {url}: {e}")
 
-    async def _post(self, path: str, data: dict) -> dict:
+    async def _post(self, path: str, data: dict[str, str]) -> dict[str, str]:
         """POST request to the Insight API.
 
         :param path: API path (appended to base_url/api)
@@ -153,7 +154,7 @@ class FluxClient:
 
     async def _get_tx_range(
         self, address: str, start: int, end: int
-    ) -> list[dict]:
+    ) -> list[dict[str, str | int | float | bool | None | list[dict[str, str | int | float | bool | None]]]]:
         """Fetch a range of transactions for an address.
 
         Uses /api/addrs/<addr>/txs?from=X&to=Y which supports ranges up to 500
@@ -186,7 +187,7 @@ class FluxClient:
 
     async def getblock(
         self, block_hash: str, parse_transactions: bool = False
-    ) -> dict:
+    ) -> dict[str, str | int | float | bool | None | list[dict[str, str | int | float | bool | None]]]:
         """Get block data by hash.
 
         :param block_hash: Block hash
@@ -226,7 +227,7 @@ class FluxClient:
         address: str,
         after_txid: str = "",
         limit: int = 0,
-    ) -> list[dict]:
+    ) -> list[dict[str, str | int]]:
         """Get unspent transaction outputs for an address.
 
         :param address: Flux address (t1... or t3...)
@@ -260,7 +261,7 @@ class FluxClient:
         self,
         addresses: list[str],
         limit: int = 0,
-    ) -> list[dict]:
+    ) -> list[dict[str, str | int]]:
         """Get UTXOs for multiple addresses in a single API call.
 
         Uses /api/addrs/addr1,addr2,.../utxo which is far more efficient
@@ -384,7 +385,7 @@ class FluxClient:
         address: str,
         after_tx_index: int = 0,
         limit: int = 0,
-    ):
+    ) -> collections.abc.AsyncGenerator[list[FluxTransaction], None]:
         """Async generator yielding transaction batches for an address.
 
         Uses /api/addrs/<addr>/txs with range-based pagination (from/to) for
@@ -456,7 +457,7 @@ class FluxClient:
 
     # --- Transaction parsing ---
 
-    def _parse_tx_data(self, tx_data: dict) -> FluxTransaction:
+    def _parse_tx_data(self, tx_data: dict[str, str | int | float | bool | None | list[dict[str, str | int | float | bool | None]]]) -> FluxTransaction:
         """Parse a single Insight API tx dict into a FluxTransaction.
 
         Shared by gettransactions and get_transactions_by_address.
@@ -469,7 +470,7 @@ class FluxClient:
         t.fee = int(Decimal(str(tx_data.get("fees", 0))) * self.units)
         return t
 
-    def _build_transaction_from_insight(self, tx_data: dict) -> FluxTransaction:
+    def _build_transaction_from_insight(self, tx_data: dict[str, str | int | float | bool | None | list[dict[str, str | int | float | bool | None]]]) -> FluxTransaction:
         """Build a FluxTransaction from Insight API decoded transaction data.
 
         :param tx_data: Decoded transaction dict from /api/tx/:txid

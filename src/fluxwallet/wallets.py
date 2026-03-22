@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import logging
 
@@ -17,20 +19,22 @@ _logger = logging.getLogger(__name__)
 
 
 class WalletError(Exception):
-    def __init__(self, msg=""):
+    def __init__(self, msg: str = "") -> None:
         self.msg = msg
         _logger.error(msg)
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.msg
 
 
-async def wallets_list(db_uri=None, include_cosigners=False):
+async def wallets_list(
+    db_uri: str | None = None, include_cosigners: bool = False
+) -> list[dict[str, str | int | None]]:
     """List wallets. Returns list of dicts with id, name, owner, network, etc."""
     from fluxwallet.wallet.core import _get_store
 
     store = await _get_store()
-    wallets = []
+    wallets: list[dict[str, str | int | None]] = []
     for w in store.list_wallets():
         if w.parent_id and not include_cosigners:
             continue
@@ -49,7 +53,7 @@ async def wallets_list(db_uri=None, include_cosigners=False):
     return wallets
 
 
-async def wallet_exists(wallet, db_uri=None):
+async def wallet_exists(wallet: str | int, db_uri: str | None = None) -> bool:
     """Check if wallet exists by name or ID."""
     wl = await wallets_list(db_uri)
     if wallet in [x["name"] for x in wl]:
@@ -60,23 +64,23 @@ async def wallet_exists(wallet, db_uri=None):
 
 
 async def wallet_create_or_open(
-    name,
-    keys="",
-    owner="",
-    network=None,
-    account_id=0,
-    purpose=None,
-    scheme="bip32",
-    sort_keys=True,
-    password="",
-    witness_type=None,
-    encoding=None,
-    multisig=None,
-    sigs_required=None,
-    cosigner_id=None,
-    key_path=None,
-    db_uri=None,
-):
+    name: str,
+    keys: str | bytes | int | HDKey | list[str] | list[bytes] | list[int] | list[HDKey] = "",
+    owner: str = "",
+    network: str | None = None,
+    account_id: int = 0,
+    purpose: int | None = None,
+    scheme: str = "bip32",
+    sort_keys: bool = True,
+    password: str = "",
+    witness_type: str | None = None,
+    encoding: str | None = None,
+    multisig: bool | None = None,
+    sigs_required: int | None = None,
+    cosigner_id: int | None = None,
+    key_path: list[str] | str | None = None,
+    db_uri: str | None = None,
+) -> Wallet:
     """Create a wallet if it doesn't exist, otherwise open it."""
     if await wallet_exists(name, db_uri=db_uri):
         if keys or owner or password or witness_type or key_path:
@@ -92,7 +96,7 @@ async def wallet_create_or_open(
 
 async def wallet_delete(
     wallet: Wallet | int | str, db_uri: str | None = None, force: bool = False
-):
+) -> bool:
     """Delete wallet and associated keys and transactions."""
     from fluxwallet.wallet.core import _get_store, _save_store
 
@@ -124,7 +128,7 @@ async def wallet_delete(
     return True
 
 
-async def wallet_empty(wallet: Wallet | int | str, db_uri: str | None = None):
+async def wallet_empty(wallet: Wallet | int | str, db_uri: str | None = None) -> bool:
     """Remove all generated keys and transactions from wallet, keeping the masterkey."""
     from fluxwallet.wallet.core import _get_store, _save_store
 
@@ -155,21 +159,23 @@ async def wallet_empty(wallet: Wallet | int | str, db_uri: str | None = None):
     return True
 
 
-async def wallet_delete_if_exists(wallet, db_uri=None, force=False):
+async def wallet_delete_if_exists(
+    wallet: str | int, db_uri: str | None = None, force: bool = False
+) -> bool:
     """Delete wallet if it exists, otherwise return False."""
     if await wallet_exists(wallet, db_uri):
         return await wallet_delete(wallet, db_uri, force)
     return False
 
 
-def normalize_path(path):
+def normalize_path(path: str) -> str:
     """Normalize BIP0044 key path — use single quotes for hardened keys."""
-    levels = path.split("/")
-    npath = ""
+    levels: list[str] = path.split("/")
+    npath: str = ""
     for level in levels:
         if not level:
             raise WalletError("Could not parse path. Index is empty.")
-        nlevel = level
+        nlevel: str = level
         if level[-1] in "'HhPp":
             nlevel = level[:-1] + "'"
         npath += nlevel + "/"

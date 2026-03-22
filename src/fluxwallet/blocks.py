@@ -18,6 +18,9 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+from __future__ import annotations
+
+from copy import deepcopy
 from io import BytesIO
 
 from fluxwallet.config import DEFAULT_NETWORK
@@ -35,18 +38,18 @@ from fluxwallet.transactions import FluxTransaction
 class Block:
     def __init__(
         self,
-        block_hash,
-        version,
-        prev_block,
-        merkle_root,
-        time,
-        bits,
-        nonce,
-        transactions=None,
-        height=None,
-        confirmations=None,
-        network=DEFAULT_NETWORK,
-    ):
+        block_hash: bytes | str,
+        version: int | bytes | str,
+        prev_block: bytes | str,
+        merkle_root: bytes | str,
+        time: int | bytes,
+        bits: int | bytes | str,
+        nonce: int | bytes | str,
+        transactions: list[FluxTransaction] | list[str] | None = None,
+        height: int | None = None,
+        confirmations: int | None = None,
+        network: str | Network = DEFAULT_NETWORK,
+    ) -> None:
         """
         Create a new Block object with provided parameters.
 
@@ -78,48 +81,48 @@ class Block:
         :type network: str, Network
         """
 
-        self.block_hash = to_bytes(block_hash)
+        self.block_hash: bytes = to_bytes(block_hash)
         if isinstance(version, int):
-            self.version = version.to_bytes(4, byteorder="big")
-            self.version_int = version
+            self.version: bytes = version.to_bytes(4, byteorder="big")
+            self.version_int: int = version
         else:
             self.version = to_bytes(version)
             self.version_int = (
                 0 if not self.version else int.from_bytes(self.version, "big")
             )
-        self.prev_block = to_bytes(prev_block)
-        self.merkle_root = to_bytes(merkle_root)
-        self.time = time
+        self.prev_block: bytes = to_bytes(prev_block)
+        self.merkle_root: bytes = to_bytes(merkle_root)
+        self.time: int = time
         if not isinstance(time, int):
             self.time = int.from_bytes(time, "big")
         if isinstance(bits, int):
-            self.bits = bits.to_bytes(4, "big")
-            self.bits_int = bits
+            self.bits: bytes = bits.to_bytes(4, "big")
+            self.bits_int: int = bits
         else:
             self.bits = to_bytes(bits)
             self.bits_int = 0 if not self.bits else int.from_bytes(self.bits, "big")
         if isinstance(nonce, int):
-            self.nonce = nonce.to_bytes(4, "big")
-            self.nonce_int = nonce
+            self.nonce: bytes = nonce.to_bytes(4, "big")
+            self.nonce_int: int = nonce
         else:
             self.nonce = to_bytes(nonce)
             self.nonce_int = 0 if not self.nonce else int.from_bytes(self.nonce, "big")
-        self.transactions = transactions
-        self.transactions_dict = []
+        self.transactions: list[FluxTransaction] | list[str] = transactions
+        self.transactions_dict: list[dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]]] = []
         if self.transactions is None:
             self.transactions = []
-        self.txs_data = None
-        self.confirmations = confirmations
-        self.network = network
+        self.txs_data: BytesIO | None = None
+        self.confirmations: int | None = confirmations
+        self.network: Network = network
         if not isinstance(network, Network):
             self.network = Network(network)
-        self.tx_count = 0
-        self.page = 1
-        self.limit = 0
-        self.height = height
-        self.total_in = 0
-        self.total_out = 0
-        self.size = 0
+        self.tx_count: int = 0
+        self.page: int = 1
+        self.limit: int = 0
+        self.height: int | None = height
+        self.total_in: int = 0
+        self.total_out: int = 0
+        self.size: int = 0
         if (
             self.transactions
             and len(self.transactions)
@@ -131,7 +134,7 @@ class Block:
                 self.transactions[0].coinbase
                 and self.transactions[0].inputs[0].unlocking_script
             ):
-                calc_height = int.from_bytes(
+                calc_height: int = int.from_bytes(
                     self.transactions[0].inputs[0].unlocking_script[1:4] + b"\x00",
                     "little",
                 )
@@ -142,7 +145,7 @@ class Block:
                     )
                 self.height = calc_height
 
-    def check_proof_of_work(self):
+    def check_proof_of_work(self) -> bool:
         """
         Check proof of work for this block. Block hash must be below target.
 
@@ -160,7 +163,7 @@ class Block:
             return True
         return False
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<Block(%s, %s, transactions: %s)>" % (
             self.block_hash.hex(),
             self.height,
@@ -170,13 +173,13 @@ class Block:
     @classmethod
     def parse(
         cls,
-        raw,
-        block_hash=None,
-        height=None,
-        parse_transactions=False,
-        limit=0,
-        network=DEFAULT_NETWORK,
-    ):
+        raw: bytes | BytesIO,
+        block_hash: bytes | None = None,
+        height: int | None = None,
+        parse_transactions: bool = False,
+        limit: int = 0,
+        network: str = DEFAULT_NETWORK,
+    ) -> Block:
         """
         Create Block object from raw serialized block in bytes or BytesIO format. Wrapper for :func:`parse_bytesio`
 
@@ -205,7 +208,7 @@ class Block:
         """
 
         if isinstance(raw, bytes):
-            b = cls.parse_bytesio(
+            b: Block = cls.parse_bytesio(
                 BytesIO(raw), block_hash, height, parse_transactions, limit, network
             )
             b.size = len(raw)
@@ -218,13 +221,13 @@ class Block:
     @classmethod
     def parse_bytes(
         cls,
-        raw_bytes,
-        block_hash=None,
-        height=None,
-        parse_transactions=False,
-        limit=0,
-        network=DEFAULT_NETWORK,
-    ):
+        raw_bytes: bytes,
+        block_hash: bytes | None = None,
+        height: int | None = None,
+        parse_transactions: bool = False,
+        limit: int = 0,
+        network: str = DEFAULT_NETWORK,
+    ) -> Block:
         """
         Create Block object from raw serialized block in bytes or BytesIO format. Wrapper for :func:`parse_bytesio`
 
@@ -252,8 +255,8 @@ class Block:
         :return Block:
         """
 
-        raw_bytesio = BytesIO(raw_bytes)
-        b = cls.parse_bytesio(
+        raw_bytesio: BytesIO = BytesIO(raw_bytes)
+        b: Block = cls.parse_bytesio(
             raw_bytesio, block_hash, height, parse_transactions, limit, network
         )
         b.size = len(raw_bytes)
@@ -262,13 +265,13 @@ class Block:
     @classmethod
     def parse_bytesio(
         cls,
-        raw,
-        block_hash=None,
-        height=None,
-        parse_transactions=False,
-        limit=0,
-        network=DEFAULT_NETWORK,
-    ):
+        raw: BytesIO,
+        block_hash: bytes | None = None,
+        height: int | None = None,
+        parse_transactions: bool = False,
+        limit: int = 0,
+        network: str = DEFAULT_NETWORK,
+    ) -> Block:
         """
         Create Block object from raw serialized block in BytesIO format
 
@@ -295,8 +298,8 @@ class Block:
 
         :return Block:
         """
-        block_header = raw.read(80)
-        block_hash_calc = double_sha256(block_header)[::-1]
+        block_header: bytes = raw.read(80)
+        block_hash_calc: bytes = double_sha256(block_header)[::-1]
         if not block_hash:
             block_hash = block_hash_calc
         elif block_hash != block_hash_calc:
@@ -306,22 +309,22 @@ class Block:
             )
 
         raw.seek(0)
-        version = raw.read(4)[::-1]
-        prev_block = raw.read(32)[::-1]
-        merkle_root = raw.read(32)[::-1]
-        time = raw.read(4)[::-1]
-        bits = raw.read(4)[::-1]
-        nonce = raw.read(4)[::-1]
-        tx_count = read_varbyteint(raw)
-        tx_start_pos = raw.tell()
-        txs_data_size = raw.seek(0, 2)
+        version: bytes = raw.read(4)[::-1]
+        prev_block: bytes = raw.read(32)[::-1]
+        merkle_root: bytes = raw.read(32)[::-1]
+        time: bytes = raw.read(4)[::-1]
+        bits: bytes = raw.read(4)[::-1]
+        nonce: bytes = raw.read(4)[::-1]
+        tx_count: int = read_varbyteint(raw)
+        tx_start_pos: int = raw.tell()
+        txs_data_size: int = raw.seek(0, 2)
         raw.seek(tx_start_pos)
-        transactions = []
+        transactions: list[FluxTransaction] = []
 
         while parse_transactions and raw.tell() < txs_data_size:
             if limit != 0 and len(transactions) >= limit:
                 break
-            t = FluxTransaction.parse_bytesio(raw, strict=False)
+            t: FluxTransaction = FluxTransaction.parse_bytesio(raw, strict=False)
             transactions.append(t)
             # TODO: verify transactions, need input value from previous txs
             # if verify and not t.verify():
@@ -333,7 +336,7 @@ class Block:
                 % (len(transactions), tx_count)
             )
 
-        block = cls(
+        block: Block = cls(
             block_hash,
             version,
             prev_block,
@@ -349,7 +352,7 @@ class Block:
         block.tx_count = tx_count
         return block
 
-    def parse_transactions(self, limit=0):
+    def parse_transactions(self, limit: int = 0) -> None:
         """
         Parse raw transactions from Block, if transaction data is available in txs_data attribute. Creates
         FluxTransaction objects in Block.
@@ -359,19 +362,19 @@ class Block:
 
         :return:
         """
-        n = 0
+        n: int = 0
         while (
             self.txs_data
             and (limit == 0 or n < limit)
             and len(self.transactions) < self.tx_count
         ):
-            t = FluxTransaction.parse_bytesio(
+            t: FluxTransaction = FluxTransaction.parse_bytesio(
                 self.txs_data, strict=False, network=self.network
             )  # , check_size=False
             self.transactions.append(t)
             n += 1
 
-    def parse_transactions_dict(self):
+    def parse_transactions_dict(self) -> list[dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]]]:
         """
         Parse raw transactions from Block, if transaction data is available in txs_data attribute. Returns a list of
         transactions dictionaries.
@@ -381,17 +384,17 @@ class Block:
 
         :return:
         """
-        transactions_dict = []
-        txs_data_orig = deepcopy(self.txs_data)
+        transactions_dict: list[dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]]] = []
+        txs_data_orig: BytesIO | None = deepcopy(self.txs_data)
         while self.txs_data and len(self.transactions) < self.tx_count:
-            tx = self.parse_transaction_dict()
+            tx: dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]] | bool = self.parse_transaction_dict()
             if not tx:
                 break
             transactions_dict.append(tx)
         self.txs_data = txs_data_orig
         return transactions_dict
 
-    def parse_transaction(self):
+    def parse_transaction(self) -> FluxTransaction | bool:
         """
         Parse a single transaction from Block, if transaction data is available in txs_data attribute. Add
         FluxTransaction object in Block and return the transaction
@@ -399,14 +402,14 @@ class Block:
         :return Tranasaction:
         """
         if self.txs_data and len(self.transactions) < self.tx_count:
-            t = FluxTransaction.parse_bytesio(
+            t: FluxTransaction = FluxTransaction.parse_bytesio(
                 self.txs_data, strict=False, network=self.network
             )  # , check_size=False
             self.transactions.append(t)
             return t
         return False
 
-    def parse_transaction_dict(self):
+    def parse_transaction_dict(self) -> dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]] | bool:
         """
         Parse a single transaction from Block, if transaction data is available in txs_data attribute. Add
         FluxTransaction object in Block and return the transaction
@@ -414,7 +417,7 @@ class Block:
         :return FluxTransaction:
         """
         if self.txs_data and len(self.transactions) < self.tx_count:
-            tx = {
+            tx: dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]] = {
                 "height": self.height,
                 "coinbase": False,
                 "flag": None,
@@ -423,26 +426,30 @@ class Block:
             }
             if not tx["version"]:
                 return False
-            raw_flag = b""
+            raw_flag: bytes = b""
             if self.txs_data.read(1) == b"\0":
-                flag = self.txs_data.read(1)
+                flag: bytes = self.txs_data.read(1)
                 if flag == b"\1":
                     tx["witness_type"] = "segwit"
                 raw_flag += b"\0\1"
             else:
                 self.txs_data.seek(-1, 1)
 
+            n_inputs: int
+            raw_n_inputs: bytes
             n_inputs, raw_n_inputs = read_varbyteint_return(self.txs_data)
 
-            inputs = []
-            inputs_raw = b""
+            inputs: list[dict[str, bytes | int | str | list[bytes]]] = []
+            inputs_raw: bytes = b""
             for n in range(0, n_inputs):
-                inp = {"prev_txid": self.txs_data.read(32)[::-1]}
+                inp: dict[str, bytes | int | str | list[bytes]] = {"prev_txid": self.txs_data.read(32)[::-1]}
                 if len(inp["prev_txid"]) != 32:
                     raise Exception(
                         "Input transaction hash not found. Probably malformed self.txs_data transaction"
                     )
                 inp["output_n"] = self.txs_data.read(4)[::-1]
+                unlocking_script_size: int
+                unlocking_script_size_raw: bytes
                 (
                     unlocking_script_size,
                     unlocking_script_size_raw,
@@ -465,14 +472,18 @@ class Block:
                 )
             tx["inputs"] = inputs
 
-            outputs = []
-            outputs_raw = b""
+            outputs: list[dict[str, bytes | int | str]] = []
+            outputs_raw: bytes = b""
+            n_outputs: int
+            raw_n_outputs: bytes
             n_outputs, raw_n_outputs = read_varbyteint_return(self.txs_data)
             tx["output_total"] = 0
             for n in range(0, n_outputs):
-                outp = {}
-                outp_value = self.txs_data.read(8)
+                outp: dict[str, bytes | int | str] = {}
+                outp_value: bytes = self.txs_data.read(8)
                 outp["value"] = int.from_bytes(outp_value[::-1], "big")
+                lock_script_size: int
+                lock_script_size_raw: bytes
                 lock_script_size, lock_script_size_raw = read_varbyteint_return(
                     self.txs_data
                 )
@@ -485,9 +496,11 @@ class Block:
                 raise Exception("Error no outputs found in this transaction")
             tx["outputs"] = outputs
 
-            witnesses_raw = b""
+            witnesses_raw: bytes = b""
             if tx["witness_type"] == "segwit":
                 for n in range(0, len(inputs)):
+                    n_items: int
+                    raw_n_items: bytes
                     n_items, raw_n_items = read_varbyteint_return(self.txs_data)
                     witnesses_raw += raw_n_items
                     if not n_items:
@@ -495,13 +508,15 @@ class Block:
                     # script = Script()
                     inputs[n]["witnesses"] = []
                     for m in range(0, n_items):
+                        item_size: int
+                        raw_item_size: bytes
                         item_size, raw_item_size = read_varbyteint_return(self.txs_data)
                         witnesses_raw += raw_item_size
-                        witness = self.txs_data.read(item_size)
+                        witness: bytes = self.txs_data.read(item_size)
                         witnesses_raw += witness
                         inputs[n]["witnesses"].append(witness)
 
-            tx_locktime = self.txs_data.read(4)
+            tx_locktime: bytes = self.txs_data.read(4)
             tx["locktime"] = int.from_bytes(tx_locktime[::-1], "big")
             tx["rawtx"] = (
                 tx["version"][::-1]
@@ -526,7 +541,7 @@ class Block:
             return tx
         return False
 
-    def as_dict(self):
+    def as_dict(self) -> dict[str, str | int | float | None | list[FluxTransaction] | list[str]]:
         """
         Get representation of current Block as dictionary.
 
@@ -549,7 +564,7 @@ class Block:
         }
 
     @property
-    def target(self):
+    def target(self) -> int:
         """
         Block target calculated from block's bits. Block hash must be below this target. Used to calculate
         block difficulty.
@@ -558,12 +573,12 @@ class Block:
         """
         if not self.bits:
             return 0
-        exponent = self.bits[0]
-        coefficient = int.from_bytes(b"\x00" + self.bits[1:], "big")
+        exponent: int = self.bits[0]
+        coefficient: int = int.from_bytes(b"\x00" + self.bits[1:], "big")
         return coefficient * 256 ** (exponent - 3)
 
     @property
-    def target_hex(self):
+    def target_hex(self) -> str:
         """
         Block target in hexadecimal string of 64 characters.
 
@@ -574,7 +589,7 @@ class Block:
         return hex(int(self.target))[2:].zfill(64)
 
     @property
-    def difficulty(self):
+    def difficulty(self) -> float | int:
         """
         Block difficulty calculated from bits / target. Human readable representation of block's target.
 
@@ -592,7 +607,7 @@ class Block:
             return 0
         return 0xFFFF * 256 ** (0x1D - 3) / self.target
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         """
         Serialize raw block in bytes.
 
@@ -614,7 +629,7 @@ class Block:
             raise ValueError(
                 "Block contains incorrect number of transactions, can not serialize"
             )
-        rb = self.version[::-1]
+        rb: bytes = self.version[::-1]
         rb += self.prev_block[::-1]
         rb += self.merkle_root[::-1]
         rb += self.time.to_bytes(4, "little")
@@ -631,7 +646,7 @@ class Block:
         return rb
 
     @property
-    def version_bin(self):
+    def version_bin(self) -> str:
         """
         Get the block version as binary string. Since BIP9 protocol changes are signaled by changing one of the 29
         last bits of the version number.
@@ -646,7 +661,7 @@ class Block:
         """
         return bin(self.version_int)[2:].zfill(32)
 
-    def version_bips(self):
+    def version_bips(self) -> list[str]:
         """
         Extract version signaling information from the block's version number.
 
@@ -665,7 +680,7 @@ class Block:
 
         :return list of str:
         """
-        bips = []
+        bips: list[str] = []
         if self.version_int >> 29 == 0b001 and self.height >= 407021:
             bips.append("BIP9")
             if self.version_int >> 0 & 1 == 1:
@@ -678,7 +693,7 @@ class Block:
                 bips.append("BIP91")  # Segwit?
             if self.version_int == 0x30000000:
                 bips.append("BIP109")  # Increase block size 2MB (rejected)
-            mask = 0x1FFFE000
+            mask: int = 0x1FFFE000
             if self.version_int & mask and self.height >= 500000:
                 bips.append("BIP310")  # version-rolling
         elif self.height < 500000:
@@ -695,7 +710,7 @@ class Block:
 
         return bips
 
-    def update_totals(self):
+    def update_totals(self) -> None:
         self.total_in = 0
         self.total_out = 0
         for t in self.transactions:

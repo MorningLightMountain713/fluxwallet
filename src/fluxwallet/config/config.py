@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import configparser
 import enum
 import locale
@@ -11,10 +13,10 @@ from pathlib import Path
 # Constants (never change at runtime)
 # ---------------------------------------------------------------------------
 
-TYPE_TEXT = str
-TYPE_INT = int
+TYPE_TEXT: type = str
+TYPE_INT: type = int
 
-SCRIPT_TYPES_LOCKING = {
+SCRIPT_TYPES_LOCKING: dict[str, list[str]] = {
     "p2pkh": ["OP_DUP", "OP_HASH160", "hash-20", "OP_EQUALVERIFY", "OP_CHECKSIG"],
     "p2sh": ["OP_HASH160", "hash-20", "OP_EQUAL"],
     "p2wpkh": ["OP_0", "hash-20"],
@@ -25,7 +27,7 @@ SCRIPT_TYPES_LOCKING = {
     "nulldata": ["OP_RETURN", "return_data"],
 }
 
-SCRIPT_TYPES_UNLOCKING = {
+SCRIPT_TYPES_UNLOCKING: dict[str, list[str]] = {
     "sig_pubkey": ["signature", "SIGHASH_ALL", "public_key"],
     "p2sh_multisig": ["OP_0", "multisig", "redeemscript"],
     "p2sh_p2wpkh": ["OP_0", "OP_HASH160", "redeemscript", "OP_EQUAL"],
@@ -35,23 +37,23 @@ SCRIPT_TYPES_UNLOCKING = {
     "signature": ["signature"],
 }
 
-SIGHASH_ALL = 1
-SIGHASH_NONE = 2
-SIGHASH_SINGLE = 3
-SIGHASH_ANYONECANPAY = 80
+SIGHASH_ALL: int = 1
+SIGHASH_NONE: int = 2
+SIGHASH_SINGLE: int = 3
+SIGHASH_ANYONECANPAY: int = 80
 
-SEQUENCE_LOCKTIME_DISABLE_FLAG = 1 << 31
-SEQUENCE_LOCKTIME_TYPE_FLAG = 1 << 22
-SEQUENCE_LOCKTIME_GRANULARITY = 9
-SEQUENCE_LOCKTIME_MASK = 0x0000FFFF
-SEQUENCE_ENABLE_LOCKTIME = 0xFFFFFFFE
-SEQUENCE_REPLACE_BY_FEE = 0xFFFFFFFD
+SEQUENCE_LOCKTIME_DISABLE_FLAG: int = 1 << 31
+SEQUENCE_LOCKTIME_TYPE_FLAG: int = 1 << 22
+SEQUENCE_LOCKTIME_GRANULARITY: int = 9
+SEQUENCE_LOCKTIME_MASK: int = 0x0000FFFF
+SEQUENCE_ENABLE_LOCKTIME: int = 0xFFFFFFFE
+SEQUENCE_REPLACE_BY_FEE: int = 0xFFFFFFFD
 
-SIGNATURE_VERSION_STANDARD = 0
+SIGNATURE_VERSION_STANDARD: int = 0
 
-SUPPORTED_ADDRESS_ENCODINGS = ["base58"]
+SUPPORTED_ADDRESS_ENCODINGS: list[str] = ["base58"]
 
-NETWORK_DENOMINATORS = {
+NETWORK_DENOMINATORS: dict[float | int, str] = {
     0.00000000000001: "µsat", 0.00000000001: "msat", 0.000000001: "n",
     0.00000001: "sat", 0.0000001: "fin", 0.000001: "µ", 0.001: "m",
     0.01: "c", 0.1: "d", 1: "", 10: "da", 100: "h", 1000: "k",
@@ -60,7 +62,7 @@ NETWORK_DENOMINATORS = {
     1000000000000000000000: "Z", 1000000000000000000000000: "Y",
 }
 
-WALLET_KEY_STRUCTURES = [
+WALLET_KEY_STRUCTURES: list[dict[str, int | str | bool | None | list[str]]] = [
     {
         "purpose": None, "script_type": "p2pkh", "witness_type": "legacy",
         "multisig": False, "encoding": "base58",
@@ -81,7 +83,7 @@ WALLET_KEY_STRUCTURES = [
     },
 ]
 
-FW_INSTALL_DIR = Path(__file__).parents[1]
+FW_INSTALL_DIR: Path = Path(__file__).parents[1]
 
 if os.name == "nt" and locale.getpreferredencoding() != "UTF-8":
     import _locale
@@ -132,10 +134,16 @@ class _Config:
     version: str = ""
 
 
-_cfg = _Config()
+_cfg: _Config = _Config()
 
 
-def _config_get(config, section, var, fallback, is_boolean=False):
+def _config_get(
+    config: configparser.ConfigParser,
+    section: str,
+    var: str,
+    fallback: str | bool | int,
+    is_boolean: bool = False,
+) -> str | bool | int:
     try:
         if is_boolean:
             return config.getboolean(section, var, fallback=fallback)
@@ -144,10 +152,10 @@ def _config_get(config, section, var, fallback, is_boolean=False):
         return fallback
 
 
-def read_config():
-    config = configparser.ConfigParser()
+def read_config() -> bool:
+    config: configparser.ConfigParser = configparser.ConfigParser()
 
-    config_file_name = os.environ.get("FW_CONFIG_FILE")
+    config_file_name: str | None = os.environ.get("FW_CONFIG_FILE")
     if not config_file_name:
         _cfg.config_file = Path("~/.fluxwallet/config.ini").expanduser()
     else:
@@ -159,7 +167,7 @@ def read_config():
         if not _cfg.config_file.exists():
             raise IOError("fluxwallet configuration file not found: %s" % str(_cfg.config_file))
 
-    data = config.read(str(_cfg.config_file))
+    data: list[str] = config.read(str(_cfg.config_file))
 
     _cfg.data_dir = Path(
         _config_get(config, "locations", "data_dir", fallback="~/.fluxwallet")
@@ -210,22 +218,22 @@ def read_config():
         config, "common", "default_witness_type", fallback=_cfg.default_witness_type
     )
 
-    full_db_test = os.environ.get("UNITTESTS_FULL_DATABASE_TEST")
+    full_db_test: str | None = os.environ.get("UNITTESTS_FULL_DATABASE_TEST")
     if full_db_test and full_db_test in [1, True, "True", "true", "TRUE"]:
         _cfg.unittests_full_database_test = True
 
     return bool(data)
 
 
-def initialize_lib():
+def initialize_lib() -> None:
     from shutil import copyfile
 
     for file in Path(FW_INSTALL_DIR, "data").iterdir():
         if file.suffix == ".json":
-            target = Path(_cfg.data_dir, file.name)
+            target: Path = Path(_cfg.data_dir, file.name)
             copyfile(str(file), target)
 
-    instlogfile = Path(_cfg.data_dir, "install.log")
+    instlogfile: Path = Path(_cfg.data_dir, "install.log")
     if instlogfile.exists():
         return
 
@@ -257,7 +265,7 @@ def initialize_lib():
 # `from fluxwallet.config import DEFAULT_WALLET_FILE` works and always
 # returns the current _cfg value (not a stale copy from import time).
 
-_ATTR_MAP = {
+_ATTR_MAP: dict[str, str] = {
     "FW_CONFIG_FILE": "config_file",
     "FW_DATA_DIR": "data_dir",
     "FW_WALLET_DIR": "wallet_dir",
@@ -279,7 +287,7 @@ _ATTR_MAP = {
 }
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Path | bool | str | int:
     if name in _ATTR_MAP:
         return getattr(_cfg, _ATTR_MAP[name])
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

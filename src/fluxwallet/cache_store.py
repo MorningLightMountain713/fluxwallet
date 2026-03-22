@@ -34,16 +34,16 @@ class CacheStore:
         path: str,
         encryption_key: bytes | None = None,
         map_size: int = _DEFAULT_MAP_SIZE,
-    ):
+    ) -> None:
         os.makedirs(path, mode=0o700, exist_ok=True)
-        self._env = lmdb.open(path, map_size=map_size, max_dbs=_MAX_DBS)
-        self._key = encryption_key
+        self._env: lmdb.Environment = lmdb.open(path, map_size=map_size, max_dbs=_MAX_DBS)
+        self._key: bytes | None = encryption_key
 
-        self._db_transactions = self._env.open_db(b"transactions")
-        self._db_tx_nodes = self._env.open_db(b"tx_nodes")
-        self._db_addresses = self._env.open_db(b"addresses")
-        self._db_blocks = self._env.open_db(b"blocks")
-        self._db_vars = self._env.open_db(b"vars")
+        self._db_transactions: lmdb._Database = self._env.open_db(b"transactions")
+        self._db_tx_nodes: lmdb._Database = self._env.open_db(b"tx_nodes")
+        self._db_addresses: lmdb._Database = self._env.open_db(b"addresses")
+        self._db_blocks: lmdb._Database = self._env.open_db(b"blocks")
+        self._db_vars: lmdb._Database = self._env.open_db(b"vars")
 
     def _encrypt(self, data: dict) -> bytes:
         blob = msgpack.packb(data, use_bin_type=True)
@@ -207,14 +207,14 @@ class CacheStore:
     def set_encryption_key(self, key: bytes | None) -> None:
         self._key = key
 
-    def __enter__(self):
+    def __enter__(self) -> CacheStore:
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: object) -> None:
         self.close()
 
     @property
-    def stats(self) -> dict:
+    def stats(self) -> dict[str, int]:
         with self._env.begin() as txn:
             return {
                 "transactions": txn.stat(self._db_transactions)["entries"],

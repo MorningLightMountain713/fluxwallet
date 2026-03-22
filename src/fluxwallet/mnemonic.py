@@ -18,6 +18,8 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+from __future__ import annotations
+
 from fluxwallet.config.secp256k1 import secp256k1_n
 import hashlib
 import os
@@ -37,7 +39,7 @@ class Mnemonic(object):
     Took some parts from Pavol Rusnak Trezors implementation, see https://github.com/trezor/python-mnemonic
     """
 
-    def __init__(self, language=DEFAULT_LANGUAGE):
+    def __init__(self, language: str = DEFAULT_LANGUAGE) -> None:
         """
         Init Mnemonic class and read wordlist of specified language
 
@@ -45,11 +47,11 @@ class Mnemonic(object):
         :type language: str
 
         """
-        self._wordlist = []
+        self._wordlist: list[str] = []
         self.change_language(language)
 
     @staticmethod
-    def checksum(data):
+    def checksum(data: bytes | str) -> str:
         """
         Calculates checksum for given data key
 
@@ -67,22 +69,22 @@ class Mnemonic(object):
         key_hash = hashlib.sha256(data).digest()
         return change_base(key_hash, 256, 2, 256)[: len(data) * 8 // 32]
 
-    _VALID_LANGUAGES = frozenset({
+    _VALID_LANGUAGES: frozenset[str] = frozenset({
         "english", "chinese_simplified", "chinese_traditional",
         "dutch", "french", "italian", "japanese", "korean", "spanish",
     })
 
-    def change_language(self, language: str):
+    def change_language(self, language: str) -> None:
         if language not in self._VALID_LANGUAGES or "/" in language or "\\" in language:
             raise ValueError(f"Invalid language: {language}")
         wordlist_path = Path(FW_INSTALL_DIR) / f"wordlist/{language}.txt"
         self._ingest_wordlist(wordlist_path)
 
-    def _ingest_wordlist(self, wordlist_path: Path):
+    def _ingest_wordlist(self, wordlist_path: Path) -> None:
         with open(wordlist_path) as stream:
             self._wordlist = [w.strip() for w in stream.readlines()]
 
-    def to_seed(self, words, password="", validate=True):
+    def to_seed(self, words: str, password: str = "", validate: bool = True) -> bytes:
         """
         Use Mnemonic words and optionally a password to create a PBKDF2 seed (Password-Based Key Derivation Function 2)
 
@@ -113,7 +115,7 @@ class Mnemonic(object):
             iterations=2048,
         )
 
-    def word(self, index):
+    def word(self, index: int) -> str:
         """
         Get word from wordlist
 
@@ -124,7 +126,7 @@ class Mnemonic(object):
         """
         return self._wordlist[index]
 
-    def wordlist(self):
+    def wordlist(self) -> list[str]:
         """
         Get full selected wordlist. A wordlist is selected when initializing Mnemonic class
 
@@ -132,7 +134,7 @@ class Mnemonic(object):
         """
         return self._wordlist
 
-    def generate(self, strength=128, add_checksum=True):
+    def generate(self, strength: int = 128, add_checksum: bool = True) -> str:
         """
         Generate a random Mnemonic key
 
@@ -151,7 +153,7 @@ class Mnemonic(object):
         data = secrets.token_bytes(strength // 8)
         return self.to_mnemonic(data, add_checksum=add_checksum)
 
-    def to_mnemonic(self, data, add_checksum=True, check_on_curve=True):
+    def to_mnemonic(self, data: bytes | str, add_checksum: bool = True, check_on_curve: bool = True) -> str:
         """
         Convert key data entropy to Mnemonic sentence
 
@@ -184,7 +186,7 @@ class Mnemonic(object):
             )
         return normalize_string(" ".join([self._wordlist[i] for i in wi]))
 
-    def to_entropy(self, words, includes_checksum=True):
+    def to_entropy(self, words: str | list[str], includes_checksum: bool = True) -> bytes:
         """
         Convert Mnemonic words back to key data entropy
 
@@ -202,7 +204,7 @@ class Mnemonic(object):
         words = self.sanitize_mnemonic(words)
         if isinstance(words, TYPE_TEXT):
             words = words.split(" ")
-        wi = []
+        wi: list[int] = []
         for word in words:
             wi.append(self._wordlist.index(word))
         ent_length = int(len(words) * 4 / 3)
@@ -219,7 +221,7 @@ class Mnemonic(object):
         return ent
 
     @staticmethod
-    def detect_language(words):
+    def detect_language(words: str | list[str]) -> str:
         """
         Detect language of given phrase
 
@@ -235,14 +237,14 @@ class Mnemonic(object):
         if isinstance(words, TYPE_TEXT):
             words = words.split(" ")
 
-        wlcount = {}
+        wlcount: dict[str, int] = {}
         for fn in Path(FW_INSTALL_DIR, "wordlist").iterdir():
             if fn.suffix == ".txt":
                 with open(
                     os.path.join(str(FW_INSTALL_DIR), "wordlist", fn), encoding="utf-8"
                 ) as f:
-                    wordlist = [w.strip() for w in f.readlines()]
-                    language = fn.name.split(".")[0]
+                    wordlist: list[str] = [w.strip() for w in f.readlines()]
+                    language: str = fn.name.split(".")[0]
                     wlcount[language] = 0
                     for word in words:
                         if word in wordlist:
@@ -252,7 +254,7 @@ class Mnemonic(object):
             raise ValueError("Could not detect language of Mnemonic sentence %s" % words)
         return detlang
 
-    def sanitize_mnemonic(self, words):
+    def sanitize_mnemonic(self, words: str | list[str]) -> str:
         """
         Check and convert list of words to utf-8 encoding.
 
@@ -268,7 +270,7 @@ class Mnemonic(object):
         if isinstance(words, TYPE_TEXT):
             words = words.split(" ")
         with Path(FW_INSTALL_DIR, "wordlist", "%s.txt" % language).open() as f:
-            wordlist = [w.strip() for w in f.readlines()]
+            wordlist: list[str] = [w.strip() for w in f.readlines()]
             for word in words:
                 if word not in wordlist:
                     raise ValueError(

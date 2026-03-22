@@ -18,6 +18,8 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+from __future__ import annotations
+
 import collections
 import hashlib
 import hmac
@@ -26,6 +28,7 @@ import numbers
 import secrets
 import time
 from copy import deepcopy
+from typing import Self
 
 import logging
 from fluxwallet.config import (
@@ -86,7 +89,7 @@ class RFC6979:
     coincurve handles RFC 6979 internally.
     """
 
-    def __init__(self, msg, x, order, hash_func):
+    def __init__(self, msg: str | bytes, x: int, order: int, hash_func: type) -> None:
         self.x = x
         self.order = order
         self.hash_func = hash_func
@@ -94,7 +97,7 @@ class RFC6979:
             msg = msg.encode("utf-8")
         self.msg_hash = hash_func(msg).digest()
 
-    def gen_nonce(self):
+    def gen_nonce(self) -> int:
         """Generate a deterministic nonce k per RFC 6979."""
         hash_size = len(self.msg_hash)
         order_size = (self.order.bit_length() + 7) // 8
@@ -132,16 +135,16 @@ class BKeyError(Exception):
 
     """
 
-    def __init__(self, msg=""):
+    def __init__(self, msg: str = "") -> None:
         self.msg = msg
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.msg
 
 
 def check_network_and_key(
-    key, network=None, kf_networks=None, default_network=DEFAULT_NETWORK
-):
+    key: str | int | bytes, network: str | None = None, kf_networks: list[str] | None = None, default_network: str = DEFAULT_NETWORK
+) -> str:
     """
     Check if given key corresponds with given network and return network if it does. If no network is specified
     this method tries to extract the network from the key. If no network can be extracted from the key the
@@ -190,7 +193,7 @@ def check_network_and_key(
         return network
 
 
-def get_key_format(key, is_private=None):
+def get_key_format(key: str | int | bytes, is_private: bool | None = None) -> dict[str, str | list[str] | list[bool] | bool | None]:
     """
     Determines the type (private or public), format and network key.
 
@@ -209,10 +212,10 @@ def get_key_format(key, is_private=None):
     if not key:
         raise BKeyError("Key empty, please specify a valid key")
     key_format = ""
-    networks = None
-    script_types = []
-    witness_types = ["legacy"]
-    multisig = [False]
+    networks: list[str] | None = None
+    script_types: list[str] = []
+    witness_types: list[str] = ["legacy"]
+    multisig: list[bool] = [False]
 
     # if isinstance(key, bytes) and len(key) in [128, 130]:
     #     key = to_hexstring(key)
@@ -321,7 +324,7 @@ def get_key_format(key, is_private=None):
         }
 
 
-def deserialize_address(address, encoding=None, network=None):
+def deserialize_address(address: str, encoding: str | None = None, network: str | None = None) -> dict[str, str | bytes | list[str] | int | None]:
     """
     Deserialize address. Calculate public key hash and try to determine script type and network.
 
@@ -365,7 +368,7 @@ def deserialize_address(address, encoding=None, network=None):
 
                 script_type = ""
                 witness_type = ""
-                networks = []
+                networks: list[str] = []
                 if networks_p2pkh and not networks_p2sh:
                     script_type = "p2pkh"
                     witness_type = "legacy"
@@ -405,7 +408,7 @@ def deserialize_address(address, encoding=None, network=None):
     )
 
 
-def create_multisig_address(pubkeys, n_required, network="flux"):
+def create_multisig_address(pubkeys: list[bytes], n_required: int, network: str = "flux") -> tuple[str, bytes]:
     """
     Create a P2SH multisig address (t3) from public keys.
 
@@ -451,7 +454,7 @@ def create_multisig_address(pubkeys, n_required, network="flux"):
     return address, redeem_script
 
 
-def addr_convert(addr, prefix, encoding=None, to_encoding=None):
+def addr_convert(addr: str, prefix: str | bytes, encoding: str | None = None, to_encoding: str | None = None) -> str:
     """
     Convert address to another address with another prefix.
 
@@ -478,18 +481,18 @@ def addr_convert(addr, prefix, encoding=None, to_encoding=None):
 
 
 def path_expand(
-    path,
-    path_template=None,
-    level_offset=None,
-    account_id=0,
-    cosigner_id=0,
-    purpose=44,
-    address_index=0,
-    change=0,
-    witness_type=DEFAULT_WITNESS_TYPE,
-    multisig=False,
-    network=DEFAULT_NETWORK,
-):
+    path: list[str | int] | str,
+    path_template: list[str] | None = None,
+    level_offset: int | None = None,
+    account_id: int = 0,
+    cosigner_id: int = 0,
+    purpose: int = 44,
+    address_index: int = 0,
+    change: int = 0,
+    witness_type: str = DEFAULT_WITNESS_TYPE,
+    multisig: bool = False,
+    network: str = DEFAULT_NETWORK,
+) -> list[str]:
     """
     Create key path. Specify part of key path and path settings
 
@@ -551,7 +554,7 @@ def path_expand(
         wallet_key_path = path_template
         if level_offset:
             wallet_key_path = wallet_key_path[:level_offset]
-        new_path = []
+        new_path: list[str | int] = []
         for pi in wallet_key_path[::-1]:
             if not len(poppath):
                 new_path.append(pi)
@@ -563,7 +566,7 @@ def path_expand(
 
     # Replace variable names in path with corresponding values
     script_type_id = 0
-    var_defaults = {
+    var_defaults: dict[str, str | int] = {
         "network": network,
         "account": account_id,
         "purpose": purpose,
@@ -608,15 +611,15 @@ class Address(object):
     @classmethod
     def parse(
         cls,
-        address,
-        compressed=None,
-        encoding=None,
-        depth=None,
-        change=None,
-        address_index=None,
-        network=None,
-        network_overrides=None,
-    ):
+        address: str,
+        compressed: bool | None = None,
+        encoding: str | None = None,
+        depth: int | None = None,
+        change: int | None = None,
+        address_index: int | None = None,
+        network: str | None = None,
+        network_overrides: dict[str, str] | None = None,
+    ) -> Address:
         """
         Import an address to the Address class. Specify network if available, otherwise it will be
         derived from the address.
@@ -663,19 +666,19 @@ class Address(object):
 
     def __init__(
         self,
-        data="",
-        hashed_data="",
-        prefix=None,
-        script_type=None,
-        compressed=None,
-        encoding=None,
-        witness_type=None,
-        depth=None,
-        change=None,
-        address_index=None,
-        network=DEFAULT_NETWORK,
-        network_overrides=None,
-    ):
+        data: str | bytes = "",
+        hashed_data: str | bytes = "",
+        prefix: str | bytes | None = None,
+        script_type: str | None = None,
+        compressed: bool | None = None,
+        encoding: str | None = None,
+        witness_type: str | None = None,
+        depth: int | None = None,
+        change: int | None = None,
+        address_index: int | None = None,
+        network: str | Network = DEFAULT_NETWORK,
+        network_overrides: dict[str, str] | None = None,
+    ) -> None:
         """
         Initialize an Address object. Specify a public key, redeemscript or a hash.
 
@@ -697,34 +700,34 @@ class Address(object):
         :type network_overrides: dict
 
         """
-        self.network = network
+        self.network: Network | str = network
         if not (data or hashed_data):
             raise BKeyError(
                 "Please specify data (public key or script) or hashed_data argument"
             )
         if not isinstance(network, Network):
             self.network = Network(network)
-        self.data_bytes = to_bytes(data)
-        self._data = None
-        self.script_type = script_type
-        self.encoding = encoding
-        self.compressed = compressed
-        self.witver = 0
+        self.data_bytes: bytes = to_bytes(data)
+        self._data: str | None = None
+        self.script_type: str | None = script_type
+        self.encoding: str | None = encoding
+        self.compressed: bool | None = compressed
+        self.witver: int = 0
         if witness_type is None:
             witness_type = "legacy"
-        self.witness_type = witness_type
-        self.depth = depth
-        self.change = change
-        self.address_index = address_index
+        self.witness_type: str = witness_type
+        self.depth: int | None = depth
+        self.change: int | None = change
+        self.address_index: int | None = address_index
 
         if self.encoding is None:
             self.encoding = "base58"
-        self.hash_bytes = to_bytes(hashed_data)
-        self.prefix = prefix
-        self.redeemscript = b""
+        self.hash_bytes: bytes = to_bytes(hashed_data)
+        self.prefix: bytes | None = prefix
+        self.redeemscript: bytes = b""
         if not self.hash_bytes:
             self.hash_bytes = hash160(self.data_bytes)
-        self._hashed_data = None
+        self._hashed_data: str | None = None
         if self.encoding == "base58":
             if self.script_type is None:
                 self.script_type = "p2pkh"
@@ -737,14 +740,14 @@ class Address(object):
                 self.prefix = to_bytes(prefix)
         else:
             raise BKeyError("Encoding %s not supported" % self.encoding)
-        self.address = pubkeyhash_to_addr(
+        self.address: str = pubkeyhash_to_addr(
             self.hash_bytes,
             prefix=self.prefix,
             encoding=self.encoding,
             witver=self.witver,
         )
-        self.address_orig = None
-        provider_prefix = None
+        self.address_orig: str | None = None
+        provider_prefix: str | None = None
         if (
             network_overrides
             and "prefix_address_p2sh" in network_overrides
@@ -755,22 +758,22 @@ class Address(object):
         if provider_prefix:
             self.address = addr_convert(self.address, provider_prefix)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<Address(address=%s)>" % self.address
 
     @property
-    def hashed_data(self):
+    def hashed_data(self) -> str:
         if not self._hashed_data:
             self._hashed_data = self.hash_bytes.hex()
         return self._hashed_data
 
     @property
-    def data(self):
+    def data(self) -> str:
         if not self._data:
             self._data = self.data_bytes.hex()
         return self._data
 
-    def as_dict(self):
+    def as_dict(self) -> dict[str, str | bytes | int | bool | None]:
         """
         Get current Address class as dictionary. Byte values are represented by hexadecimal strings
 
@@ -785,7 +788,7 @@ class Address(object):
         addr_dict["prefix"] = addr_dict["prefix"]
         return addr_dict
 
-    def as_json(self):
+    def as_json(self) -> str:
         """
         Get current key as json formatted string
 
@@ -794,7 +797,7 @@ class Address(object):
         adict = self.as_dict()
         return json.dumps(adict, indent=4)
 
-    def with_prefix(self, prefix):
+    def with_prefix(self, prefix: str | bytes) -> str:
         """
         Convert address using another prefix
 
@@ -815,7 +818,7 @@ class Key(object):
     """
 
     @staticmethod
-    def from_wif(wif, network=None):
+    def from_wif(wif: str, network: str | Network | None = None) -> Key:
         """
         Import private key in WIF format.
 
@@ -839,13 +842,13 @@ class Key(object):
 
     def __init__(
         self,
-        import_key=None,
-        network=None,
-        compressed=True,
-        password="",
-        is_private=None,
-        strict=True,
-    ):
+        import_key: str | int | bytes | None = None,
+        network: str | Network | None = None,
+        compressed: bool = True,
+        password: str = "",
+        is_private: bool | None = None,
+        strict: bool = True,
+    ) -> None:
         """
         Initialize a Key object. Import key can be in WIF, bytes, hexstring, etc. If import_key is empty a new
         private key will be generated.
@@ -881,23 +884,23 @@ class Key(object):
 
         :return: Key object
         """
-        self.public_hex = None
-        self._public_uncompressed_hex = None
-        self.public_compressed_hex = None
-        self.public_byte = None
-        self._public_uncompressed_byte = None
-        self.public_compressed_byte = None
-        self.private_byte = None
-        self.private_hex = None
-        self._x = None
-        self._y = None
-        self.x_hex = None
-        self.y_hex = None
-        self.secret = None
-        self.compressed = compressed
-        self._hash160 = None
-        self.key_format = None
-        self.is_private = None
+        self.public_hex: str | None = None
+        self._public_uncompressed_hex: str | None = None
+        self.public_compressed_hex: str | None = None
+        self.public_byte: bytes | None = None
+        self._public_uncompressed_byte: bytes | None = None
+        self.public_compressed_byte: bytes | None = None
+        self.private_byte: bytes | None = None
+        self.private_hex: str | None = None
+        self._x: int | None = None
+        self._y: int | None = None
+        self.x_hex: str | None = None
+        self.y_hex: str | None = None
+        self.secret: int | None = None
+        self.compressed: bool = compressed
+        self._hash160: bytes | None = None
+        self.key_format: str | None = None
+        self.is_private: bool | None = None
 
         if isinstance(import_key, (int, float)) and import_key == 0:
             raise BKeyError("Private key cannot be zero")
@@ -926,7 +929,7 @@ class Key(object):
                     raise BKeyError("Could not determine if key is private or public")
 
         if network is not None:
-            self.network = network
+            self.network: Network = network
             if not isinstance(network, Network):
                 self.network = Network(network)
         elif networks_extracted:
@@ -1067,29 +1070,29 @@ class Key(object):
                 if self.compressed
                 else self.public_uncompressed_byte
             )
-        self._address_obj = None
-        self._wif = None
-        self._wif_prefix = None
+        self._address_obj: Address | None = None
+        self._wif: str | None = None
+        self._wif_prefix: bytes | None = None
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<Key(public_hex=%s, network=%s)>" % (self.public_hex, self.network.name)
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.public_hex
 
-    def __bytes__(self):
+    def __bytes__(self) -> bytes:
         return self.public_byte
 
-    def __add__(self, other):
+    def __add__(self, other: bytes) -> bytes:
         return self.public_byte + other
 
-    def __radd__(self, other):
+    def __radd__(self, other: bytes) -> bytes:
         return other + self.public_byte
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.public_byte)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if other is None or not isinstance(other, Key):
             return False
         if self.is_private and other.is_private:
@@ -1097,26 +1100,26 @@ class Key(object):
         else:
             return self.public_hex == other.public_hex
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         if self.is_private:
             return hash(self.private_byte)
         else:
             return hash(self.public_byte)
 
-    def __int__(self):
+    def __int__(self) -> int | None:
         if self.is_private:
             return self.secret
         else:
             return None
 
     @property
-    def x(self):
+    def x(self) -> int | None:
         if not self._x and self.x_hex:
             self._x = int(self.x_hex, 16)
         return self._x
 
     @property
-    def y(self):
+    def y(self) -> int | None:
         if not self._y:
             if not self.y_hex:
                 self._public_uncompressed_hex = self.public_uncompressed_hex
@@ -1124,7 +1127,7 @@ class Key(object):
         return self._y
 
     @property
-    def public_uncompressed_hex(self):
+    def public_uncompressed_hex(self) -> str:
         if not self._public_uncompressed_hex:
             # Calculate y from x with y=x^3 + 7 function
             sign = self.public_hex[:2] == "03"
@@ -1137,15 +1140,15 @@ class Key(object):
         return self._public_uncompressed_hex
 
     @property
-    def public_uncompressed_byte(self):
+    def public_uncompressed_byte(self) -> bytes:
         if not self._public_uncompressed_byte:
             self._public_uncompressed_byte = bytes.fromhex(self.public_uncompressed_hex)
         return self._public_uncompressed_byte
 
-    def hex(self):
+    def hex(self) -> str:
         return self.public_hex
 
-    def as_dict(self, include_private=False):
+    def as_dict(self, include_private: bool = False) -> collections.OrderedDict[str, str | int | bool | None]:
         """
         Get current Key class as dictionary. Byte values are represented by hexadecimal strings.
 
@@ -1155,7 +1158,7 @@ class Key(object):
         :return collections.OrderedDict:
         """
 
-        key_dict = collections.OrderedDict()
+        key_dict: collections.OrderedDict[str, str | int | bool | None] = collections.OrderedDict()
         key_dict["network"] = self.network.name
         key_dict["key_format"] = self.key_format
         key_dict["compressed"] = self.compressed
@@ -1173,7 +1176,7 @@ class Key(object):
         key_dict["point_y"] = y
         return key_dict
 
-    def as_json(self, include_private=False):
+    def as_json(self, include_private: bool = False) -> str:
         """
         Get current key as json formatted string
 
@@ -1185,7 +1188,7 @@ class Key(object):
         return json.dumps(self.as_dict(include_private=include_private), indent=4)
 
     @staticmethod
-    def _bip38_decrypt(encrypted_privkey, password, network=DEFAULT_NETWORK):
+    def _bip38_decrypt(encrypted_privkey: str, password: str, network: str | Network | None = DEFAULT_NETWORK) -> tuple[bytes, bool]:
         """
         BIP0038 non-ec-multiply decryption. Returns WIF private key.
         Based on code from https://github.com/nomorecoin/python-bip38-testing
@@ -1212,7 +1215,7 @@ class Key(object):
             )
         return priv, compressed
 
-    def encrypt(self, password):
+    def encrypt(self, password: str) -> str:
         """
         BIP0038 non-ec-multiply encryption. Returns BIP0038 encrypted private key
         Based on code from https://github.com/nomorecoin/python-bip38-testing
@@ -1229,7 +1232,7 @@ class Key(object):
         flagbyte = b"\xe0" if self.compressed else b"\xc0"
         return bip38_encrypt(self.private_hex, self.address(), password, flagbyte)
 
-    def wif(self, prefix=None):
+    def wif(self, prefix: str | bytes | None = None) -> str:
         """
         Get private Key in Wallet Import Format, steps:
         # Convert to Binary and add 0x80 hex
@@ -1261,7 +1264,7 @@ class Key(object):
         self._wif_prefix = versionbyte
         return self._wif
 
-    def public(self):
+    def public(self) -> Self:
         """
         Get public version of current key. Removes all private information from current key
 
@@ -1274,7 +1277,7 @@ class Key(object):
         key.secret = None
         return key
 
-    def public_point(self):
+    def public_point(self) -> tuple[int | None, int | None]:
         """
         Get public key point on Elliptic curve
 
@@ -1283,7 +1286,7 @@ class Key(object):
         return (self.x, self.y)
 
     @property
-    def hash160(self):
+    def hash160(self) -> bytes:
         """
         Get public key in RIPEMD-160 + SHA256 format
 
@@ -1296,7 +1299,7 @@ class Key(object):
         return self._hash160
 
     @property
-    def address_obj(self):
+    def address_obj(self) -> Address:
         """
         Get address object property. Create standard address object if not defined already.
 
@@ -1306,7 +1309,7 @@ class Key(object):
             self.address()
         return self._address_obj
 
-    def address(self, compressed=None, prefix=None, script_type=None, encoding=None):
+    def address(self, compressed: bool | None = None, prefix: str | bytes | None = None, script_type: str | None = None, encoding: str | None = None) -> str:
         """
         Get address derived from public key
 
@@ -1349,7 +1352,7 @@ class Key(object):
             )
         return self._address_obj.address
 
-    def address_uncompressed(self, prefix=None, script_type=None, encoding=None):
+    def address_uncompressed(self, prefix: str | bytes | None = None, script_type: str | None = None, encoding: str | None = None) -> str:
         """
         Get uncompressed address from public key
 
@@ -1366,7 +1369,7 @@ class Key(object):
             compressed=False, prefix=prefix, script_type=script_type, encoding=encoding
         )
 
-    def info(self, include_private=False):
+    def info(self, include_private: bool = False) -> None:
         """
         Prints key information to standard output
 
@@ -1414,14 +1417,14 @@ class HDKey(Key):
 
     @staticmethod
     def from_seed(
-        import_seed,
-        key_type="bip32",
-        network=DEFAULT_NETWORK,
-        compressed=True,
-        encoding=None,
-        witness_type=DEFAULT_WITNESS_TYPE,
-        multisig=False,
-    ):
+        import_seed: str | bytes,
+        key_type: str = "bip32",
+        network: str | Network = DEFAULT_NETWORK,
+        compressed: bool = True,
+        encoding: str | None = None,
+        witness_type: str = DEFAULT_WITNESS_TYPE,
+        multisig: bool = False,
+    ) -> HDKey:
         """
         Used by class init function, import key from seed
 
@@ -1464,15 +1467,15 @@ class HDKey(Key):
 
     @staticmethod
     def from_passphrase(
-        passphrase,
-        password="",
-        network=DEFAULT_NETWORK,
-        key_type="bip32",
-        compressed=True,
-        encoding=None,
-        witness_type=DEFAULT_WITNESS_TYPE,
-        multisig=False,
-    ):
+        passphrase: str,
+        password: str = "",
+        network: str | Network = DEFAULT_NETWORK,
+        key_type: str = "bip32",
+        compressed: bool = True,
+        encoding: str | None = None,
+        witness_type: str = DEFAULT_WITNESS_TYPE,
+        multisig: bool = False,
+    ) -> HDKey:
         """
         Create key from Mnemonic passphrase
 
@@ -1506,7 +1509,7 @@ class HDKey(Key):
         )
 
     @staticmethod
-    def from_wif(wif, network=None, compressed=True, multisig=None):
+    def from_wif(wif: str, network: str | None = None, compressed: bool = True, multisig: bool | None = None) -> HDKey:
         """
         Create HDKey from BIP32 WIF
 
@@ -1574,21 +1577,21 @@ class HDKey(Key):
 
     def __init__(
         self,
-        import_key=None,
-        key=None,
-        chain=None,
+        import_key: str | bytes | int | Key | None = None,
+        key: bytes | None = None,
+        chain: bytes | None = None,
         depth: int = 0,
         parent_fingerprint: bytes = b"\0\0\0\0",
         child_index: int = 0,
         is_private: bool = True,
-        network=None,
+        network: str | Network | None = None,
         key_type: str = "bip32",
         password: str = "",
         compressed: bool = True,
-        encoding=None,
-        witness_type=None,
+        encoding: str | None = None,
+        witness_type: str | None = None,
         multisig: bool = False,
-    ):
+    ) -> None:
         """
         Hierarchical Deterministic Key class init function.
 
@@ -1635,7 +1638,7 @@ class HDKey(Key):
 
         if not encoding and witness_type:
             encoding = get_encoding_from_witness(witness_type)
-        self.script_type = script_type_default(witness_type, multisig)
+        self.script_type: str = script_type_default(witness_type, multisig)
 
         # if (key and not chain) or (not key and chain):
         #     raise BKeyError("Please specify both key and chain, use import_key attribute "
@@ -1707,24 +1710,24 @@ class HDKey(Key):
 
         super().__init__(key, network, compressed, password, is_private)
 
-        self.encoding = encoding
-        self.witness_type = witness_type
-        self.multisig = multisig
+        self.encoding: str | None = encoding
+        self.witness_type: str = witness_type
+        self.multisig: bool = multisig
 
-        self.chain = chain
-        self.depth = depth
-        self.parent_fingerprint = parent_fingerprint
-        self.child_index = child_index
-        self.key_type = key_type
+        self.chain: bytes = chain
+        self.depth: int = depth
+        self.parent_fingerprint: bytes = parent_fingerprint
+        self.child_index: int = child_index
+        self.key_type: str = key_type
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<HDKey(public_hex=%s, wif_public=%s, network=%s)>" % (
             self.public_hex,
             self.wif_public(),
             self.network.name,
         )
 
-    def info(self):
+    def info(self) -> None:
         """
         Prints key information to standard output
 
@@ -1745,7 +1748,7 @@ class HDKey(Key):
             print(" Extended Private Key (wif)  %s" % self.wif(is_private=True))
         print("\n")
 
-    def as_dict(self, include_private=False):
+    def as_dict(self, include_private: bool = False) -> collections.OrderedDict[str, str | int | bool | None]:
         """
         Get current HDKey class as dictionary. Byte values are represented by hexadecimal strings.
 
@@ -1767,7 +1770,7 @@ class HDKey(Key):
             key_dict["extended_wif_private"] = self.wif(is_private=True)
         return key_dict
 
-    def as_json(self, include_private=False):
+    def as_json(self, include_private: bool = False) -> str:
         """
         Get current key as json formatted string
 
@@ -1778,7 +1781,7 @@ class HDKey(Key):
         """
         return json.dumps(self.as_dict(include_private=include_private), indent=4)
 
-    def _key_derivation(self, seed):
+    def _key_derivation(self, seed: bytes) -> tuple[bytes, bytes]:
         """
         Derive extended private key with key and chain part from seed
 
@@ -1799,7 +1802,7 @@ class HDKey(Key):
         return key, chain
 
     @property
-    def fingerprint(self):
+    def fingerprint(self) -> bytes:
         """
         Get key fingerprint: the last for bytes of the hash160 of this key.
 
@@ -1810,11 +1813,11 @@ class HDKey(Key):
 
     @staticmethod
     def _bip38_decrypt(
-        encrypted_privkey,
-        password,
-        network=DEFAULT_NETWORK,
-        witness_type=DEFAULT_WITNESS_TYPE,
-    ):
+        encrypted_privkey: str,
+        password: str,
+        network: str = DEFAULT_NETWORK,
+        witness_type: str = DEFAULT_WITNESS_TYPE,
+    ) -> tuple[bytes, bool]:
         """
         BIP0038 non-ec-multiply decryption. Returns WIF private key.
         Based on code from https://github.com/nomorecoin/python-bip38-testing
@@ -1846,12 +1849,12 @@ class HDKey(Key):
 
     def wif(
         self,
-        is_private=None,
-        child_index=None,
-        prefix=None,
-        witness_type=None,
-        multisig=None,
-    ):
+        is_private: bool | None = None,
+        child_index: int | None = None,
+        prefix: str | bytes | None = None,
+        witness_type: str | None = None,
+        multisig: bool | None = None,
+    ) -> str:
         """
         Get Extended WIF of current key
 
@@ -1913,7 +1916,7 @@ class HDKey(Key):
         ret = raw + chk
         return change_base(ret, 256, 58, 111)
 
-    def wif_key(self, prefix=None):
+    def wif_key(self, prefix: str | bytes | None = None) -> str:
         """
         Get WIF of Key object. Call to parent object Key.wif()
 
@@ -1923,7 +1926,7 @@ class HDKey(Key):
         """
         return super(HDKey, self).wif(prefix)
 
-    def wif_public(self, prefix=None, witness_type=None, multisig=None):
+    def wif_public(self, prefix: str | bytes | None = None, witness_type: str | None = None, multisig: bool | None = None) -> str:
         """
         Get Extended WIF public key. Wrapper for the :func:`wif` method
 
@@ -1943,7 +1946,7 @@ class HDKey(Key):
             multisig=multisig,
         )
 
-    def wif_private(self, prefix=None, witness_type=None, multisig=None):
+    def wif_private(self, prefix: str | bytes | None = None, witness_type: str | None = None, multisig: bool | None = None) -> str:
         """
         Get Extended WIF private key. Wrapper for the :func:`wif` method
 
@@ -1960,7 +1963,7 @@ class HDKey(Key):
             is_private=True, prefix=prefix, witness_type=witness_type, multisig=multisig
         )
 
-    def address(self, compressed=None, prefix=None, script_type=None, encoding=None):
+    def address(self, compressed: bool | None = None, prefix: str | bytes | None = None, script_type: str | None = None, encoding: str | None = None) -> str:
         """
         Get address derived from public key
 
@@ -1988,7 +1991,7 @@ class HDKey(Key):
             encoding = self.encoding
         return super(HDKey, self).address(compressed, prefix, script_type, encoding)
 
-    def subkey_for_path(self, path, network=None):
+    def subkey_for_path(self, path: str | list[str], network: str | None = None) -> HDKey:
         """
         Determine subkey for HD Key for given path.
         Path format: m / purpose' / coin_type' / account' / change / address_index
@@ -2048,12 +2051,12 @@ class HDKey(Key):
 
     def public_master(
         self,
-        account_id=0,
-        purpose=None,
-        multisig=None,
-        witness_type=None,
-        as_private=False,
-    ):
+        account_id: int = 0,
+        purpose: int | None = None,
+        multisig: bool | None = None,
+        witness_type: str | None = None,
+        as_private: bool = False,
+    ) -> HDKey:
         """
         Derives a public master key for current HDKey. A public master key can be shared with other software
         administration tools to create readonly wallets or can be used to create multisignature wallets.
@@ -2114,8 +2117,8 @@ class HDKey(Key):
             return self.subkey_for_path(path).public()
 
     def public_master_multisig(
-        self, account_id=0, purpose=None, witness_type=None, as_private=False
-    ):
+        self, account_id: int = 0, purpose: int | None = None, witness_type: str | None = None, as_private: bool = False
+    ) -> HDKey:
         """
         Derives a public master key for current HDKey for use with multi signature wallets. Wrapper for the
         :func:`public_master` method.
@@ -2133,7 +2136,7 @@ class HDKey(Key):
 
         return self.public_master(account_id, purpose, True, witness_type, as_private)
 
-    def network_change(self, new_network):
+    def network_change(self, new_network: str) -> bool:
         """
         Change network for current key
 
@@ -2145,7 +2148,7 @@ class HDKey(Key):
         self.network = Network(new_network)
         return True
 
-    def child_private(self, index=0, hardened=False, network=None):
+    def child_private(self, index: int = 0, hardened: bool = False, network: str | None = None) -> HDKey:
         """
         Use Child Key Derivation (CDK) to derive child private key of current HD Key object.
 
@@ -2206,7 +2209,7 @@ class HDKey(Key):
             network=network,
         )
 
-    def child_public(self, index=0, network=None):
+    def child_public(self, index: int = 0, network: str | None = None) -> HDKey:
         """
         Use Child Key Derivation to derive child public key of current HD Key object.
 
@@ -2271,7 +2274,7 @@ class HDKey(Key):
             network=network,
         )
 
-    def public(self):
+    def public(self) -> Self:
         """
         Public version of current private key. Strips all private information from HDKey object, returns deepcopy
         version of current object
@@ -2304,18 +2307,18 @@ class Signature(object):
     """
 
     @classmethod
-    def parse(cls, signature, public_key=None):
+    def parse(cls, signature: bytes | str, public_key: HDKey | Key | str | bytes | None = None) -> Signature | None:
         if isinstance(signature, bytes):
             return cls.parse_bytes(signature, public_key)
         elif isinstance(signature, str):
             return cls.parse_hex(signature, public_key)
 
     @classmethod
-    def parse_hex(cls, signature, public_key=None):
+    def parse_hex(cls, signature: str, public_key: HDKey | Key | str | bytes | None = None) -> Signature:
         return cls.parse_bytes(bytes.fromhex(signature), public_key)
 
     @staticmethod
-    def parse_bytes(signature, public_key=None):
+    def parse_bytes(signature: bytes, public_key: HDKey | Key | str | bytes | None = None) -> Signature:
         """
         Create a signature from signature string with r and s part. Signature length must be 64 bytes or 128
         character hexstring
@@ -2328,7 +2331,7 @@ class Signature(object):
         :return Signature:
         """
 
-        der_signature = ""
+        der_signature: str | bytes = ""
         hash_type = SIGHASH_ALL
         if len(signature) > 64 and signature.startswith(b"\x30"):
             der_signature = signature[:-1]
@@ -2350,7 +2353,7 @@ class Signature(object):
         )
 
     @staticmethod
-    def create(txid, private, use_rfc6979=True):
+    def create(txid: bytes | str, private: HDKey | Key | str | bytes, use_rfc6979: bool = True) -> Signature:
         """
         Sign a transaction hash and create a signature with provided private key.
 
@@ -2398,14 +2401,14 @@ class Signature(object):
 
     def __init__(
         self,
-        r,
-        s,
-        txid=None,
-        signature=None,
-        der_signature=None,
-        public_key=None,
-        hash_type=SIGHASH_ALL,
-    ):
+        r: int,
+        s: int,
+        txid: bytes | str | None = None,
+        signature: str | bytes | None = None,
+        der_signature: str | bytes | None = None,
+        public_key: HDKey | Key | str | bytes | None = None,
+        hash_type: int = SIGHASH_ALL,
+    ) -> None:
         """
         Initialize Signature object with provided r and r value
 
@@ -2433,10 +2436,10 @@ class Signature(object):
         :type k: int
         """
 
-        self.r = int(r)
-        self.s = int(s)
-        self.x = None
-        self.y = None
+        self.r: int = int(r)
+        self.s: int = int(s)
+        self.x: int | None = None
+        self.y: int | None = None
         if self.r < 1 or self.r >= secp256k1_n:
             raise BKeyError(
                 "Invalid Signature: r is not a positive integer smaller than the curve order"
@@ -2445,26 +2448,26 @@ class Signature(object):
             raise BKeyError(
                 "Invalid Signature: s is not a positive integer smaller than the curve order"
             )
-        self._txid = None
+        self._txid: str | None = None
         self.txid = txid
         if isinstance(signature, bytes):
-            self._signature = signature
+            self._signature: bytes = signature
             signature = signature.hex()
         else:
             self._signature = to_bytes(signature)
         if signature and len(signature) != 128:
             raise BKeyError("Invalid Signature: length must be 64 bytes")
-        self._public_key = None
+        self._public_key: HDKey | Key | None = None
         self.public_key = public_key
-        self.hash_type = hash_type
-        self.hash_type_byte = self.hash_type.to_bytes(1, "big")
-        self.der_signature = der_signature
+        self.hash_type: int = hash_type
+        self.hash_type_byte: bytes = self.hash_type.to_bytes(1, "big")
+        self.der_signature: str | bytes = der_signature
         if not der_signature:
             self.der_signature = der_encode_sig(self.r, self.s)
 
-        self._der_encoded = to_bytes(der_signature) + self.hash_type_byte
+        self._der_encoded: bytes = to_bytes(der_signature) + self.hash_type_byte
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         der_sig = "" if not self._der_encoded else self._der_encoded.hex()
         return "<Signature(r=%d, s=%d, signature=%s, der_signature=%s)>" % (
             self.r,
@@ -2473,34 +2476,34 @@ class Signature(object):
             der_sig,
         )
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.as_der_encoded(as_hex=True)
 
-    def __bytes__(self):
+    def __bytes__(self) -> bytes:
         return self.as_der_encoded()
 
-    def __add__(self, other):
+    def __add__(self, other: bytes) -> bytes:
         return self.as_der_encoded() + other
 
-    def __radd__(self, other):
+    def __radd__(self, other: bytes) -> bytes:
         return other + self.as_der_encoded()
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.as_der_encoded())
 
     @property
-    def txid(self):
+    def txid(self) -> str | None:
         return self._txid
 
     @txid.setter
-    def txid(self, value):
+    def txid(self, value: bytes | str | None) -> None:
         if value is not None:
             self._txid = value
             if isinstance(value, bytes):
                 self._txid = value.hex()
 
     @property
-    def public_key(self):
+    def public_key(self) -> HDKey | Key | None:
         """
         Return public key as HDKey object
 
@@ -2509,7 +2512,7 @@ class Signature(object):
         return self._public_key
 
     @public_key.setter
-    def public_key(self, value):
+    def public_key(self, value: HDKey | Key | str | bytes | None) -> None:
         if value is None:
             return
         if isinstance(value, bytes):
@@ -2524,7 +2527,7 @@ class Signature(object):
             raise BKeyError("Invalid public key, point is not on secp256k1 curve")
         self._public_key = value
 
-    def hex(self):
+    def hex(self) -> str:
         """
         Signature r and s value as single hexadecimal string
 
@@ -2532,10 +2535,10 @@ class Signature(object):
         """
         return self.bytes().hex()
 
-    def __index__(self):
+    def __index__(self) -> bytes:
         return self.bytes()
 
-    def bytes(self):
+    def bytes(self) -> bytes:
         """
         Signature r and s value as single bytes string
 
@@ -2546,7 +2549,7 @@ class Signature(object):
             self._signature = self.r.to_bytes(32, "big") + self.s.to_bytes(32, "big")
         return self._signature
 
-    def as_der_encoded(self, as_hex=False, include_hash_type=True):
+    def as_der_encoded(self, as_hex: bool = False, include_hash_type: bool = True) -> bytes | str:
         """
         Get DER encoded signature
 
@@ -2569,7 +2572,7 @@ class Signature(object):
                 else der_encode_sig(self.r, self.s)
             )
 
-    def verify(self, txid=None, public_key=None):
+    def verify(self, txid: bytes | str | None = None, public_key: HDKey | Key | str | bytes | None = None) -> bool:
         """
         Verify this signature. Provide txid or public_key if not already known
 
@@ -2617,7 +2620,7 @@ class Signature(object):
             return False
 
 
-def sign(txid, private, use_rfc6979=True):
+def sign(txid: bytes | str, private: HDKey | Key | str | bytes, use_rfc6979: bool = True) -> Signature:
     """
     Sign transaction hash or message with secret private key. Creates a signature object.
 
@@ -2643,7 +2646,7 @@ def sign(txid, private, use_rfc6979=True):
     return Signature.create(txid, private, use_rfc6979)
 
 
-def verify(txid, signature, public_key=None):
+def verify(txid: bytes | str, signature: Signature | str | bytes, public_key: HDKey | Key | str | bytes | None = None) -> bool:
     """
     Verify provided signature with txid message. If provided signature is no Signature object a new object will
     be created for verification.
@@ -2671,7 +2674,7 @@ def verify(txid, signature, public_key=None):
     return signature.verify(txid, public_key)
 
 
-def _pubkey_point(pub):
+def _pubkey_point(pub: coincurve.PublicKey) -> tuple[int, int]:
     """
     Extract (x, y) integer coordinates from a coincurve PublicKey.
 
@@ -2686,7 +2689,7 @@ def _pubkey_point(pub):
     return x, y
 
 
-def _point_to_uncompressed_bytes(x, y):
+def _point_to_uncompressed_bytes(x: int, y: int) -> bytes:
     """
     Convert (x, y) integer coordinates to uncompressed public key bytes (0x04 prefix).
 
@@ -2699,7 +2702,7 @@ def _point_to_uncompressed_bytes(x, y):
     return b"\x04" + x.to_bytes(32, "big") + y.to_bytes(32, "big")
 
 
-def ec_point(m):
+def ec_point(m: int) -> coincurve.PublicKey:
     """
     Method for elliptic curve multiplication on the secp256k1 curve. Multiply Generator point G by m
 
@@ -2718,7 +2721,7 @@ def ec_point(m):
     return pk.public_key
 
 
-def mod_sqrt(a):
+def mod_sqrt(a: int) -> int:
     """
     Compute the square root of 'a' using the secp256k1 'bitcoin' curve
 

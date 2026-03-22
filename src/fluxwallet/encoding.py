@@ -18,17 +18,20 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+from __future__ import annotations
+
 import hashlib
 import math
 import numbers
 import unicodedata
 from copy import deepcopy
+from io import BytesIO
 
 import logging
 
 from fluxwallet.config import TYPE_TEXT
 
-_logger = logging.getLogger(__name__)
+_logger: logging.Logger = logging.getLogger(__name__)
 
 
 import secrets as _secrets
@@ -42,18 +45,18 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt as ScryptKDF
 class EncodingError(Exception):
     """Log and raise encoding errors"""
 
-    def __init__(self, msg=""):
-        self.msg = msg
+    def __init__(self, msg: str = "") -> None:
+        self.msg: str = msg
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.msg
 
 
-bytesascii = b""
+bytesascii: bytes = b""
 for bxn in range(256):
     bytesascii += bytes((bxn,))
 
-code_strings = {
+code_strings: dict[int | str, bytes] = {
     2: b"01",
     3: b" ,.",
     10: b"0123456789",
@@ -65,25 +68,25 @@ code_strings = {
 }
 
 
-def _get_code_string(base):
+def _get_code_string(base: int | str) -> bytes | list[int]:
     if base in code_strings:
         return code_strings[base]
     else:
         return list(range(0, base))
 
 
-def _array_to_codestring(array, base):
-    codebase = code_strings[base]
-    codestring = ""
+def _array_to_codestring(array: list[int], base: int | str) -> str:
+    codebase: bytes = code_strings[base]
+    codestring: str = ""
     for i in array:
         codestring += chr(codebase[i])
     return codestring
 
 
-def _codestring_to_array(codestring, base):
+def _codestring_to_array(codestring: str, base: int | str) -> list[int]:
     codestring = bytes(codestring, "utf8")
-    codebase = code_strings[base]
-    array = []
+    codebase: bytes = code_strings[base]
+    array: list[int] = []
     for s in codestring:
         try:
             array.append(codebase.index(s))
@@ -92,28 +95,28 @@ def _codestring_to_array(codestring, base):
     return array
 
 
-def _bech32_polymod(values):
+def _bech32_polymod(values: list[int]) -> int:
     """Internal function that computes the Bech32 checksum."""
-    generator = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
-    chk = 1
+    generator: list[int] = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
+    chk: int = 1
     for value in values:
-        top = chk >> 25
+        top: int = chk >> 25
         chk = (chk & 0x1FFFFFF) << 5 ^ value
         for i in range(5):
             chk ^= generator[i] if ((top >> i) & 1) else 0
     return chk
 
 
-def convertbits(data, frombits, tobits, pad=True):
+def convertbits(data: list[int] | bytes, frombits: int, tobits: int, pad: bool = True) -> list[int] | None:
     """General power-of-2 base conversion.
 
     Source: https://github.com/sipa/bech32/tree/master/ref/python
     """
-    acc = 0
-    bits = 0
-    ret = []
-    maxv = (1 << tobits) - 1
-    max_acc = (1 << (frombits + tobits - 1)) - 1
+    acc: int = 0
+    bits: int = 0
+    ret: list[int] = []
+    maxv: int = (1 << tobits) - 1
+    max_acc: int = (1 << (frombits + tobits - 1)) - 1
     for value in data:
         if value < 0 or (value >> frombits):
             return None
@@ -130,7 +133,7 @@ def convertbits(data, frombits, tobits, pad=True):
     return ret
 
 
-def pubkeyhash_to_addr_bech32(pubkeyhash, prefix="bc", witver=0, separator="1"):
+def pubkeyhash_to_addr_bech32(pubkeyhash: str | bytes, prefix: str = "bc", witver: int = 0, separator: str = "1") -> str:
     """Encode a public key hash as a bech32 (segwit) address.
 
     Used for SSP relay identity (P2WSH on Bitcoin network).
@@ -157,12 +160,12 @@ def pubkeyhash_to_addr_bech32(pubkeyhash, prefix="bc", witver=0, separator="1"):
     if witver > 16:
         raise EncodingError("Witness version must be between 0 and 16")
 
-    checksum_xor = 1
-    data = [witver] + convertbits(pubkeyhash, 8, 5)
+    checksum_xor: int = 1
+    data: list[int] = [witver] + convertbits(pubkeyhash, 8, 5)
 
-    hrp_expanded = [ord(x) >> 5 for x in prefix] + [0] + [ord(x) & 31 for x in prefix]
-    polymod = _bech32_polymod(hrp_expanded + data + [0, 0, 0, 0, 0, 0]) ^ checksum_xor
-    checksum = [(polymod >> 5 * (5 - i)) & 31 for i in range(6)]
+    hrp_expanded: list[int] = [ord(x) >> 5 for x in prefix] + [0] + [ord(x) & 31 for x in prefix]
+    polymod: int = _bech32_polymod(hrp_expanded + data + [0, 0, 0, 0, 0, 0]) ^ checksum_xor
+    checksum: list[int] = [(polymod >> 5 * (5 - i)) & 31 for i in range(6)]
 
     return (
         prefix
@@ -172,7 +175,7 @@ def pubkeyhash_to_addr_bech32(pubkeyhash, prefix="bc", witver=0, separator="1"):
     )
 
 
-def normalize_var(var, base=256):
+def normalize_var(var: str | bytes | int | list[int], base: int = 256) -> bytes | int | list[int]:
     """
     For Python 2 convert variable to string
 
@@ -205,8 +208,8 @@ def normalize_var(var, base=256):
 
 
 def change_base(
-    chars, base_from, base_to, min_length=0, output_even=None, output_as_list=None
-):
+    chars: str | bytes | int | list[int], base_from: int, base_to: int, min_length: int = 0, output_even: bool | None = None, output_as_list: bool | None = None
+) -> str | bytes | int | list[int]:
     """
     Convert input chars from one numeric base to another. For instance from hexadecimal (base-16) to decimal (base-10)
 
@@ -252,18 +255,18 @@ def change_base(
     if base_from == 10 and not min_length:
         raise EncodingError("For a decimal input a minimum output length is required")
 
-    code_str = _get_code_string(base_to)
+    code_str: bytes | list[int] = _get_code_string(base_to)
 
     if base_to not in code_strings:
         output_as_list = True
 
-    code_str_from = _get_code_string(base_from)
+    code_str_from: bytes | list[int] = _get_code_string(base_from)
     if not isinstance(code_str_from, (bytes, list)):
         raise EncodingError("Code strings must be a list or defined as bytes")
-    output = []
-    input_dec = 0
-    addzeros = 0
-    inp = normalize_var(chars, base_from)
+    output: list[int] = []
+    input_dec: int = 0
+    addzeros: int = 0
+    inp: bytes | int | list[int] = normalize_var(chars, base_from)
 
     # Use bytes and int's methods for standard conversions to speedup things
     if not min_length:
@@ -274,7 +277,7 @@ def change_base(
     if base_from == 16 and base_to == 10:
         return int(inp, 16)
     if base_from == 10 and base_to == 16:
-        hex_outp = hex(inp)[2:]
+        hex_outp: str = hex(inp)[2:]
         return hex_outp.zfill(min_length) if min_length else hex_outp
     if base_from == 256 and base_to == 10:
         return int.from_bytes(inp, "big")
@@ -291,7 +294,7 @@ def change_base(
     if isinstance(inp, numbers.Number):
         input_dec = inp
     elif isinstance(inp, (str, list, bytes)):
-        factor = 1
+        factor: int = 1
         while len(inp):
             if isinstance(inp, list):
                 item = inp.pop()
@@ -299,7 +302,7 @@ def change_base(
                 item = inp[-1:]
                 inp = inp[:-1]
             try:
-                pos = code_str_from.index(item)
+                pos: int = code_str_from.index(item)
             except ValueError:
                 try:
                     pos = code_str_from.index(item.lower())
@@ -310,7 +313,7 @@ def change_base(
             input_dec += pos * factor
 
             # Add leading zero if there are leading zero's in input
-            firstchar = chr(code_str_from[0]).encode("utf-8")
+            firstchar: bytes = chr(code_str_from[0]).encode("utf-8")
             if not pos * factor:
                 if isinstance(inp, list):
                     if not len([x for x in inp if x != firstchar]):
@@ -327,10 +330,10 @@ def change_base(
         output = [code_str[remainder]] + output
 
     if base_to != 10:
-        pos_fact = math.log(base_to, base_from)
-        expected_length = len(str(chars)) / pos_fact
+        pos_fact: float = math.log(base_to, base_from)
+        expected_length: float = len(str(chars)) / pos_fact
 
-        zeros = int(addzeros / pos_fact)
+        zeros: int = int(addzeros / pos_fact)
         if addzeros == 1:
             zeros = 1
         # Different rules for base58 addresses
@@ -363,7 +366,7 @@ def change_base(
         return output
 
 
-def base58encode(inp):
+def base58encode(inp: bytes) -> str:
     """
     Convert bytes to base58 encode string
 
@@ -372,20 +375,20 @@ def base58encode(inp):
 
     :return str:
     """
-    origlen = len(inp)
+    origlen: int = len(inp)
     inp = inp.lstrip(b"\0")
-    padding_zeros = origlen - len(inp)
-    code_str = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-    acc = int.from_bytes(inp, "big")
+    padding_zeros: int = origlen - len(inp)
+    code_str: str = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    acc: int = int.from_bytes(inp, "big")
 
-    string = ""
+    string: str = ""
     while acc:
         acc, idx = divmod(acc, 58)
         string = code_str[idx : idx + 1] + string
     return "1" * padding_zeros + string
 
 
-def varbyteint_to_int(byteint):
+def varbyteint_to_int(byteint: bytes | list[int]) -> tuple[int, int]:
     """
     Convert CompactSize Variable length integer in byte format to integer.
 
@@ -403,11 +406,11 @@ def varbyteint_to_int(byteint):
         raise EncodingError("Byteint must be a list or defined as bytes")
     if byteint == b"":
         return 0, 0
-    ni = byteint[0]
+    ni: int = byteint[0]
     if ni < 253:
         return ni, 1
     if ni == 253:  # integer of 2 bytes
-        size = 2
+        size: int = 2
     elif ni == 254:  # integer of 4 bytes
         size = 4
     else:  # integer of 8 bytes
@@ -415,7 +418,7 @@ def varbyteint_to_int(byteint):
     return int.from_bytes(byteint[1 : 1 + size][::-1], "big"), size + 1
 
 
-def read_varbyteint(s):
+def read_varbyteint(s: BytesIO) -> int:
     """
     Read variable length integer from BytesIO stream. Wrapper for the varbyteint_to_int method
 
@@ -424,13 +427,15 @@ def read_varbyteint(s):
 
     :return int:
     """
-    pos = s.tell()
+    pos: int = s.tell()
+    value: int
+    size: int
     value, size = varbyteint_to_int(s.read(9))
     s.seek(pos + size)
     return value
 
 
-def read_varbyteint_return(s):
+def read_varbyteint_return(s: BytesIO) -> tuple[int, bytes]:
     """
     Read variable length integer from BytesIO stream. Return original converted bytes (to reconstruct transaction or
     script).
@@ -440,27 +445,27 @@ def read_varbyteint_return(s):
 
     :return (int, bytes):
     """
-    pos = s.tell()
-    byteint = s.read(9)
+    pos: int = s.tell()
+    byteint: bytes = s.read(9)
     if not byteint:
         return 0, b""
 
-    ni = byteint[0]
+    ni: int = byteint[0]
     if ni < 253:
         s.seek(pos + 1)
         return ni, byteint[0:1]
     if ni == 253:  # integer of 2 bytes
-        size = 2
+        size: int = 2
     elif ni == 254:  # integer of 4 bytes
         size = 4
     else:  # integer of 8 bytes
         size = 8
-    varbytes = byteint[1 : 1 + size]
+    varbytes: bytes = byteint[1 : 1 + size]
     s.seek(pos + size + 1)
     return int.from_bytes(varbytes[::-1], "big"), byteint[0:1] + varbytes
 
 
-def int_to_varbyteint(inp):
+def int_to_varbyteint(inp: int) -> bytes:
     """
     Convert integer to CompactSize Variable length integer in byte format.
 
@@ -486,7 +491,7 @@ def int_to_varbyteint(inp):
         return b"\xff" + inp.to_bytes(8, "little")
 
 
-def _der_decode_signature(sig_bytes):
+def _der_decode_signature(sig_bytes: bytes) -> tuple[int, int]:
     """
     Decode a DER-encoded ECDSA signature into (r, s) integers.
 
@@ -496,24 +501,24 @@ def _der_decode_signature(sig_bytes):
     """
     if sig_bytes[0] != 0x30:
         raise EncodingError("Invalid DER signature: missing SEQUENCE tag")
-    total_len = sig_bytes[1]
-    data = sig_bytes[2 : 2 + total_len]
+    total_len: int = sig_bytes[1]
+    data: bytes = sig_bytes[2 : 2 + total_len]
 
     if data[0] != 0x02:
         raise EncodingError("Invalid DER signature: missing INTEGER tag for r")
-    r_len = data[1]
-    r = int.from_bytes(data[2 : 2 + r_len], "big")
+    r_len: int = data[1]
+    r: int = int.from_bytes(data[2 : 2 + r_len], "big")
     data = data[2 + r_len :]
 
     if data[0] != 0x02:
         raise EncodingError("Invalid DER signature: missing INTEGER tag for s")
-    s_len = data[1]
-    s = int.from_bytes(data[2 : 2 + s_len], "big")
+    s_len: int = data[1]
+    s: int = int.from_bytes(data[2 : 2 + s_len], "big")
 
     return r, s
 
 
-def _der_encode_signature(r, s):
+def _der_encode_signature(r: int, s: int) -> bytes:
     """
     DER-encode an ECDSA signature from (r, s) integers.
 
@@ -524,20 +529,20 @@ def _der_encode_signature(r, s):
     :return bytes: DER-encoded signature
     """
 
-    def _encode_int(value):
-        b = value.to_bytes((value.bit_length() + 7) // 8, "big")
+    def _encode_int(value: int) -> bytes:
+        b: bytes = value.to_bytes((value.bit_length() + 7) // 8, "big")
         # Pad with 0x00 if high bit is set (DER integers are signed)
         if b[0] & 0x80:
             b = b"\x00" + b
         return b"\x02" + bytes([len(b)]) + b
 
-    rb = _encode_int(r)
-    sb = _encode_int(s)
-    content = rb + sb
+    rb: bytes = _encode_int(r)
+    sb: bytes = _encode_int(s)
+    content: bytes = rb + sb
     return b"\x30" + bytes([len(content)]) + content
 
 
-def convert_der_sig(signature, as_hex=True):
+def convert_der_sig(signature: bytes, as_hex: bool = True) -> str | bytes:
     """
     Extract content from DER encoded string: Convert DER encoded signature to signature string.
 
@@ -551,15 +556,17 @@ def convert_der_sig(signature, as_hex=True):
 
     if not signature:
         return ""
+    r: int
+    s: int
     r, s = _der_decode_signature(bytes(signature))
-    sig = "%064x%064x" % (r, s)
+    sig: str = "%064x%064x" % (r, s)
     if as_hex:
         return sig
     else:
         return bytes.fromhex(sig)
 
 
-def der_encode_sig(r, s):
+def der_encode_sig(r: int, s: int) -> bytes:
     """
     Create DER encoded signature string with signature r and s value.
 
@@ -573,7 +580,7 @@ def der_encode_sig(r, s):
     return _der_encode_signature(r, s)
 
 
-def addr_to_pubkeyhash(address, as_hex=False, encoding=None):
+def addr_to_pubkeyhash(address: str, as_hex: bool = False, encoding: str | None = None) -> bytes | str:
     """
     Convert base58 address to public key hash
 
@@ -590,7 +597,7 @@ def addr_to_pubkeyhash(address, as_hex=False, encoding=None):
     return addr_base58_to_pubkeyhash(address, as_hex)
 
 
-def addr_base58_to_pubkeyhash(address, as_hex=False):
+def addr_base58_to_pubkeyhash(address: str | bytes, as_hex: bool = False) -> bytes | str:
     """
     Convert Base58 encoded address to public key hash
 
@@ -614,9 +621,9 @@ def addr_base58_to_pubkeyhash(address, as_hex=False):
             "Invalid address hash160 length, should be 25 characters not %d"
             % len(address)
         )
-    check = address[-4:]
-    pkh = address[:-4]
-    checksum = double_sha256(pkh)[0:4]
+    check: bytes = address[-4:]
+    pkh: bytes = address[:-4]
+    checksum: bytes = double_sha256(pkh)[0:4]
     import hmac as _hmac
     if not _hmac.compare_digest(check, checksum):
         raise ValueError("Invalid address, checksum incorrect")
@@ -626,7 +633,7 @@ def addr_base58_to_pubkeyhash(address, as_hex=False):
         return pkh[1:]
 
 
-def pubkeyhash_to_addr(pubkeyhash, prefix=None, encoding="base58", witver=None):
+def pubkeyhash_to_addr(pubkeyhash: bytes | str, prefix: str | bytes | None = None, encoding: str = "base58", witver: int | None = None) -> str:
     """
     Convert public key hash to base58 encoded address
 
@@ -647,7 +654,7 @@ def pubkeyhash_to_addr(pubkeyhash, prefix=None, encoding="base58", witver=None):
     return pubkeyhash_to_addr_base58(pubkeyhash, prefix)
 
 
-def pubkeyhash_to_addr_base58(pubkeyhash, prefix=b"\x00"):
+def pubkeyhash_to_addr_base58(pubkeyhash: bytes | str, prefix: str | bytes = b"\x00") -> str:
     """
     Convert public key hash to base58 encoded address
 
@@ -661,12 +668,12 @@ def pubkeyhash_to_addr_base58(pubkeyhash, prefix=b"\x00"):
 
     :return str: Base-58 encoded address
     """
-    key = to_bytes(prefix) + to_bytes(pubkeyhash)
-    addr256 = key + double_sha256(key)[:4]
+    key: bytes = to_bytes(prefix) + to_bytes(pubkeyhash)
+    addr256: bytes = key + double_sha256(key)[:4]
     return base58encode(addr256)
 
 
-def varstr(string):
+def varstr(string: bytes | str) -> bytes:
     """
     Convert string to variably sized string: Bytestring preceded with length byte
 
@@ -678,13 +685,13 @@ def varstr(string):
 
     :return bytes: varstring
     """
-    s = normalize_var(string)
+    s: bytes = normalize_var(string)
     if s == b"\0":
         return s
     return int_to_varbyteint(len(s)) + s
 
 
-def to_bytes(string, unhexlify=True):
+def to_bytes(string: str | bytes, unhexlify: bool = True) -> bytes:
     """
     Convert string, hexadecimal string to bytes
 
@@ -701,7 +708,7 @@ def to_bytes(string, unhexlify=True):
         try:
             if isinstance(string, bytes):
                 string = string.decode()
-            s = bytes.fromhex(string)
+            s: bytes = bytes.fromhex(string)
             return s
         except (TypeError, ValueError):
             pass
@@ -711,7 +718,7 @@ def to_bytes(string, unhexlify=True):
         return bytes(string, "utf8")
 
 
-def to_hexstring(string):
+def to_hexstring(string: str | bytes) -> str:
     """
     Convert bytes, string to a hexadecimal string. Use instead of built-in hex() method if format
     of input string is not known.
@@ -737,7 +744,7 @@ def to_hexstring(string):
     return string.hex()
 
 
-def normalize_string(string):
+def normalize_string(string: str | bytes) -> str:
     """
     Normalize a string to the default NFKD unicode format
     See https://en.wikipedia.org/wiki/Unicode_equivalence#Normalization
@@ -748,7 +755,7 @@ def normalize_string(string):
     :return: string
     """
     if isinstance(string, bytes):
-        utxt = string.decode("utf8")
+        utxt: str = string.decode("utf8")
     elif isinstance(string, TYPE_TEXT):
         utxt = string
     else:
@@ -757,7 +764,7 @@ def normalize_string(string):
     return unicodedata.normalize("NFKD", utxt)
 
 
-def double_sha256(string, as_hex=False):
+def double_sha256(string: bytes, as_hex: bool = False) -> bytes | str:
     """
     Get double SHA256 hash of string
 
@@ -774,11 +781,11 @@ def double_sha256(string, as_hex=False):
         return hashlib.sha256(hashlib.sha256(string).digest()).hexdigest()
 
 
-def ripemd160(string):
+def ripemd160(string: bytes) -> bytes:
     return hashlib.new("ripemd160", string).digest()
 
 
-def hash160(string):
+def hash160(string: bytes) -> bytes:
     """
     Creates a RIPEMD-160 + SHA256 hash of the input string
 
@@ -790,7 +797,7 @@ def hash160(string):
     return ripemd160(hashlib.sha256(string).digest())
 
 
-def aes_encrypt(data, key, aad: bytes = b""):
+def aes_encrypt(data: bytes, key: bytes, aad: bytes = b"") -> bytes:
     """
     Encrypt data using AES-256-GCM with a random 12-byte nonce.
 
@@ -805,13 +812,13 @@ def aes_encrypt(data, key, aad: bytes = b""):
     :type aad: bytes
     :return bytes: nonce (12) + ciphertext + tag (16)
     """
-    nonce = _secrets.token_bytes(12)
-    aesgcm = AESGCM(key)
-    ct = aesgcm.encrypt(nonce, data, aad if aad else None)
+    nonce: bytes = _secrets.token_bytes(12)
+    aesgcm: AESGCM = AESGCM(key)
+    ct: bytes = aesgcm.encrypt(nonce, data, aad if aad else None)
     return nonce + ct
 
 
-def aes_decrypt(encrypted_data, key, aad: bytes = b""):
+def aes_decrypt(encrypted_data: bytes, key: bytes, aad: bytes = b"") -> bytes:
     """
     Decrypt AES-256-GCM data. Input: nonce (12) + ciphertext + tag (16).
 
@@ -823,13 +830,13 @@ def aes_decrypt(encrypted_data, key, aad: bytes = b""):
     :type aad: bytes
     :return bytes: Decrypted plaintext
     """
-    nonce = encrypted_data[:12]
-    ct = encrypted_data[12:]
-    aesgcm = AESGCM(key)
+    nonce: bytes = encrypted_data[:12]
+    ct: bytes = encrypted_data[12:]
+    aesgcm: AESGCM = AESGCM(key)
     return aesgcm.decrypt(nonce, ct, aad if aad else None)
 
 
-def bip38_decrypt(encrypted_privkey, password):
+def bip38_decrypt(encrypted_privkey: str, password: str) -> tuple[bytes, bytes, bool]:
     """
     BIP0038 non-ec-multiply decryption. Returns WIF private key.
     Based on code from https://github.com/nomorecoin/python-bip38-testing
@@ -842,11 +849,11 @@ def bip38_decrypt(encrypted_privkey, password):
 
     :return tupple (bytes, bytes): (Private Key bytes, 4 byte address hash for verification)
     """
-    d = change_base(encrypted_privkey, 58, 256)[2:]
-    flagbyte = d[0:1]
+    d: bytes = change_base(encrypted_privkey, 58, 256)[2:]
+    flagbyte: bytes = d[0:1]
     d = d[1:]
     if flagbyte == b"\xc0":
-        compressed = False
+        compressed: bool = False
     elif flagbyte == b"\xe0":
         compressed = True
     else:
@@ -855,19 +862,19 @@ def bip38_decrypt(encrypted_privkey, password):
         )
     if isinstance(password, str):
         password = password.encode("utf-8")
-    addresshash = d[0:4]
+    addresshash: bytes = d[0:4]
     d = d[4:-4]
-    kdf = ScryptKDF(salt=addresshash, length=64, n=16384, r=8, p=8)
-    key = kdf.derive(password)
-    derivedhalf1 = key[0:32]
-    derivedhalf2 = key[32:64]
-    encryptedhalf1 = d[0:16]
-    encryptedhalf2 = d[16:32]
-    cipher = AESCipher(algorithms.AES(derivedhalf2), modes.ECB())
+    kdf: ScryptKDF = ScryptKDF(salt=addresshash, length=64, n=16384, r=8, p=8)
+    key: bytes = kdf.derive(password)
+    derivedhalf1: bytes = key[0:32]
+    derivedhalf2: bytes = key[32:64]
+    encryptedhalf1: bytes = d[0:16]
+    encryptedhalf2: bytes = d[16:32]
+    cipher: AESCipher = AESCipher(algorithms.AES(derivedhalf2), modes.ECB())
     decryptor = cipher.decryptor()
-    decryptedhalf2 = decryptor.update(encryptedhalf2)
-    decryptedhalf1 = decryptor.update(encryptedhalf1)
-    priv = decryptedhalf1 + decryptedhalf2
+    decryptedhalf2: bytes = decryptor.update(encryptedhalf2)
+    decryptedhalf1: bytes = decryptor.update(encryptedhalf1)
+    priv: bytes = decryptedhalf1 + decryptedhalf2
     priv = (int.from_bytes(priv, "big") ^ int.from_bytes(derivedhalf1, "big")).to_bytes(
         32, "big"
     )
@@ -877,7 +884,7 @@ def bip38_decrypt(encrypted_privkey, password):
     return priv, addresshash, compressed
 
 
-def bip38_encrypt(private_hex, address, password, flagbyte=b"\xe0"):
+def bip38_encrypt(private_hex: str, address: str, password: str, flagbyte: bytes = b"\xe0") -> str:
     """
     BIP0038 non-ec-multiply encryption. Returns BIP0038 encrypted private key
     Based on code from https://github.com/nomorecoin/python-bip38-testing
@@ -897,24 +904,24 @@ def bip38_encrypt(private_hex, address, password, flagbyte=b"\xe0"):
         address = address.encode("utf-8")
     if isinstance(password, str):
         password = password.encode("utf-8")
-    addresshash = double_sha256(address)[0:4]
-    kdf = ScryptKDF(salt=addresshash, length=64, n=16384, r=8, p=8)
-    key = kdf.derive(password)
-    derivedhalf1 = key[0:32]
-    derivedhalf2 = key[32:64]
-    cipher = AESCipher(algorithms.AES(derivedhalf2), modes.ECB())
+    addresshash: bytes = double_sha256(address)[0:4]
+    kdf: ScryptKDF = ScryptKDF(salt=addresshash, length=64, n=16384, r=8, p=8)
+    key: bytes = kdf.derive(password)
+    derivedhalf1: bytes = key[0:32]
+    derivedhalf2: bytes = key[32:64]
+    cipher: AESCipher = AESCipher(algorithms.AES(derivedhalf2), modes.ECB())
     encryptor = cipher.encryptor()
-    encryptedhalf1 = encryptor.update(
+    encryptedhalf1: bytes = encryptor.update(
         (
             int(private_hex[0:32], 16) ^ int.from_bytes(derivedhalf1[0:16], "big")
         ).to_bytes(16, "big")
     )
-    encryptedhalf2 = encryptor.update(
+    encryptedhalf2: bytes = encryptor.update(
         (
             int(private_hex[32:64], 16) ^ int.from_bytes(derivedhalf1[16:32], "big")
         ).to_bytes(16, "big")
     )
-    encrypted_privkey = (
+    encrypted_privkey: bytes = (
         b"\x01\x42" + flagbyte + addresshash + encryptedhalf1 + encryptedhalf2
     )
     encrypted_privkey += double_sha256(encrypted_privkey)[:4]
@@ -933,7 +940,7 @@ class Quantity:
 
     """
 
-    def __init__(self, value, units="", precision=3):
+    def __init__(self, value: int | float, units: str = "", precision: int = 3) -> None:
         """
         Convert given value to number between 0 and 1000 and determine metric prefix
 
@@ -946,14 +953,14 @@ class Quantity:
 
         """
         # Metric prefixes according to BIPM, the International System of Units (SI) in 10**3 steps
-        self.prefix_list = list("yzafpnμm1kMGTPEZY")
-        self.base = self.prefix_list.index("1")
+        self.prefix_list: list[str] = list("yzafpnμm1kMGTPEZY")
+        self.base: int = self.prefix_list.index("1")
         if value < 0:
             raise ValueError("Value must be non-negative")
 
-        self.absolute = value
-        self.units = units
-        self.precision = precision
+        self.absolute: int | float = value
+        self.units: str = units
+        self.precision: int = precision
         while (
             value != 0
             and (value < 1 or value > 1000)
@@ -965,11 +972,11 @@ class Quantity:
             elif value < 1000:
                 self.base -= 1
                 value *= 1000.0
-        self.value = value
+        self.value: int | float = value
 
-    def __str__(self):
+    def __str__(self) -> str:
         # > Python 3.6: return f"{self.value:4.{self.precision}f} {self.prefix_list[self.base]}{self.units}"
-        prefix = self.prefix_list[self.base]
+        prefix: str = self.prefix_list[self.base]
         if prefix == "1":
             prefix = ""
         return ("%4.*f %s%s" % (self.precision, self.value, prefix, self.units)).strip()

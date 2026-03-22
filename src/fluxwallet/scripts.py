@@ -18,6 +18,8 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+from __future__ import annotations
+
 from io import BytesIO
 
 import hashlib
@@ -28,10 +30,10 @@ from fluxwallet.config.opcodes import OP_N_CODES, op, opcodenames
 from fluxwallet.encoding import hash160, ripemd160
 from fluxwallet.keys import Key, Signature
 
-_logger = logging.getLogger(__name__)
+_logger: logging.Logger = logging.getLogger(__name__)
 
 
-SCRIPT_TYPES = {
+SCRIPT_TYPES: dict[str, tuple[str, list[int | str], list[int]]] = {
     # <name>: (<type>, <script_commands>, <data-lengths>)
     'p2pkh': ('locking', [op.op_dup, op.op_hash160, 'data', op.op_equalverify, op.op_checksig], [20]),
     'p2pkh_drop': ('locking', ['data', op.op_drop, op.op_dup, op.op_hash160, 'data', op.op_equalverify, op.op_checksig],
@@ -59,17 +61,17 @@ class ScriptError(Exception):
     Handle Key class Exceptions
 
     """
-    def __init__(self, msg=''):
-        self.msg = msg
+    def __init__(self, msg: str = '') -> None:
+        self.msg: str = msg
         _logger.error(msg)
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.msg
 
 
-def _get_script_types(blueprint):
+def _get_script_types(blueprint: list[int | str]) -> list[str]:
     # Convert blueprint to more generic format
-    bp = []
+    bp: list[int | str] = []
     for item in blueprint:
         if isinstance(item, str) and item[:4] == 'data':
             bp.append('data')
@@ -82,32 +84,32 @@ def _get_script_types(blueprint):
         else:
             bp.append(item)
 
-    script_types = [key for key, values in SCRIPT_TYPES.items() if values[1] == bp]
+    script_types: list[str] = [key for key, values in SCRIPT_TYPES.items() if values[1] == bp]
     if script_types:
         return script_types
 
-    bp_len = [int(c.split('-')[1]) for c in blueprint if isinstance(c, str) and c[:4] == 'data']
+    bp_len: list[int] = [int(c.split('-')[1]) for c in blueprint if isinstance(c, str) and c[:4] == 'data']
     script_types = []
     while len(bp):
         # Find all possible matches with blueprint
-        matches = [(key, len(values[1]), values[2]) for key, values in SCRIPT_TYPES.items() if
+        matches: list[tuple[str, int, list[int]]] = [(key, len(values[1]), values[2]) for key, values in SCRIPT_TYPES.items() if
                    values[1] == bp[:len(values[1])]]
         if not matches:
             script_types.append('unknown')
             break
 
         # Select match with correct data length if more than 1 match is found
-        match_id = 0
+        match_id: int = 0
         for match in matches:
-            data_lens = match[2]
+            data_lens: list[int] = match[2]
             for i, data_len in enumerate(data_lens):
-                bl = bp_len[i]
+                bl: int = bp_len[i]
                 if data_len == bl or data_len == 0:
                     match_id = matches.index(match)
                     break
 
         # Add script type to list
-        script_type = matches[match_id][0]
+        script_type: str = matches[match_id][0]
         if script_type == 'multisig' and script_types[-1:] == ['signature_multisig']:
             script_types.pop()
             script_type = 'p2sh_multisig'
@@ -117,7 +119,7 @@ def _get_script_types(blueprint):
     return script_types
 
 
-def data_pack(data):
+def data_pack(data: bytes) -> bytes:
     """
     Add data length prefix to data string to include data in a script
 
@@ -134,7 +136,7 @@ def data_pack(data):
         return b'M' + len(data).to_bytes(2, 'little') + data
 
 
-def get_data_type(data):
+def get_data_type(data: bytes | Key | Signature) -> str:
     """
     Get type of data in script. Recognises signatures, keys, hashes or sequence data. Return 'other' if data is not
     recognised.
@@ -161,9 +163,12 @@ def get_data_type(data):
 
 class Script(object):
 
-    def __init__(self, commands=None, message=None, script_types='', is_locking=True, keys=None, signatures=None,
-                 blueprint=None, tx_data=None, public_hash=b'', sigs_required=None, redeemscript=b'',
-                 hash_type=SIGHASH_ALL):
+    def __init__(self, commands: list[int | bytes] | None = None, message: bytes | None = None,
+                 script_types: list[str] | str = '', is_locking: bool = True,
+                 keys: list[Key | bytes] | None = None, signatures: list[Signature | bytes] | None = None,
+                 blueprint: list[int | str] | None = None, tx_data: dict[str, bytes | int] | None = None,
+                 public_hash: bytes = b'', sigs_required: int | None = None, redeemscript: bytes = b'',
+                 hash_type: int | None = SIGHASH_ALL) -> None:
         """
         Create a Script object with specified parameters. Use parse() method to create a Script from raw hex
 
@@ -204,29 +209,29 @@ class Script(object):
         :param hash_type: Specific script hash type, default is SIGHASH_ALL
         :type hash_type: int
         """
-        self.commands = commands if commands else []
-        self._raw = b''
-        self.stack = []
-        self.message = message
-        self.script_types = script_types if script_types else []
-        self.is_locking = is_locking
-        self.keys = keys if keys else []
-        self.signatures = signatures if signatures else []
-        self._blueprint = blueprint if blueprint else []
-        self.tx_data = {} if not tx_data else tx_data
-        self.sigs_required = sigs_required if sigs_required else len(self.keys) if len(self.keys) else 1
-        self.redeemscript = redeemscript
-        self.public_hash = public_hash
-        self.hash_type = hash_type
+        self.commands: list[int | bytes] = commands if commands else []
+        self._raw: bytes = b''
+        self.stack: list[bytes] | Stack = []
+        self.message: bytes | None = message
+        self.script_types: list[str] = script_types if script_types else []
+        self.is_locking: bool | None = is_locking
+        self.keys: list[Key | bytes] = keys if keys else []
+        self.signatures: list[Signature | bytes] = signatures if signatures else []
+        self._blueprint: list[int | str] = blueprint if blueprint else []
+        self.tx_data: dict[str, bytes | int] = {} if not tx_data else tx_data
+        self.sigs_required: int = sigs_required if sigs_required else len(self.keys) if len(self.keys) else 1
+        self.redeemscript: bytes = redeemscript
+        self.public_hash: bytes = public_hash
+        self.hash_type: int | None = hash_type
 
         if not self.commands and self.script_types and (self.keys or self.signatures or self.public_hash):
             for st in self.script_types:
-                st_values = SCRIPT_TYPES[st]
-                script_template = st_values[1]
+                st_values: tuple[str, list[int | str], list[int]] = SCRIPT_TYPES[st]
+                script_template: list[int | str] = st_values[1]
                 self.is_locking = True if st_values[0] == 'locking' else False
-                sig_n_and_m = [len(self.keys), self.sigs_required]
+                sig_n_and_m: list[int] = [len(self.keys), self.sigs_required]
                 for tc in script_template:
-                    command = [tc]
+                    command: list[int | bytes | Key | Signature] = [tc]
                     if tc == 'data':
                         command = [self.public_hash] if self.public_hash else []
                     elif tc == 'signature':
@@ -249,7 +254,7 @@ class Script(object):
                 if isinstance(c, int):
                     self._blueprint.append(c)
                 else:
-                    data_type = get_data_type(c)
+                    data_type: str = get_data_type(c)
                     if data_type in ['key', 'signature', 'key_object', 'signature_object']:
                         if data_type == 'key_object':
                             data_type = 'key'
@@ -260,7 +265,9 @@ class Script(object):
                         self._blueprint.append('data-%d' % len(c))
 
     @classmethod
-    def parse(cls, script, message=None, tx_data=None, strict=True, _level=0):
+    def parse(cls, script: BytesIO | bytes | str, message: bytes | None = None,
+              tx_data: dict[str, bytes | int] | None = None, strict: bool = True,
+              _level: int = 0) -> Script:
         """
         Parse raw script and return Script object. Extracts script commands, keys, signatures and other data.
 
@@ -289,7 +296,9 @@ class Script(object):
         return cls.parse_bytesio(script, message, tx_data, strict, _level)
 
     @classmethod
-    def parse_bytesio(cls, script, message=None, tx_data=None, strict=True, _level=0):
+    def parse_bytesio(cls, script: BytesIO, message: bytes | None = None,
+                      tx_data: dict[str, bytes | int] | None = None, strict: bool = True,
+                      _level: int = 0) -> Script:
         """
         Parse raw script and return Script object. Extracts script commands, keys, signatures and other data.
 
@@ -306,24 +315,24 @@ class Script(object):
 
         :return Script:
         """
-        commands = []
-        signatures = []
-        keys = []
-        blueprint = []
-        redeemscript = b''
-        sigs_required = None
+        commands: list[int | bytes] = []
+        signatures: list[Signature | bytes] = []
+        keys: list[Key | bytes] = []
+        blueprint: list[int | str] = []
+        redeemscript: bytes = b''
+        sigs_required: int | None = None
         # hash_type = SIGHASH_ALL  # todo: check
-        hash_type = None
+        hash_type: int | None = None
         if not tx_data:
             tx_data = {}
 
         while script:
-            chb = script.read(1)
+            chb: bytes = script.read(1)
             if not chb:
                 break
-            ch = int.from_bytes(chb, 'big')
-            data = None
-            data_length = 0
+            ch: int = int.from_bytes(chb, 'big')
+            data: bytes | None = None
+            data_length: int = 0
             if 1 <= ch <= 75:  # Data`
                 data_length = ch
             elif ch == op.op_pushdata1:
@@ -333,18 +342,18 @@ class Script(object):
             if data_length:
                 data = script.read(data_length)
                 if len(data) != data_length:
-                    msg = "Malformed script, not enough data found"
+                    msg: str = "Malformed script, not enough data found"
                     if strict:
                         raise ScriptError(msg)
                     else:
                         _logger.warning(msg)
 
             if data:
-                data_type = get_data_type(data)
+                data_type: str = get_data_type(data)
                 commands.append(data)
                 if data_type == 'signature':
                     try:
-                        sig = Signature.parse_bytes(data)
+                        sig: Signature = Signature.parse_bytes(data)
                         signatures.append(sig)
                         hash_type = sig.hash_type
                         blueprint.append('signature')
@@ -374,7 +383,7 @@ class Script(object):
                         if _level >= 1:
                             blueprint.append('data-%d' % len(data))
                         else:
-                            s2 = Script.parse_bytes(data, _level=_level+1, strict=strict)
+                            s2: Script = Script.parse_bytes(data, _level=_level+1, strict=strict)
                             commands.pop()
                             commands += s2.commands
                             blueprint += s2.blueprint
@@ -388,7 +397,7 @@ class Script(object):
                 commands.append(ch)
                 blueprint.append(ch)
 
-        s = cls(commands, message, keys=keys, signatures=signatures, blueprint=blueprint, tx_data=tx_data,
+        s: Script = cls(commands, message, keys=keys, signatures=signatures, blueprint=blueprint, tx_data=tx_data,
                 hash_type=hash_type)
         script.seek(0)
         s._raw = script.read()
@@ -423,7 +432,9 @@ class Script(object):
         return s
 
     @classmethod
-    def parse_hex(cls, script, message=None, tx_data=None, strict=True, _level=0):
+    def parse_hex(cls, script: str, message: bytes | None = None,
+                  tx_data: dict[str, bytes | int] | None = None, strict: bool = True,
+                  _level: int = 0) -> Script:
         """
         Parse raw script and return Script object. Extracts script commands, keys, signatures and other data.
 
@@ -448,7 +459,9 @@ class Script(object):
         return cls.parse_bytesio(BytesIO(bytes.fromhex(script)), message, tx_data, strict, _level)
 
     @classmethod
-    def parse_bytes(cls, script, message=None, tx_data=None, strict=True, _level=0):
+    def parse_bytes(cls, script: bytes, message: bytes | None = None,
+                    tx_data: dict[str, bytes | int] | None = None, strict: bool = True,
+                    _level: int = 0) -> Script:
         """
         Parse raw script and return Script object. Extracts script commands, keys, signatures and other data.
 
@@ -469,8 +482,8 @@ class Script(object):
         """
         return cls.parse_bytesio(BytesIO(script), message, tx_data, strict, _level)
 
-    def __repr__(self):
-        s_items = []
+    def __repr__(self) -> str:
+        s_items: list[str] = []
         for command in self.blueprint:
             if isinstance(command, int):
                 s_items.append('op.' + opcodenames.get(command, 'unknown-op-%s' % command).lower())
@@ -478,8 +491,8 @@ class Script(object):
                 s_items.append(command)
         return '<Script([' + ', '.join(s_items) + '])>'
 
-    def __str__(self):
-        s_items = []
+    def __str__(self) -> str:
+        s_items: list[str] = []
         for command in self.blueprint:
             if isinstance(command, int):
                 s_items.append(opcodenames.get(command, 'unknown-op-%s' % command))
@@ -487,7 +500,7 @@ class Script(object):
                 s_items.append(command)
         return ' '.join(s_items)
 
-    def __add__(self, other):
+    def __add__(self, other: Script) -> Script:
         self.commands += other.commands
         self._raw += other.raw
         if other.message and not self.message:
@@ -503,24 +516,24 @@ class Script(object):
             self.redeemscript = other.redeemscript
         return self
 
-    def __bool__(self):
+    def __bool__(self) -> bool:
         return bool(self.commands)
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash160(self.raw)
 
     @property
-    def blueprint(self):
+    def blueprint(self) -> list[int | str]:
         # TODO: create blueprint from commands if empty
         return self._blueprint
 
     @property
-    def raw(self):
+    def raw(self) -> bytes:
         if not self._raw:
             self._raw = self.serialize()
         return self._raw
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         """
         Serialize script. Return all commands and data as bytes
 
@@ -530,7 +543,7 @@ class Script(object):
 
         :return bytes:
         """
-        raw = b''
+        raw: bytes = b''
         for cmd in self.commands:
             if isinstance(cmd, int):
                 raw += bytes([cmd])
@@ -539,7 +552,7 @@ class Script(object):
         self._raw = raw
         return raw
 
-    def serialize_list(self):
+    def serialize_list(self) -> list[bytes]:
         """
         Serialize script and return commands and data as list
 
@@ -549,7 +562,7 @@ class Script(object):
 
         :return list of bytes:
         """
-        clist = []
+        clist: list[bytes] = []
         for cmd in self.commands:
             if isinstance(cmd, int):
                 clist.append(bytes([cmd]))
@@ -557,7 +570,7 @@ class Script(object):
                 clist.append(bytes(cmd))
         return clist
 
-    def evaluate(self, message=None, tx_data=None):
+    def evaluate(self, message: bytes | None = None, tx_data: dict[str, bytes | int] | None = None) -> bool:
         """
         Evaluate script, run all commands and check if it is valid
 
@@ -586,9 +599,9 @@ class Script(object):
         self.tx_data = self.tx_data if tx_data is None else tx_data
         self.stack = Stack()
 
-        commands = self.commands[:]
+        commands: list[int | bytes] = self.commands[:]
         while len(commands):
-            command = commands.pop(0)
+            command: int | bytes = commands.pop(0)
             if isinstance(command, int):
                 if command == op.op_0:  # OP_0
                     self.stack.append(encode_num(0))
@@ -597,8 +610,8 @@ class Script(object):
                 elif op.op_1 <= command <= op.op_16:   # OP_1 to OP_16
                     self.stack.append(encode_num(command-80))
                 elif command == op.op_if or command == op.op_notif:
-                    method = opcodenames[command].lower()
-                    method = getattr(self.stack, method)
+                    method_name: str = opcodenames[command].lower()
+                    method = getattr(self.stack, method_name)
                     if not method(commands):
                         return False
                 else:
@@ -608,7 +621,7 @@ class Script(object):
                     try:
                         method = getattr(self.stack, method_name)
                         if method_name == 'op_checksig' or method_name == 'op_checksigverify':
-                            res = method(self.message)
+                            res: bool | None = method(self.message)
                         elif method_name == 'op_checkmultisig' or method_name == 'op_checkmultisigverify':
                             res = method(self.message, self.tx_data)
                         elif method_name == 'op_checklocktimeverify':
@@ -643,7 +656,7 @@ class Stack(list):
     """
 
     @classmethod
-    def from_ints(cls, list_ints):
+    def from_ints(cls, list_ints: list[int]) -> Stack:
         """
         Create a Stack item with a list of integers.
 
@@ -655,7 +668,7 @@ class Stack(list):
         """
         return Stack([encode_num(n) for n in list_ints])
 
-    def as_ints(self):
+    def as_ints(self) -> Stack:
         """
         Return the Stack as list of integers
 
@@ -668,7 +681,7 @@ class Stack(list):
         # TODO: What to do with data/hashes?
         return Stack([decode_num(x) for x in self])
 
-    def pop_as_number(self):
+    def pop_as_number(self) -> int:
         """
         Pop the latest item from the list and decode as number
 
@@ -680,7 +693,7 @@ class Stack(list):
         """
         return decode_num(self.pop())
 
-    def is_arithmetic(self, items=1):
+    def is_arithmetic(self, items: int = 1) -> bool:
         """
         Check if top stack item is or last stock are arithmetic and has no more than 4 bytes
 
@@ -695,14 +708,14 @@ class Stack(list):
 
     # def op_ver()  # unused
 
-    def op_if(self, commands):
-        true_items = []
-        false_items = []
-        current_array = true_items
-        found = False
-        num_endifs_needed = 1
+    def op_if(self, commands: list[int | bytes]) -> bool:
+        true_items: list[int | bytes] = []
+        false_items: list[int | bytes] = []
+        current_array: list[int | bytes] = true_items
+        found: bool = False
+        num_endifs_needed: int = 1
         while len(commands) > 0:
-            item = commands.pop(0)
+            item: int | bytes = commands.pop(0)
             if item in (99, 100):
                 # nested if, we have to go another endif
                 num_endifs_needed += 1
@@ -720,203 +733,203 @@ class Stack(list):
                 current_array.append(item)
         if not found:
             return False
-        element = self.pop()
+        element: bytes = self.pop()
         if decode_num(element) == 0:
             commands[:0] = false_items
         else:
             commands[:0] = true_items
         return True
 
-    def op_notif(self, commands):
-        element = self.pop()
+    def op_notif(self, commands: list[int | bytes]) -> bool:
+        element: bytes = self.pop()
         if decode_num(element) == 0:
             self.append(b'\1')
         else:
             self.append(b'\0')
         return self.op_if(commands)
 
-    def op_nop(self):
+    def op_nop(self) -> bool:
         return True
 
-    def op_verify(self):
+    def op_verify(self) -> bool:
         if self.pop() == b'':
             return False
         return True
 
     @staticmethod
-    def op_return():
+    def op_return() -> bool:
         return False
 
-    def op_2drop(self):
+    def op_2drop(self) -> bool:
         self.pop()
         self.pop()
         return True
 
-    def op_2dup(self):
+    def op_2dup(self) -> bool:
         if len(self) < 2:
             raise ValueError("Stack op_2dup method requires minimum of 2 stack items")
         self.extend(self[-2:])
         return True
 
-    def op_3dup(self):
+    def op_3dup(self) -> bool:
         if len(self) < 3:
             raise ValueError("Stack op_3dup method requires minimum of 3 stack items")
         self.extend(self[-3:])
         return True
 
-    def op_2over(self):
+    def op_2over(self) -> bool:
         if len(self) < 4:
             raise ValueError("Stack op_2over method requires minimum of 4 stack items")
         self.extend(self[-4:-2])
         return True
 
-    def op_2rot(self):
+    def op_2rot(self) -> bool:
         self.extend([self.pop(-6), self.pop(-5)])
         return True
 
-    def op_2swap(self):
+    def op_2swap(self) -> bool:
         self[-2:-2] = [self.pop(), self.pop()]
         return True
 
-    def op_ifdup(self):
+    def op_ifdup(self) -> bool:
         if not len(self):
             raise ValueError("Stack op_ifdup method requires minimum of 1 stack item")
         if self[-1] != b'':
             self.append(self[-1])
         return True
 
-    def op_depth(self):
+    def op_depth(self) -> bool:
         self.append(encode_num(len(self)))
         return True
 
-    def op_drop(self):
+    def op_drop(self) -> bool:
         self.pop()
         return True
 
-    def op_dup(self):
+    def op_dup(self) -> bool:
         if not len(self):
             return False
         self.append(self[-1])
         return True
 
-    def op_nip(self):
+    def op_nip(self) -> bool:
         self.pop(-2)
         return True
 
-    def op_over(self):
+    def op_over(self) -> bool:
         if len(self) < 2:
             raise ValueError("Stack op_over method requires minimum of 2 stack items")
         self.append(self[-2])
         return True
 
-    def op_pick(self):
+    def op_pick(self) -> bool:
         self.append(self[-self.pop_as_number()])
         return True
 
-    def op_roll(self):
+    def op_roll(self) -> bool:
         self.append(self.pop(-self.pop_as_number()))
         return True
 
-    def op_rot(self):
+    def op_rot(self) -> bool:
         self.append(self.pop(-3))
         return True
 
-    def op_swap(self):
+    def op_swap(self) -> bool:
         self.append(self.pop(-2))
         return True
 
-    def op_tuck(self):
+    def op_tuck(self) -> bool:
         self.append(self[-2])
         return True
 
-    def op_size(self):
+    def op_size(self) -> bool:
         self.append(encode_num(len(self[-1])))
         return True
 
-    def op_equal(self):
+    def op_equal(self) -> bool:
         self.append(b'\x01' if self.pop() == self.pop() else b'')
         return True
 
-    def op_equalverify(self):
+    def op_equalverify(self) -> bool:
         self.op_equal()
         return self.op_verify()
 
     # # 'op_reserved1': unused
     # # 'op_reserved2': unused
 
-    def op_1add(self):
+    def op_1add(self) -> bool:
         if not self.is_arithmetic():
             return False
         self.append(encode_num(self.pop_as_number() + 1))
         return True
 
-    def op_1sub(self):
+    def op_1sub(self) -> bool:
         if not self.is_arithmetic():
             return False
         self.append(encode_num(self.pop_as_number() - 1))
         return True
 
-    def op_negate(self):
+    def op_negate(self) -> bool:
         if not self.is_arithmetic():
             return False
         self.append(encode_num(-self.pop_as_number()))
         return True
 
-    def op_abs(self):
+    def op_abs(self) -> bool:
         if not self.is_arithmetic():
             return False
         self.append(encode_num(abs(self.pop_as_number())))
         return True
 
-    def op_not(self):
+    def op_not(self) -> bool:
         if not self.is_arithmetic():
             return False
         self.append(b'\1' if self.pop() == b'' else b'')
         return True
 
-    def op_0notequal(self):
+    def op_0notequal(self) -> bool:
         if not self.is_arithmetic():
             return False
         self.append(b'' if self.pop() == b'' else b'\1')
         return True
 
-    def op_add(self):
+    def op_add(self) -> bool:
         if not self.is_arithmetic(2):
             return False
         self.append(encode_num(self.pop_as_number() + self.pop_as_number()))
         return True
 
-    def op_sub(self):
+    def op_sub(self) -> bool:
         if not self.is_arithmetic(2):
             return False
-        b = self.pop_as_number()
-        a = self.pop_as_number()
+        b: int = self.pop_as_number()
+        a: int = self.pop_as_number()
         self.append(encode_num(a - b))
         return True
 
-    def op_booland(self):
+    def op_booland(self) -> bool:
         if not self.is_arithmetic(2):
             return False
-        a = self.pop()
-        b = self.pop()
+        a: bytes = self.pop()
+        b: bytes = self.pop()
         if a != b'' and b != b'':
             self.append(b'\1')
         else:
             self.append(b'')
         return True
 
-    def op_boolor(self):
+    def op_boolor(self) -> bool:
         if not self.is_arithmetic(2):
             return False
-        a = self.pop()
-        b = self.pop()
+        a: bytes = self.pop()
+        b: bytes = self.pop()
         if a != b'' or b != b'':
             self.append(b'\1')
         else:
             self.append(b'')
         return True
 
-    def op_numequal(self):
+    def op_numequal(self) -> bool:
         if not self.is_arithmetic(2):
             return False
         if self.pop() == self.pop():
@@ -925,11 +938,11 @@ class Stack(list):
             self.append(b'')
         return True
 
-    def op_numequalverify(self):
+    def op_numequalverify(self) -> bool:
         self.op_numequal()
         return self.op_verify()
 
-    def op_numnotequal(self):
+    def op_numnotequal(self) -> bool:
         if not self.is_arithmetic(2):
             return False
         if self.pop() != self.pop():
@@ -938,116 +951,116 @@ class Stack(list):
             self.append(b'')
         return True
 
-    def op_numlessthan(self):
+    def op_numlessthan(self) -> bool:
         if not self.is_arithmetic(2):
             return False
-        b = self.pop_as_number()
-        a = self.pop_as_number()
+        b: int = self.pop_as_number()
+        a: int = self.pop_as_number()
         self.append(b'\1' if a < b else b'')
         return True
 
-    def op_numgreaterthan(self):
+    def op_numgreaterthan(self) -> bool:
         if not self.is_arithmetic(2):
             return False
-        b = self.pop_as_number()
-        a = self.pop_as_number()
+        b: int = self.pop_as_number()
+        a: int = self.pop_as_number()
         self.append(b'\1' if a > b else b'')
         return True
 
-    def op_numlessthanorequal(self):
+    def op_numlessthanorequal(self) -> bool:
         if not self.is_arithmetic(2):
             return False
-        b = self.pop_as_number()
-        a = self.pop_as_number()
+        b: int = self.pop_as_number()
+        a: int = self.pop_as_number()
         self.append(b'\1' if a <= b else b'')
         return True
 
-    def op_numgreaterthanorequal(self):
+    def op_numgreaterthanorequal(self) -> bool:
         if not self.is_arithmetic(2):
             return False
-        b = self.pop_as_number()
-        a = self.pop_as_number()
+        b: int = self.pop_as_number()
+        a: int = self.pop_as_number()
         self.append(b'\1' if a >= b else b'')
         return True
 
-    def op_min(self):
+    def op_min(self) -> bool:
         if not self.is_arithmetic(2):
             return False
-        a = self.pop_as_number()
-        b = self.pop_as_number()
+        a: int = self.pop_as_number()
+        b: int = self.pop_as_number()
         self.append(encode_num(a) if a < b else encode_num(b))
         return True
 
-    def op_max(self):
+    def op_max(self) -> bool:
         if not self.is_arithmetic(2):
             return False
-        a = self.pop_as_number()
-        b = self.pop_as_number()
+        a: int = self.pop_as_number()
+        b: int = self.pop_as_number()
         self.append(encode_num(a) if a > b else encode_num(b))
         return True
 
-    def op_within(self):
+    def op_within(self) -> bool:
         if not self.is_arithmetic(3):
             return False
-        x = self.pop_as_number()
-        vmin = self.pop_as_number()
-        vmax = self.pop_as_number()
+        x: int = self.pop_as_number()
+        vmin: int = self.pop_as_number()
+        vmax: int = self.pop_as_number()
         if vmin <= x < vmax:
             self.append(b'\1')
         else:
             self.append(b'')
         return True
 
-    def op_ripemd160(self):
+    def op_ripemd160(self) -> bool:
         # self.append(hashlib.new('ripemd160', self.pop()).digest())
         self.append(ripemd160(self.pop()))
         return True
 
-    def op_sha1(self):
+    def op_sha1(self) -> bool:
         self.append(hashlib.sha1(self.pop()).digest())
         return True
 
-    def op_sha256(self):
+    def op_sha256(self) -> bool:
         self.append(hashlib.sha256(self.pop()).digest())
         return True
 
-    def op_hash160(self):
+    def op_hash160(self) -> bool:
         self.append(hash160(self.pop()))
         return True
 
-    def op_hash256(self):
+    def op_hash256(self) -> bool:
         self.op_sha256()
         self.op_sha256()
         return True
 
-    def op_checksig(self, message, _=None):
-        public_key = self.pop()
-        signature = self.pop()
-        signature = Signature.parse_bytes(signature, public_key=public_key)
+    def op_checksig(self, message: bytes | None, _: dict[str, bytes | int] | None = None) -> bool:
+        public_key: bytes = self.pop()
+        signature: bytes = self.pop()
+        signature: Signature = Signature.parse_bytes(signature, public_key=public_key)
         if signature.verify(message, public_key):
             self.append(b'\1')
         else:
             self.append(b'')
         return True
 
-    def op_checksigverify(self, message, _=None):
+    def op_checksigverify(self, message: bytes | None, _: dict[str, bytes | int] | None = None) -> bool:
         return self.op_checksig(message, None) and self.op_verify()
 
-    def op_checkmultisig(self, message, data=None):
-        n = decode_num(self.pop())
-        pubkeys = []
+    def op_checkmultisig(self, message: bytes | None, data: dict[str, bytes | int] | None = None) -> bool:
+        n: int = decode_num(self.pop())
+        pubkeys: list[bytes] = []
         for _ in range(n):
             pubkeys.append(self.pop())
-        m = decode_num(self.pop())
-        signatures = []
+        m: int = decode_num(self.pop())
+        signatures: list[bytes] = []
         for _ in range(m):
             signatures.append(self.pop())
         if len(self):
             # OP_CHECKMULTISIG bug
             self.pop()
-        sigcount = 0
+        sigcount: int = 0
         for pubkey in pubkeys:
-            s = Signature.parse_bytes(signatures[sigcount])
+            s: Signature = Signature.parse_bytes(signatures[sigcount])
             if s.verify(message, pubkey):
                 sigcount += 1
                 if sigcount >= len(signatures):
@@ -1062,13 +1075,13 @@ class Stack(list):
             self.append(b'')
         return True
 
-    def op_checkmultisigverify(self, message, data=None):
+    def op_checkmultisigverify(self, message: bytes | None, data: dict[str, bytes | int] | None = None) -> bool:
         return self.op_checkmultisig(message, data) and self.op_verify()
 
-    def op_nop1(self):
+    def op_nop1(self) -> bool:
         return True
 
-    def op_checklocktimeverify(self, sequence, tx_locktime):
+    def op_checklocktimeverify(self, sequence: int, tx_locktime: int | None) -> bool:
         """
         Implements CHECKLOCKTIMEVERIFY opcode (CLTV) as defined in BIP65.
 
@@ -1087,7 +1100,7 @@ class Stack(list):
             return False
         if sequence == 0xffffffff:
             return False
-        locktime = decode_num(self[-1])
+        locktime: int = decode_num(self[-1])
         if locktime < 0:
             return False
         if locktime < 50000000 < tx_locktime or locktime > 50000000 > tx_locktime:
@@ -1096,7 +1109,7 @@ class Stack(list):
             return False
         return True
 
-    def op_checksequenceverify(self, sequence, version):
+    def op_checksequenceverify(self, sequence: int, version: int) -> bool:
         """
         Implements CHECKSEQUENCEVERIFY opcode (CSV) as defined in BIP112
 
@@ -1122,31 +1135,31 @@ class Stack(list):
         # return True
         raise NotImplementedError("OP_CHECKSEQUENCEVERIFY not yet implemented")
 
-    def op_nop4(self):
+    def op_nop4(self) -> bool:
         return True
 
-    def op_nop5(self):
+    def op_nop5(self) -> bool:
         return True
 
-    def op_nop6(self):
+    def op_nop6(self) -> bool:
         return True
 
-    def op_nop7(self):
+    def op_nop7(self) -> bool:
         return True
 
-    def op_nop8(self):
+    def op_nop8(self) -> bool:
         return True
 
-    def op_nop9(self):
+    def op_nop9(self) -> bool:
         return True
 
-    def op_nop10(self):
+    def op_nop10(self) -> bool:
         return True
 
     # # 'op_invalidopcode':
 
 
-def encode_num(num):
+def encode_num(num: int) -> bytes:
     """
     Encode number as byte used in Script language. Bitcoin specific little endian format with sign for negative
     integers.
@@ -1167,10 +1180,10 @@ def encode_num(num):
     """
     if num == 0:
         return b''
-    abs_num = abs(num)
-    negative = num < 0
-    length = (num.bit_length() + 7) // 8
-    encoded = abs_num.to_bytes(length, byteorder='little')
+    abs_num: int = abs(num)
+    negative: bool = num < 0
+    length: int = (num.bit_length() + 7) // 8
+    encoded: bytes = abs_num.to_bytes(length, byteorder='little')
     if encoded[-1] & 0x80:
         if negative:
             encoded += b'\x80'
@@ -1181,7 +1194,7 @@ def encode_num(num):
     return encoded
 
 
-def decode_num(encoded):
+def decode_num(encoded: bytes) -> int:
     """
     Decode byte representation of number used in Script language to integer.
 
@@ -1197,11 +1210,11 @@ def decode_num(encoded):
     """
     if encoded == b'':
         return 0
-    negative = False
+    negative: bool = False
     if encoded[-1] & 0x80:
         negative = True
-    element = encoded[:-1] + (encoded[-1] & 0x7f).to_bytes(1, 'big')
-    num = int.from_bytes(element, 'little')
+    element: bytes = encoded[:-1] + (encoded[-1] & 0x7f).to_bytes(1, 'big')
+    num: int = int.from_bytes(element, 'little')
     if negative:
         return -num
     else:
