@@ -39,10 +39,11 @@ from fluxwallet.networks import Network, network_defined
 from fluxwallet.scripts import Script
 from fluxwallet.services.services import Service
 from fluxwallet.transactions import (
-    BaseTransaction,
     FluxTransaction,
     Input,
     Output,
+    TransactionMixin,
+    TransactionProtocol,
     get_unlocking_script_type,
 )
 from fluxwallet.values import Value, value_to_satoshi
@@ -2789,7 +2790,7 @@ class Wallet:
         await _save_store()
 
     async def create_and_store_wallet_tx(
-        self, tx: FluxTransaction, addresslist: list[str]
+        self, tx: TransactionProtocol, addresslist: list[str]
     ) -> set[tuple[str, int]]:
         wt = WalletTransaction(self, tx, addresslist=addresslist)
         await wt.store()
@@ -3724,10 +3725,10 @@ class Wallet:
         return wallet_tx
 
     async def transaction_import(
-        self, t: FluxTransaction | dict[str, object]
+        self, t: TransactionProtocol | dict[str, object]
     ) -> WalletTransaction:
         """Import a Transaction into this wallet."""
-        if isinstance(t, BaseTransaction):
+        if isinstance(t, TransactionMixin):
             rt = await self.transaction_create(
                 t.outputs,
                 t.inputs,

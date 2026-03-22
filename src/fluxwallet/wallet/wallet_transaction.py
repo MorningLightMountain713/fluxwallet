@@ -23,12 +23,13 @@ from fluxwallet.transactions import (
     FluxTransaction,
     Input,
     Output,
+    TransactionProtocol,
 )
 
 _logger = logging.getLogger(__name__)
 
 
-class WalletTransaction:
+class WalletTransaction[T: TransactionProtocol]:
     """
     Used as attribute of Wallet class. Child of Transaction object with extra reference to
     wallet and store object.
@@ -39,13 +40,13 @@ class WalletTransaction:
     def __init__(
         self,
         hdwallet: Wallet,
-        transaction: FluxTransaction,
+        transaction: T,
         addresslist: list[str],
         *,
         account_id: int | None = None,
     ) -> None:
         self.hdwallet: Wallet = hdwallet
-        self.tx: FluxTransaction = transaction
+        self.tx: T = transaction
 
         self.status = "confirmed" if self.tx.confirmations else "new"
 
@@ -75,9 +76,9 @@ class WalletTransaction:
     async def create(
         cls,
         hdwallet: Wallet,
-        transaction: FluxTransaction,
+        transaction: T,
         account_id: int | None = None,
-    ) -> WalletTransaction:
+    ) -> WalletTransaction[T]:
         addresslist = await hdwallet.addresslist()
         return WalletTransaction(
             hdwallet, transaction, addresslist, account_id=account_id
@@ -94,11 +95,11 @@ class WalletTransaction:
             )
         )
 
-    def __deepcopy__(self, memo: dict[int, WalletTransaction]) -> WalletTransaction:
+    def __deepcopy__(self, memo: dict[int, WalletTransaction[T]]) -> WalletTransaction[T]:
         cls = self.__class__
         result = cls.__new__(cls)
         memo[id(self)] = result
-        self_dict: dict[str, Wallet | FluxTransaction | str | bool | int | None] = self.__dict__
+        self_dict: dict[str, Wallet | T | str | bool | int | None] = self.__dict__
         for k, v in self_dict.items():
             if k != "hdwallet":
                 setattr(result, k, deepcopy(v, memo))
@@ -108,7 +109,7 @@ class WalletTransaction:
     @classmethod
     async def from_txid(
         cls, hdwallet: Wallet, txid: str, addresslist: list[str] | None
-    ) -> WalletTransaction | None:
+    ) -> WalletTransaction[FluxTransaction] | None:
         """
         Read single transaction from store with given transaction ID / hash.
 
@@ -219,7 +220,7 @@ class WalletTransaction:
 
         return cls(hdwallet, tx, addresslist, account_id=db_tx.account_id)
 
-    def to_transaction(self) -> FluxTransaction:
+    def to_transaction(self) -> T:
         return self.tx
 
     def sign(

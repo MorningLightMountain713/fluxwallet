@@ -23,12 +23,11 @@ import json
 import math
 import msgpack
 import secrets
-from abc import ABC, abstractmethod
 from copy import deepcopy
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Protocol, runtime_checkable
 
 import logging
 
@@ -67,9 +66,6 @@ from fluxwallet.networks import Network
 from fluxwallet.scripts import Script
 from fluxwallet.values import Value, value_to_satoshi
 from fluxwallet.config.opcodes import op
-
-if TYPE_CHECKING:
-    from fluxwallet.wallet import GenericTransaction
 
 _logger = logging.getLogger(__name__)
 
@@ -139,8 +135,8 @@ def get_unlocking_script_type(
 
 
 def transaction_update_spents(
-    txs: list[GenericTransaction], address: str
-) -> list[GenericTransaction]:
+    txs: list[TransactionProtocol], address: str
+) -> list[TransactionProtocol]:
     """
     Update spent information for list of transactions for a specific address. This method assumes the list of
     transaction complete and up-to-date.
@@ -157,7 +153,7 @@ def transaction_update_spents(
 
     :return list of Transaction:
     """
-    spend_list: dict[tuple[str, int], GenericTransaction] = {}
+    spend_list: dict[tuple[str, int], TransactionProtocol] = {}
     for t in txs:
         for inp in t.inputs:
             if inp.address == address:
@@ -185,6 +181,90 @@ def transaction_update_spents(
                     to.output_n
                 ].spending_index_n = spending_index_n
     return txs
+
+
+@runtime_checkable
+class TransactionProtocol(Protocol):
+    """Structural interface for chain transaction types."""
+    inputs: list[Input]
+    outputs: list[Output]
+    txid: str
+    txhash: str
+    version_int: int
+    locktime: int
+    network: Network
+    fee: int | None
+    fee_per_kb: int | None
+    size: int | None
+    vsize: int | None
+    date: datetime | None
+    confirmations: int | None
+    block_height: int | None
+    block_hash: str | None
+    input_total: int
+    output_total: int
+    rawtx: bytes
+    status: str
+    verified: bool
+    witness_type: str
+    change: int
+    coinbase: bool
+    expiry_height: int
+
+    def sign(self, keys: list[HDKey | Key] | None = None, index_n: int | None = None, multisig_key_n: int | None = None, hash_type: int = SIGHASH_ALL, fail_on_unknown_key: bool = True, replace_signatures: bool = False) -> None: ...
+    def verify(self) -> bool: ...
+    def raw_hex(self, sign_id: int | None = None, hash_type: int = SIGHASH_ALL, witness_type: str | None = None) -> str: ...
+    def raw(self, sign_id: int | None = None, hash_type: int = SIGHASH_ALL, **kwargs: str | int | None) -> bytes: ...
+    def signature_hash(self, sign_id: int | None = None, hash_type: int = SIGHASH_ALL, witness_type: str | None = None, as_hex: bool = False) -> bytes: ...
+    def add_input(
+        self,
+        prev_txid: bytes | str,
+        output_n: bytes | int,
+        keys: list[Key | HDKey | bytes | str] | Key | HDKey | bytes | str | None = None,
+        signatures: list[Signature | bytes | str] | Signature | bytes | str | None = None,
+        public_hash: bytes = b"",
+        unlocking_script: bytes | str = b"",
+        unlocking_script_unsigned: bytes | str | None = None,
+        script_type: str | None = None,
+        address: str | Address = "",
+        sequence: int | bytes = 0xFFFFFFFF,
+        compressed: bool = True,
+        sigs_required: int | None = None,
+        sort: bool = False,
+        index_n: int | None = None,
+        value: int | None = None,
+        double_spend: bool = False,
+        locktime_cltv: int | None = None,
+        locktime_csv: int | None = None,
+        key_path: str | list[int] = "",
+        witness_type: str | None = None,
+        witnesses: list[bytes] | list[str] | bytes | None = None,
+        encoding: str | None = None,
+        strict: bool = True,
+    ) -> int: ...
+    def add_output(
+        self,
+        value: int,
+        address: str | Address = "",
+        public_hash: bytes | str = b"",
+        public_key: bytes | str = b"",
+        lock_script: bytes | str = b"",
+        spent: bool = False,
+        output_n: int | None = None,
+        encoding: str | None = None,
+        spending_txid: str | None = None,
+        spending_index_n: int | None = None,
+        strict: bool = True,
+    ) -> int: ...
+    def update_totals(self) -> None: ...
+    def estimate_size(self, number_of_change_outputs: int = 0) -> int: ...
+    def calculate_fee(self) -> int: ...
+    def as_dict(self) -> dict[str, str | int | bool | list[dict[str, str | int | bool | list[str] | None]] | datetime | None]: ...
+    def as_json(self) -> str: ...
+    def info(self) -> None: ...
+    def merge_transaction(self, transaction: TransactionProtocol) -> None: ...
+    def shuffle(self) -> None: ...
+    def save(self, filename: str | None = None) -> None: ...
 
 
 class Input:
@@ -1042,79 +1122,7 @@ class Output(object):
         )
 
 
-class BaseTransaction(ABC):
-    @classmethod
-    def parse(
-        cls,
-        rawtx: BytesIO | bytes | str,
-        strict: bool = True,
-        network: str | Network = DEFAULT_NETWORK,
-    ) -> BaseTransaction:
-        """
-        Parse a raw transaction and create a Transaction object
-
-        :param rawtx: Raw transaction string
-        :type rawtx: BytesIO, bytes, str
-        :param strict: Raise exception when transaction is malformed, incomplete or not understood
-        :type strict: bool
-        :param network: Network, leave empty for default network
-        :type network: str, Network
-
-        :return Transaction:
-        """
-        if isinstance(rawtx, bytes):
-            rawtx = BytesIO(rawtx)
-        elif isinstance(rawtx, str):
-            rawtx = BytesIO(bytes.fromhex(rawtx))
-
-        return cls.parse_bytesio(rawtx, strict, network)
-
-    @classmethod
-    def parse_hex(
-        cls,
-        rawtx: str,
-        strict: bool = True,
-        network: str | Network = DEFAULT_NETWORK,
-    ) -> BaseTransaction:
-        """
-        Parse a raw hexadecimal transaction and create a Transaction object. Wrapper for the :func:`parse_bytesio`
-        method
-
-        :param rawtx: Raw transaction hexadecimal string
-        :type rawtx: str
-        :param strict: Raise exception when transaction is malformed, incomplete or not understood
-        :type strict: bool
-        :param network: Network, leave empty for default network
-        :type network: str, Network
-
-        :return Transaction:
-        """
-
-        return cls.parse_bytesio(BytesIO(bytes.fromhex(rawtx)), strict, network)
-
-    @classmethod
-    def parse_bytes(
-        cls,
-        rawtx: bytes,
-        strict: bool = True,
-        network: str | Network = DEFAULT_NETWORK,
-    ) -> BaseTransaction:
-        """
-        Parse a raw bytes transaction and create a Transaction object.  Wrapper for the :func:`parse_bytesio`
-        method
-
-        :param rawtx: Raw transaction hexadecimal string
-        :type rawtx: bytes
-        :param strict: Raise exception when transaction is malformed, incomplete or not understood
-        :type strict: bool
-        :param network: Network, leave empty for default network
-        :type network: str, Network
-
-        :return Transaction:
-        """
-
-        return cls.parse(BytesIO(rawtx), strict, network)
-
+class TransactionMixin:
     def __init__(
         self,
         *,
@@ -1267,7 +1275,7 @@ class BaseTransaction(ABC):
     def __str__(self) -> str:
         return self.txid
 
-    def __add__(self, other: BaseTransaction) -> BaseTransaction:
+    def __add__(self, other: TransactionProtocol) -> TransactionMixin:
         """
         Merge this transaction with another transaction keeping the original transaction intact.
 
@@ -1289,16 +1297,16 @@ class BaseTransaction(ABC):
 
         :return bool:
         """
-        if not isinstance(other, BaseTransaction):
+        if not isinstance(other, TransactionMixin):
             raise TransactionError(
-                "Can only compare with other BaseTransaction object"
+                "Can only compare with other TransactionMixin object"
             )
         return self.txid == other.txid
 
     @classmethod
-    def from_dict(cls, data: dict[str, str | int | bool | list[dict[str, str | int | bool | list[str] | None]] | datetime | None]) -> BaseTransaction:
+    def from_dict(cls, data: dict[str, str | int | bool | list[dict[str, str | int | bool | list[str] | None]] | datetime | None]) -> TransactionMixin:
         """
-        Reconstruct a BaseTransaction (FluxTransaction) from a dictionary, as produced by :func:`as_dict`.
+        Reconstruct a TransactionMixin (FluxTransaction) from a dictionary, as produced by :func:`as_dict`.
 
         If a 'raw' key with a valid hex string is present, the transaction is reconstructed by parsing
         the raw transaction bytes. Otherwise, Input and Output objects are rebuilt from the dict data.
@@ -1334,7 +1342,7 @@ class BaseTransaction(ABC):
         raw_hex = data.get("raw")
         raw_hex_str: str = raw_hex if isinstance(raw_hex, str) else ""
         if raw_hex_str:
-            t = cls.parse(raw_hex_str, strict=False, network=_str("network", DEFAULT_NETWORK))
+            t = cls.parse_hex(raw_hex_str, strict=False, network=_str("network", DEFAULT_NETWORK))
             t.status = _str("status", "new")
             t.verified = _bool("verified", False)
             t.confirmations = _int_or_none("confirmations")
@@ -1516,7 +1524,7 @@ class BaseTransaction(ABC):
         )
 
     @staticmethod
-    def load(txid: str | None = None, filename: str | None = None) -> BaseTransaction:
+    def load(txid: str | None = None, filename: str | None = None) -> TransactionMixin:
         """
         Load transaction object from file which has been stored with the :func:`save` method.
 
@@ -2180,7 +2188,7 @@ class BaseTransaction(ABC):
         )
         return output_n
 
-    def merge_transaction(self, transaction: BaseTransaction) -> None:
+    def merge_transaction(self, transaction: TransactionProtocol) -> None:
         """
         Merge this transaction with provided Transaction object.
 
@@ -2394,36 +2402,105 @@ class BaseTransaction(ABC):
         self.verified = True
         return True
 
-    @abstractmethod
     def signature_hash(
         self,
         sign_id: int | None = None,
         hash_type: int = SIGHASH_ALL,
         witness_type: str | None = None,
     ) -> bytes:
-        pass
+        raise NotImplementedError
 
-    @abstractmethod
     def raw(
         self,
         sign_id: int | None = None,
         hash_type: int = SIGHASH_ALL,
         **kwargs: str | int | None,
     ) -> bytes:
-        pass
+        raise NotImplementedError
 
     @classmethod
-    @abstractmethod
     def parse_bytesio(
         cls,
         rawtx: BytesIO,
         strict: bool = True,
         network: str | Network = DEFAULT_NETWORK,
-    ) -> BaseTransaction:
-        pass
+    ) -> TransactionMixin:
+        raise NotImplementedError
 
 
-class FluxTransaction(BaseTransaction):
+class FluxTransaction(TransactionMixin):
+    @classmethod
+    def parse(
+        cls,
+        rawtx: BytesIO | bytes | str,
+        strict: bool = True,
+        network: str | Network = DEFAULT_NETWORK,
+    ) -> FluxTransaction:
+        """
+        Parse a raw transaction and create a Transaction object
+
+        :param rawtx: Raw transaction string
+        :type rawtx: BytesIO, bytes, str
+        :param strict: Raise exception when transaction is malformed, incomplete or not understood
+        :type strict: bool
+        :param network: Network, leave empty for default network
+        :type network: str, Network
+
+        :return Transaction:
+        """
+        if isinstance(rawtx, bytes):
+            rawtx = BytesIO(rawtx)
+        elif isinstance(rawtx, str):
+            rawtx = BytesIO(bytes.fromhex(rawtx))
+
+        return cls.parse_bytesio(rawtx, strict, network)
+
+    @classmethod
+    def parse_hex(
+        cls,
+        rawtx: str,
+        strict: bool = True,
+        network: str | Network = DEFAULT_NETWORK,
+    ) -> FluxTransaction:
+        """
+        Parse a raw hexadecimal transaction and create a Transaction object. Wrapper for the :func:`parse_bytesio`
+        method
+
+        :param rawtx: Raw transaction hexadecimal string
+        :type rawtx: str
+        :param strict: Raise exception when transaction is malformed, incomplete or not understood
+        :type strict: bool
+        :param network: Network, leave empty for default network
+        :type network: str, Network
+
+        :return Transaction:
+        """
+
+        return cls.parse_bytesio(BytesIO(bytes.fromhex(rawtx)), strict, network)
+
+    @classmethod
+    def parse_bytes(
+        cls,
+        rawtx: bytes,
+        strict: bool = True,
+        network: str | Network = DEFAULT_NETWORK,
+    ) -> FluxTransaction:
+        """
+        Parse a raw bytes transaction and create a Transaction object.  Wrapper for the :func:`parse_bytesio`
+        method
+
+        :param rawtx: Raw transaction hexadecimal string
+        :type rawtx: bytes
+        :param strict: Raise exception when transaction is malformed, incomplete or not understood
+        :type strict: bool
+        :param network: Network, leave empty for default network
+        :type network: str, Network
+
+        :return Transaction:
+        """
+
+        return cls.parse(BytesIO(rawtx), strict, network)
+
     @classmethod
     def parse_input_bytes(cls, raw: BytesIO) -> TxIn:
         prev_hash: bytes = raw.read(32)
@@ -2598,7 +2675,7 @@ class FluxTransaction(BaseTransaction):
         witness_type: str = "legacy",
         flag: str | None = None,
     ) -> None:
-        # so we don't have to modify BaseTransaction
+        # so we don't have to modify TransactionMixin
         if isinstance(version, bytes):
             version = int.from_bytes(version, byteorder="big")
 
@@ -2694,7 +2771,7 @@ class FluxTransaction(BaseTransaction):
         """
         Get witness data for all inputs of this transaction
 
-        Just a hack, so we don't have to modify BaseTransaction as FLux has no witness data.
+        Just a hack, so we don't have to modify TransactionMixin as FLux has no witness data.
 
         :return bytes:
         """
