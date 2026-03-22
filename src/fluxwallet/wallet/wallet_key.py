@@ -65,8 +65,8 @@ class WalletKey:
             hd_key = key
             key_is_address = True
             if network is None:
-                network = hd_key.network.name
-            elif network != hd_key.network.name:
+                network = hd_key.network.name if isinstance(hd_key.network, Network) else str(hd_key.network)
+            elif network != (hd_key.network.name if isinstance(hd_key.network, Network) else str(hd_key.network)):
                 raise WalletError(
                     "Specified network and key network should be the same"
                 )
@@ -80,7 +80,7 @@ class WalletKey:
 
         script_type: str = script_type_default(witness_type, multisig)
 
-        if not key_is_address:
+        if not key_is_address and isinstance(hd_key, HDKey):
             wif_private: str = hd_key.wif(
                 witness_type=witness_type, multisig=multisig, is_private=True
             )
@@ -89,7 +89,7 @@ class WalletKey:
                 _logger.warning(
                     "Key already exists in this wallet. Key ID: %d" % existing.id
                 )
-                return WalletKey(existing, hd_key)
+                return WalletKey(existing, hd_key if isinstance(hd_key, HDKey) else None)
 
             if key_type != "single" and hd_key.depth != len(path.split("/")) - 1:
                 if path == "m" and hd_key.depth > 1:
@@ -117,7 +117,7 @@ class WalletKey:
                 stored_key.public = hd_key.public_byte
                 stored_key.path = path
                 store._dirty = True
-                return WalletKey(stored_key, hd_key)
+                return WalletKey(stored_key, hd_key if isinstance(hd_key, HDKey) else None)
 
             new_key: StoredKey = StoredKey(
                 id=0,  # assigned by store.add_key()
@@ -147,7 +147,7 @@ class WalletKey:
                 _logger.warning(
                     "Key with ID %s already exists" % existing.id
                 )
-                return WalletKey(existing, hd_key)
+                return WalletKey(existing)
 
             new_key = StoredKey(
                 id=0,
@@ -169,7 +169,7 @@ class WalletKey:
             )
 
         store.add_key(new_key)
-        return WalletKey(new_key, hd_key)
+        return WalletKey(new_key, hd_key if isinstance(hd_key, HDKey) else None)
 
     def __init__(self, stored_key: StoredKey, hdkey: HDKey | None = None) -> None:
         self._stored_key: StoredKey = stored_key
@@ -275,12 +275,12 @@ class WalletKey:
         pub_key.is_private = False
         pub_key.key_private = None
 
-        if self.key():
-            pub_key.wif = self.key().wif()
-        if self.hdkey:
-            self.hdkey = pub_key.hdkey.public()
+        k = self.key()
+        if isinstance(k, HDKey):
+            pub_key.wif = k.wif()
+        if isinstance(self.hdkey, HDKey):
+            self.hdkey = self.hdkey.public()
 
-        self._stored_key = None
         return pub_key
 
     def as_dict(self, include_private: bool = False) -> dict[str, int | str | bool | None]:
@@ -306,7 +306,7 @@ class WalletKey:
         if include_private:
             kdict.update(
                 {
-                    "key_private": self.key_private.hex(),
+                    "key_private": self.key_private.hex() if self.key_private else "",
                     "wif": self.wif,
                 }
             )

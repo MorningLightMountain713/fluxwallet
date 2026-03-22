@@ -70,6 +70,8 @@ def _get_code_string(base: int | str) -> bytes | list[int]:
     if base in code_strings:
         return code_strings[base]
     else:
+        if isinstance(base, str):
+            raise EncodingError("Unknown base '%s'" % base)
         return list(range(0, base))
 
 
@@ -82,10 +84,10 @@ def _array_to_codestring(array: list[int], base: int | str) -> str:
 
 
 def _codestring_to_array(codestring: str, base: int | str) -> list[int]:
-    codestring = bytes(codestring, "utf8")
+    codestring_bytes: bytes = bytes(codestring, "utf8")
     codebase: bytes = code_strings[base]
     array: list[int] = []
-    for s in codestring:
+    for s in codestring_bytes:
         try:
             array.append(codebase.index(s))
         except ValueError:
@@ -146,20 +148,23 @@ def pubkeyhash_to_addr_bech32(pubkeyhash: str | bytes, prefix: str = "bc", witve
     :type separator: str
     :return str: Bech32 encoded address
     """
-    pubkeyhash = list(to_bytes(pubkeyhash))
+    pkh_list: list[int] = list(to_bytes(pubkeyhash))
 
-    if len(pubkeyhash) not in [20, 32, 40]:
-        if pubkeyhash[0] != 0:
-            witver = pubkeyhash[0] - 0x50
-        if pubkeyhash[1] != len(pubkeyhash[2:]):
+    if len(pkh_list) not in [20, 32, 40]:
+        if pkh_list[0] != 0:
+            witver = pkh_list[0] - 0x50
+        if pkh_list[1] != len(pkh_list[2:]):
             raise EncodingError("Incorrect pubkeyhash length")
-        pubkeyhash = pubkeyhash[2:]
+        pkh_list = pkh_list[2:]
 
     if witver > 16:
         raise EncodingError("Witness version must be between 0 and 16")
 
     checksum_xor: int = 1
-    data: list[int] = [witver] + convertbits(pubkeyhash, 8, 5)
+    converted = convertbits(pkh_list, 8, 5)
+    if converted is None:
+        raise EncodingError("Error converting pubkeyhash to 5-bit groups")
+    data: list[int] = [witver] + converted
 
     hrp_expanded: list[int] = [ord(x) >> 5 for x in prefix] + [0] + [ord(x) & 31 for x in prefix]
     polymod: int = _bech32_polymod(hrp_expanded + data + [0, 0, 0, 0, 0, 0]) ^ checksum_xor
@@ -188,17 +193,22 @@ def normalize_var(var: str | bytes | int | list[int], base: int = 256) -> bytes 
 
     :return: Normalized var in string for Python 2, bytes for Python 3, decimal for base10
     """
-    try:
-        if isinstance(var, str):
-            var = var.encode("ISO-8859-1")
-    except ValueError:
+    if isinstance(var, str):
         try:
-            var = var.encode("utf-8")
+            var_bytes: bytes = var.encode("ISO-8859-1")
         except ValueError:
-            raise EncodingError("Unknown character '%s' in input format" % var)
+            try:
+                var_bytes = var.encode("utf-8")
+            except ValueError:
+                raise EncodingError("Unknown character '%s' in input format" % var)
+        if base == 10:
+            return int(var_bytes)
+        return var_bytes
 
     if base == 10:
-        return int(var)
+        if isinstance(var, (bytes, int)):
+            return int(var)
+        raise EncodingError("Cannot convert list to int for base 10")
     elif isinstance(var, list):
         return deepcopy(var)
     else:
@@ -268,42 +278,55 @@ def change_base(
 
     # Use bytes and int's methods for standard conversions to speedup things
     if not min_length:
-        if base_from == 256 and base_to == 16:
+        if base_from == 256 and base_to == 16 and isinstance(inp, bytes):
             return inp.hex()
-        elif base_from == 16 and base_to == 256:
+        elif base_from == 16 and base_to == 256 and isinstance(chars, str):
             return bytes.fromhex(chars)
-    if base_from == 16 and base_to == 10:
+    if base_from == 16 and base_to == 10 and isinstance(inp, bytes):
         return int(inp, 16)
-    if base_from == 10 and base_to == 16:
+    if base_from == 10 and base_to == 16 and isinstance(inp, int):
         hex_outp: str = hex(inp)[2:]
         return hex_outp.zfill(min_length) if min_length else hex_outp
-    if base_from == 256 and base_to == 10:
+    if base_from == 256 and base_to == 10 and isinstance(inp, bytes):
         return int.from_bytes(inp, "big")
-    if base_from == 10 and base_to == 256:
+    if base_from == 10 and base_to == 256 and isinstance(inp, int):
         return inp.to_bytes(min_length, byteorder="big")
-    if base_from == 256 and base_to == 58:
+    if base_from == 256 and base_to == 58 and isinstance(inp, bytes):
         return base58encode(inp)
-    if base_from == 16 and base_to == 58:
+    if base_from == 16 and base_to == 58 and isinstance(chars, str):
         return base58encode(bytes.fromhex(chars))
 
     if output_even is None and base_to == 16:
         output_even = True
 
-    if isinstance(inp, numbers.Number):
+    if isinstance(inp, int):
         input_dec = inp
-    elif isinstance(inp, (str, list, bytes)):
+    elif isinstance(inp, (list, bytes)):
         factor: int = 1
         while len(inp):
+            item: int | bytes
             if isinstance(inp, list):
                 item = inp.pop()
             else:
                 item = inp[-1:]
                 inp = inp[:-1]
             try:
-                pos: int = code_str_from.index(item)
+                if isinstance(code_str_from, bytes):
+                    pos: int = code_str_from.index(item)
+                elif isinstance(item, int):
+                    pos = code_str_from.index(item)
+                else:
+                    pos = 0
             except ValueError:
                 try:
-                    pos = code_str_from.index(item.lower())
+                    if isinstance(code_str_from, bytes) and isinstance(item, bytes):
+                        pos = code_str_from.index(item.lower())
+                    elif isinstance(code_str_from, bytes):
+                        pos = code_str_from.index(item)
+                    elif isinstance(item, int):
+                        pos = code_str_from.index(item)
+                    else:
+                        pos = 0
                 except ValueError:
                     raise EncodingError(
                         "Unknown character %s found in input string" % item
@@ -355,13 +378,15 @@ def change_base(
             output = [code_str[0]] + output
 
     if not output_as_list and isinstance(output, list):
-        output = 0 if not len(output) else "".join([chr(c) for c in output])
+        output_str: str = "" if not len(output) else "".join([chr(c) for c in output])
+        if base_to == 10:
+            return int(output_str) if output_str else 0
+        if base_to == 256:
+            return output_str.encode("ISO-8859-1")
+        return output_str
     if base_to == 10:
-        return int(0) or (output != "" and int(output))
-    if base_to == 256 and not output_as_list:
-        return output.encode("ISO-8859-1")
-    else:
-        return output
+        return 0
+    return output
 
 
 def base58encode(inp: bytes) -> str:
@@ -611,17 +636,20 @@ def addr_base58_to_pubkeyhash(address: str | bytes, as_hex: bool = False) -> byt
     """
 
     try:
-        address = change_base(address, 58, 256, 25)
+        address_raw = change_base(address, 58, 256, 25)
     except EncodingError as err:
         raise EncodingError("Invalid address %s: %s" % (address, err))
-    if len(address) != 25:
+    if not isinstance(address_raw, bytes):
+        address_raw = str(address_raw).encode("ISO-8859-1") if isinstance(address_raw, str) else bytes(address_raw) if isinstance(address_raw, list) else address_raw.to_bytes((address_raw.bit_length() + 7) // 8, "big")
+    if len(address_raw) != 25:
         raise EncodingError(
             "Invalid address hash160 length, should be 25 characters not %d"
-            % len(address)
+            % len(address_raw)
         )
-    check: bytes = address[-4:]
-    pkh: bytes = address[:-4]
-    checksum: bytes = double_sha256(pkh)[0:4]
+    check: bytes = address_raw[-4:]
+    pkh: bytes = address_raw[:-4]
+    dsh = double_sha256(pkh)
+    checksum: bytes = dsh[:4] if isinstance(dsh, bytes) else dsh.encode()[:4]
     import hmac as _hmac
     if not _hmac.compare_digest(check, checksum):
         raise ValueError("Invalid address, checksum incorrect")
@@ -667,7 +695,8 @@ def pubkeyhash_to_addr_base58(pubkeyhash: bytes | str, prefix: str | bytes = b"\
     :return str: Base-58 encoded address
     """
     key: bytes = to_bytes(prefix) + to_bytes(pubkeyhash)
-    addr256: bytes = key + double_sha256(key)[:4]
+    dsh = double_sha256(key)
+    addr256: bytes = key + (dsh if isinstance(dsh, bytes) else dsh.encode())[:4]
     return base58encode(addr256)
 
 
@@ -683,7 +712,11 @@ def varstr(string: bytes | str) -> bytes:
 
     :return bytes: varstring
     """
-    s: bytes = normalize_var(string)
+    if isinstance(string, (str, bytes, int)):
+        s_raw = normalize_var(string)
+    else:
+        s_raw = bytes(string)
+    s: bytes = s_raw if isinstance(s_raw, bytes) else bytes(s_raw) if isinstance(s_raw, list) else s_raw.to_bytes((s_raw.bit_length() + 7) // 8 or 1, "big")
     if s == b"\0":
         return s
     return int_to_varbyteint(len(s)) + s
@@ -731,11 +764,12 @@ def to_hexstring(string: str | bytes) -> str:
     """
     if not string:
         return ""
-    try:
-        bytes.fromhex(string)
-        return string
-    except (ValueError, TypeError):
-        pass
+    if isinstance(string, str):
+        try:
+            bytes.fromhex(string)
+            return string
+        except (ValueError, TypeError):
+            pass
 
     if not isinstance(string, bytes):
         string = bytes(string, "utf8")
@@ -847,7 +881,10 @@ def bip38_decrypt(encrypted_privkey: str, password: str) -> tuple[bytes, bytes, 
 
     :return tupple (bytes, bytes): (Private Key bytes, 4 byte address hash for verification)
     """
-    d: bytes = change_base(encrypted_privkey, 58, 256)[2:]
+    d_raw = change_base(encrypted_privkey, 58, 256)
+    if not isinstance(d_raw, bytes):
+        raise EncodingError("Invalid encrypted private key format")
+    d: bytes = d_raw[2:]
     flagbyte: bytes = d[0:1]
     d = d[1:]
     if flagbyte == b"\xc0":
@@ -858,12 +895,11 @@ def bip38_decrypt(encrypted_privkey: str, password: str) -> tuple[bytes, bytes, 
         raise EncodingError(
             "Unrecognised password protected key format. Flagbyte incorrect."
         )
-    if isinstance(password, str):
-        password = password.encode("utf-8")
+    password_bytes: bytes = password.encode("utf-8") if isinstance(password, str) else password.encode("utf-8")
     addresshash: bytes = d[0:4]
     d = d[4:-4]
     kdf: ScryptKDF = ScryptKDF(salt=addresshash, length=64, n=16384, r=8, p=8)
-    key: bytes = kdf.derive(password)
+    key: bytes = kdf.derive(password_bytes)
     derivedhalf1: bytes = key[0:32]
     derivedhalf2: bytes = key[32:64]
     encryptedhalf1: bytes = d[0:16]
@@ -898,13 +934,12 @@ def bip38_encrypt(private_hex: str, address: str, password: str, flagbyte: bytes
 
     :return str: BIP38 password encrypted private key
     """
-    if isinstance(address, str):
-        address = address.encode("utf-8")
-    if isinstance(password, str):
-        password = password.encode("utf-8")
-    addresshash: bytes = double_sha256(address)[0:4]
+    address_bytes: bytes = address.encode("utf-8") if isinstance(address, str) else address.encode("utf-8")
+    password_bytes: bytes = password.encode("utf-8") if isinstance(password, str) else password.encode("utf-8")
+    dsh = double_sha256(address_bytes)
+    addresshash: bytes = dsh[:4] if isinstance(dsh, bytes) else dsh.encode()[:4]
     kdf: ScryptKDF = ScryptKDF(salt=addresshash, length=64, n=16384, r=8, p=8)
-    key: bytes = kdf.derive(password)
+    key: bytes = kdf.derive(password_bytes)
     derivedhalf1: bytes = key[0:32]
     derivedhalf2: bytes = key[32:64]
     cipher: AESCipher = AESCipher(algorithms.AES(derivedhalf2), modes.ECB())
@@ -922,7 +957,8 @@ def bip38_encrypt(private_hex: str, address: str, password: str, flagbyte: bytes
     encrypted_privkey: bytes = (
         b"\x01\x42" + flagbyte + addresshash + encryptedhalf1 + encryptedhalf2
     )
-    encrypted_privkey += double_sha256(encrypted_privkey)[:4]
+    dsh2 = double_sha256(encrypted_privkey)
+    encrypted_privkey += (dsh2 if isinstance(dsh2, bytes) else dsh2.encode())[:4]
     return base58encode(encrypted_privkey)
 
 

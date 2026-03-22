@@ -152,6 +152,30 @@ def _validate_wallet_name(name: str) -> None:
 # Serialization helpers
 # ---------------------------------------------------------------------------
 
+# Dicts are serialized to/from msgpack. The _to_dict functions produce typed
+# dicts; the _from_dict functions accept dict[str, object] since data comes
+# from untrusted deserialization and each field is narrowed individually.
+
+
+def _int_or(val: object, default: int) -> int:
+    """Narrow an object to int, with fallback."""
+    return val if isinstance(val, int) else default
+
+
+def _str_or(val: object, default: str) -> str:
+    """Narrow an object to str, with fallback."""
+    return val if isinstance(val, str) else default
+
+
+def _bytes_or_none(val: object) -> bytes | None:
+    """Narrow an object to bytes or None."""
+    return val if isinstance(val, bytes) else None
+
+
+def _int_or_none(val: object) -> int | None:
+    """Narrow an object to int or None."""
+    return val if isinstance(val, int) else None
+
 
 def _key_to_dict(k: StoredKey) -> dict[str, int | str | bytes | bool | list[tuple[int, int]] | None]:
     return {
@@ -168,13 +192,41 @@ def _key_to_dict(k: StoredKey) -> dict[str, int | str | bytes | bool | list[tupl
     }
 
 
-def _key_from_dict(d: dict[str, int | str | bytes | bool | list[tuple[int, int]] | None]) -> StoredKey:
-    fields: dict[str, int | str | bytes | bool | list[tuple[int, int]] | None] = {
-        k: v for k, v in d.items() if k in StoredKey.__dataclass_fields__
-    }
-    if "multisig_children" in fields and fields["multisig_children"]:
-        fields["multisig_children"] = [tuple(x) for x in fields["multisig_children"]]
-    return StoredKey(**fields)
+def _key_from_dict(d: dict[str, object]) -> StoredKey:
+    raw_children = d.get("multisig_children")
+    children: list[tuple[int, int]] = []
+    if isinstance(raw_children, list):
+        for pair in raw_children:
+            if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                children.append((_int_or(pair[0], 0), _int_or(pair[1], 0)))
+    return StoredKey(
+        id=_int_or(d.get("id"), 0),
+        wallet_id=_int_or(d.get("wallet_id"), 0),
+        parent_id=_int_or_none(d.get("parent_id")),
+        name=_str_or(d.get("name"), ""),
+        account_id=_int_or(d.get("account_id"), 0),
+        depth=_int_or(d.get("depth"), 0),
+        change=_int_or(d.get("change"), 0),
+        address_index=_int_or(d.get("address_index"), 0),
+        public=_bytes_or_none(d.get("public")),
+        private=_bytes_or_none(d.get("private")),
+        wif=_str_or(d.get("wif"), "") if isinstance(d.get("wif"), str) else None,
+        compressed=bool(d.get("compressed", True)),
+        key_type=_str_or(d.get("key_type"), "bip32"),
+        address=_str_or(d.get("address"), ""),
+        cosigner_id=_int_or_none(d.get("cosigner_id")),
+        encoding=_str_or(d.get("encoding"), "base58"),
+        purpose=_int_or(d.get("purpose"), 44),
+        is_private=bool(d.get("is_private", False)),
+        path=_str_or(d.get("path"), ""),
+        network_name=_str_or(d.get("network_name"), ""),
+        balance=_int_or(d.get("balance"), 0),
+        used=bool(d.get("used", False)),
+        latest_txid=_bytes_or_none(d.get("latest_txid")),
+        latest_tx_index=_int_or_none(d.get("latest_tx_index")),
+        redeem_script=_bytes_or_none(d.get("redeem_script")),
+        multisig_children=children,
+    )
 
 
 def _tx_input_to_dict(i: StoredTxInput) -> dict[str, int | str | bytes | bool | None]:
@@ -187,8 +239,21 @@ def _tx_input_to_dict(i: StoredTxInput) -> dict[str, int | str | bytes | bool | 
     }
 
 
-def _tx_input_from_dict(d: dict[str, int | str | bytes | bool | None]) -> StoredTxInput:
-    return StoredTxInput(**{k: v for k, v in d.items() if k in StoredTxInput.__dataclass_fields__})
+def _tx_input_from_dict(d: dict[str, object]) -> StoredTxInput:
+    return StoredTxInput(
+        index_n=_int_or(d.get("index_n"), 0),
+        key_id=_int_or_none(d.get("key_id")),
+        address=_str_or(d.get("address"), ""),
+        witnesses=_bytes_or_none(d.get("witnesses")),
+        witness_type=_str_or(d.get("witness_type"), "legacy"),
+        prev_txid=_bytes_or_none(d.get("prev_txid")),
+        output_n=_int_or(d.get("output_n"), 0),
+        script=_bytes_or_none(d.get("script")),
+        script_type=_str_or(d.get("script_type"), "sig_pubkey"),
+        sequence=_int_or(d.get("sequence"), 0),
+        value=_int_or(d.get("value"), 0),
+        double_spend=bool(d.get("double_spend", False)),
+    )
 
 
 def _tx_output_to_dict(o: StoredTxOutput) -> dict[str, int | str | bytes | bool | None]:
@@ -203,17 +268,27 @@ def _tx_output_to_dict(o: StoredTxOutput) -> dict[str, int | str | bytes | bool 
     return d
 
 
-def _tx_output_from_dict(d: dict[str, int | str | bytes | bool | None]) -> StoredTxOutput:
-    d2: dict[str, int | str | bytes | bool | datetime | None] = {
-        k: v for k, v in d.items() if k in StoredTxOutput.__dataclass_fields__
-    }
-    if isinstance(d2.get("locked_until"), str):
-        d2["locked_until"] = datetime.fromisoformat(d2["locked_until"])
-    return StoredTxOutput(**d2)
+def _tx_output_from_dict(d: dict[str, object]) -> StoredTxOutput:
+    locked_raw = d.get("locked_until")
+    locked: datetime | None = None
+    if isinstance(locked_raw, str):
+        locked = datetime.fromisoformat(locked_raw)
+    return StoredTxOutput(
+        output_n=_int_or(d.get("output_n"), 0),
+        key_id=_int_or_none(d.get("key_id")),
+        address=_str_or(d.get("address"), ""),
+        script=_bytes_or_none(d.get("script")),
+        script_type=_str_or(d.get("script_type"), "p2pkh"),
+        value=_int_or(d.get("value"), 0),
+        spent=bool(d.get("spent", False)),
+        spending_txid=_bytes_or_none(d.get("spending_txid")),
+        spending_index_n=_int_or_none(d.get("spending_index_n")),
+        locked_until=locked,
+    )
 
 
 def _tx_to_dict(t: StoredTransaction) -> dict[str, int | str | bytes | bool | list[dict[str, int | str | bytes | bool | None]] | None]:
-    d: dict[str, int | str | bytes | bool | list[dict[str, int | str | bytes | bool | None]] | None] = {
+    return {
         "id": t.id, "wallet_id": t.wallet_id, "txid": t.txid,
         "account_id": t.account_id, "witness_type": t.witness_type,
         "version": t.version, "locktime": t.locktime,
@@ -227,19 +302,52 @@ def _tx_to_dict(t: StoredTransaction) -> dict[str, int | str | bytes | bool | li
         "inputs": [_tx_input_to_dict(i) for i in t.inputs],
         "outputs": [_tx_output_to_dict(o) for o in t.outputs],
     }
-    return d
 
 
-def _tx_from_dict(d: dict[str, int | str | bytes | bool | list[dict[str, int | str | bytes | bool | None]] | None]) -> StoredTransaction:
-    inputs: list[StoredTxInput] = [_tx_input_from_dict(i) for i in d.get("inputs", [])]
-    outputs: list[StoredTxOutput] = [_tx_output_from_dict(o) for o in d.get("outputs", [])]
-    fields: dict[str, int | str | bytes | bool | datetime | None] = {
-        k: v for k, v in d.items()
-        if k in StoredTransaction.__dataclass_fields__ and k not in ("inputs", "outputs")
-    }
-    if isinstance(fields.get("date"), str):
-        fields["date"] = datetime.fromisoformat(fields["date"])
-    return StoredTransaction(**fields, inputs=inputs, outputs=outputs)
+def _tx_from_dict(d: dict[str, object]) -> StoredTransaction:
+    raw_inputs = d.get("inputs")
+    inputs: list[StoredTxInput] = []
+    if isinstance(raw_inputs, list):
+        for i_raw in raw_inputs:
+            if isinstance(i_raw, dict):
+                i_dict: dict[str, object] = {str(k): v for k, v in i_raw.items()}
+                inputs.append(_tx_input_from_dict(i_dict))
+    raw_outputs = d.get("outputs")
+    outputs: list[StoredTxOutput] = []
+    if isinstance(raw_outputs, list):
+        for o_raw in raw_outputs:
+            if isinstance(o_raw, dict):
+                o_dict: dict[str, object] = {str(k): v for k, v in o_raw.items()}
+                outputs.append(_tx_output_from_dict(o_dict))
+    date_raw = d.get("date")
+    date_val: datetime = datetime.now(timezone.utc)
+    if isinstance(date_raw, str):
+        date_val = datetime.fromisoformat(date_raw)
+    return StoredTransaction(
+        id=_int_or(d.get("id"), 0),
+        wallet_id=_int_or(d.get("wallet_id"), 0),
+        txid=_bytes_or_none(d.get("txid")) or b"",
+        account_id=_int_or(d.get("account_id"), 0),
+        witness_type=_str_or(d.get("witness_type"), "legacy"),
+        version=_int_or(d.get("version"), 1),
+        locktime=_int_or(d.get("locktime"), 0),
+        date=date_val,
+        coinbase=bool(d.get("coinbase", False)),
+        expiry_height=_int_or(d.get("expiry_height"), 0),
+        confirmations=_int_or(d.get("confirmations"), 0),
+        block_height=_int_or_none(d.get("block_height")),
+        size=_int_or(d.get("size"), 0),
+        fee=_int_or(d.get("fee"), 0),
+        status=_str_or(d.get("status"), "new"),
+        is_complete=bool(d.get("is_complete", True)),
+        input_total=_int_or(d.get("input_total"), 0),
+        output_total=_int_or(d.get("output_total"), 0),
+        network_name=_str_or(d.get("network_name"), ""),
+        raw=_bytes_or_none(d.get("raw")),
+        verified=bool(d.get("verified", False)),
+        inputs=inputs,
+        outputs=outputs,
+    )
 
 
 def _wallet_to_dict(w: StoredWallet) -> dict[str, int | str | bool | None]:
@@ -255,8 +363,27 @@ def _wallet_to_dict(w: StoredWallet) -> dict[str, int | str | bool | None]:
     }
 
 
-def _wallet_from_dict(d: dict[str, int | str | bool | None]) -> StoredWallet:
-    return StoredWallet(**{k: v for k, v in d.items() if k in StoredWallet.__dataclass_fields__})
+def _wallet_from_dict(d: dict[str, object]) -> StoredWallet:
+    return StoredWallet(
+        id=_int_or(d.get("id"), 0),
+        name=_str_or(d.get("name"), ""),
+        owner=_str_or(d.get("owner"), ""),
+        network_name=_str_or(d.get("network_name"), ""),
+        purpose=_int_or(d.get("purpose"), 44),
+        scheme=_str_or(d.get("scheme"), "bip32"),
+        witness_type=_str_or(d.get("witness_type"), "legacy"),
+        encoding=_str_or(d.get("encoding"), "base58"),
+        main_key_id=_int_or_none(d.get("main_key_id")),
+        multisig_n_required=_int_or(d.get("multisig_n_required"), 1),
+        sort_keys=bool(d.get("sort_keys", False)),
+        parent_id=_int_or_none(d.get("parent_id")),
+        cosigner_id=_int_or_none(d.get("cosigner_id")),
+        key_path=_str_or(d.get("key_path"), ""),
+        default_account_id=_int_or_none(d.get("default_account_id")),
+        discovered=bool(d.get("discovered", False)),
+        ssp_peer_pubkey=_str_or(d.get("ssp_peer_pubkey"), ""),
+        multisig=bool(d.get("multisig", False)),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -290,17 +417,41 @@ class WalletStore:
     # -- Persistence ---------------------------------------------------------
 
     def load(self, path: str, password: str | bytearray | None = None, master_key: bytes | None = None) -> None:
-        data: dict[str, str | list[dict[str, int | str | bytes | bool | None]]] = load_wallet(
+        data: dict[str, object] = load_wallet(
             path, password=password, master_key=master_key
         )
         self._file_path = path
+
+        version_raw = data.get("version")
+        install_raw = data.get("installation_date")
         self.config = StoredConfig(
-            version=data.get("version", ""),
-            installation_date=data.get("installation_date", ""),
+            version=str(version_raw) if isinstance(version_raw, str) else "",
+            installation_date=str(install_raw) if isinstance(install_raw, str) else "",
         )
-        self.wallets = {w["id"]: _wallet_from_dict(w) for w in data.get("wallets", [])}
-        self.keys = {k["id"]: _key_from_dict(k) for k in data.get("keys", [])}
-        self.transactions = {t["id"]: _tx_from_dict(t) for t in data.get("transactions", [])}
+
+        raw_wallets = data.get("wallets")
+        if isinstance(raw_wallets, list):
+            self.wallets = {}
+            for w in raw_wallets:
+                if isinstance(w, dict):
+                    sw = _wallet_from_dict(w)
+                    self.wallets[sw.id] = sw
+
+        raw_keys = data.get("keys")
+        if isinstance(raw_keys, list):
+            self.keys = {}
+            for k in raw_keys:
+                if isinstance(k, dict):
+                    sk = _key_from_dict(k)
+                    self.keys[sk.id] = sk
+
+        raw_txs = data.get("transactions")
+        if isinstance(raw_txs, list):
+            self.transactions = {}
+            for t in raw_txs:
+                if isinstance(t, dict):
+                    st = _tx_from_dict(t)
+                    self.transactions[st.id] = st
 
         self._next_wallet_id = max((w.id for w in self.wallets.values()), default=0) + 1
         self._next_key_id = max((k.id for k in self.keys.values()), default=0) + 1
@@ -309,7 +460,7 @@ class WalletStore:
         self._rebuild_indexes()
         self._dirty = False
 
-    def _to_dict(self) -> dict[str, str | list[dict[str, int | str | bytes | bool | list[dict[str, int | str | bytes | bool | None]] | None]]]:
+    def _to_dict(self) -> dict[str, object]:
         return {
             "version": self.config.version,
             "installation_date": self.config.installation_date,

@@ -67,24 +67,29 @@ class _SodiumState:
             self.initialized = True
             return False
 
-        ret = self.lib.sodium_init()
+        lib = self.lib
+        if lib is None:
+            self.initialized = True
+            return False
+
+        ret = lib.sodium_init()
         if ret < 0:
             _logger.error("sodium_init() failed")
             self.initialized = True
             return False
 
-        self.lib.sodium_malloc.restype = ctypes.c_void_p
-        self.lib.sodium_malloc.argtypes = [ctypes.c_size_t]
-        self.lib.sodium_free.restype = None
-        self.lib.sodium_free.argtypes = [ctypes.c_void_p]
-        self.lib.sodium_mprotect_noaccess.restype = ctypes.c_int
-        self.lib.sodium_mprotect_noaccess.argtypes = [ctypes.c_void_p]
-        self.lib.sodium_mprotect_readonly.restype = ctypes.c_int
-        self.lib.sodium_mprotect_readonly.argtypes = [ctypes.c_void_p]
-        self.lib.sodium_mprotect_readwrite.restype = ctypes.c_int
-        self.lib.sodium_mprotect_readwrite.argtypes = [ctypes.c_void_p]
-        self.lib.sodium_memzero.restype = None
-        self.lib.sodium_memzero.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+        lib.sodium_malloc.restype = ctypes.c_void_p
+        lib.sodium_malloc.argtypes = [ctypes.c_size_t]
+        lib.sodium_free.restype = None
+        lib.sodium_free.argtypes = [ctypes.c_void_p]
+        lib.sodium_mprotect_noaccess.restype = ctypes.c_int
+        lib.sodium_mprotect_noaccess.argtypes = [ctypes.c_void_p]
+        lib.sodium_mprotect_readonly.restype = ctypes.c_int
+        lib.sodium_mprotect_readonly.argtypes = [ctypes.c_void_p]
+        lib.sodium_mprotect_readwrite.restype = ctypes.c_int
+        lib.sodium_mprotect_readwrite.argtypes = [ctypes.c_void_p]
+        lib.sodium_memzero.restype = None
+        lib.sodium_memzero.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
 
         self.initialized = True
         return True
@@ -126,9 +131,10 @@ def disable_core_dumps() -> bool:
 
 def secure_alloc(size: int) -> ctypes.c_void_p:
     """Allocate mlock'd memory with guard pages via sodium_malloc."""
-    if not _sodium_state.available:
+    lib = _sodium_state.lib
+    if not _sodium_state.available or lib is None:
         raise RuntimeError("libsodium not available — cannot use secure_alloc")
-    ptr = _sodium_state.lib.sodium_malloc(size)
+    ptr = lib.sodium_malloc(size)
     if not ptr:
         raise MemoryError(f"sodium_malloc({size}) returned NULL")
     return ctypes.c_void_p(ptr)
@@ -136,34 +142,39 @@ def secure_alloc(size: int) -> ctypes.c_void_p:
 
 def secure_free(ptr: ctypes.c_void_p) -> None:
     """Zero, munlock, and free sodium_malloc'd memory."""
-    if not _sodium_state.available or not ptr or not ptr.value:
+    lib = _sodium_state.lib
+    if not _sodium_state.available or lib is None or not ptr or not ptr.value:
         return
-    _sodium_state.lib.sodium_free(ptr)
+    lib.sodium_free(ptr)
 
 
 def secure_mprotect_noaccess(ptr: ctypes.c_void_p) -> bool:
     """Make memory inaccessible — any access will segfault."""
-    if not _sodium_state.available or not ptr or not ptr.value:
+    lib = _sodium_state.lib
+    if not _sodium_state.available or lib is None or not ptr or not ptr.value:
         return False
-    return _sodium_state.lib.sodium_mprotect_noaccess(ptr) == 0
+    return lib.sodium_mprotect_noaccess(ptr) == 0
 
 
 def secure_mprotect_readonly(ptr: ctypes.c_void_p) -> bool:
-    if not _sodium_state.available or not ptr or not ptr.value:
+    lib = _sodium_state.lib
+    if not _sodium_state.available or lib is None or not ptr or not ptr.value:
         return False
-    return _sodium_state.lib.sodium_mprotect_readonly(ptr) == 0
+    return lib.sodium_mprotect_readonly(ptr) == 0
 
 
 def secure_mprotect_readwrite(ptr: ctypes.c_void_p) -> bool:
-    if not _sodium_state.available or not ptr or not ptr.value:
+    lib = _sodium_state.lib
+    if not _sodium_state.available or lib is None or not ptr or not ptr.value:
         return False
-    return _sodium_state.lib.sodium_mprotect_readwrite(ptr) == 0
+    return lib.sodium_mprotect_readwrite(ptr) == 0
 
 
 def secure_memzero(ptr: ctypes.c_void_p, size: int) -> None:
     """Resistant to compiler dead-store elimination unlike memset."""
-    if _sodium_state.available and ptr and ptr.value:
-        _sodium_state.lib.sodium_memzero(ptr, size)
+    lib = _sodium_state.lib
+    if _sodium_state.available and lib is not None and ptr and ptr.value:
+        lib.sodium_memzero(ptr, size)
 
 
 # ---------------------------------------------------------------------------
@@ -183,9 +194,10 @@ def secure_wipe(buf: bytearray | memoryview) -> None:
     if size == 0:
         return
 
-    if _sodium_state.available:
+    lib = _sodium_state.lib
+    if _sodium_state.available and lib is not None:
         c_buf = (ctypes.c_char * size).from_buffer(buf)
-        _sodium_state.lib.sodium_memzero(ctypes.addressof(c_buf), size)
+        lib.sodium_memzero(ctypes.addressof(c_buf), size)
     else:
         # Python's interpreter doesn't do dead-store elimination
         if isinstance(buf, memoryview):
@@ -298,10 +310,12 @@ class SecureBuffer:
                 f"Data ({len(data)} bytes at offset {offset}) exceeds "
                 f"buffer size ({self._size} bytes)"
             )
-        if self._using_sodium:
+        if self._using_sodium and self._ptr is not None:
             secure_mprotect_readwrite(self._ptr)
-            ctypes.memmove(self._ptr.value + offset, data, len(data))
-        else:
+            ptr_val = self._ptr.value
+            if ptr_val is not None:
+                ctypes.memmove(ptr_val + offset, bytes(data), len(data))
+        elif self._bytearray is not None:
             self._bytearray[offset : offset + len(data)] = data
 
     def read(self, offset: int = 0, size: int | None = None) -> bytes:
@@ -312,11 +326,15 @@ class SecureBuffer:
             size = self._size - offset
         if offset + size > self._size:
             raise ValueError("Read exceeds buffer size")
-        if self._using_sodium:
+        if self._using_sodium and self._ptr is not None:
             secure_mprotect_readonly(self._ptr)
-            return ctypes.string_at(self._ptr.value + offset, size)
-        else:
+            ptr_val = self._ptr.value
+            if ptr_val is not None:
+                return ctypes.string_at(ptr_val + offset, size)
+            return b"\x00" * size
+        elif self._bytearray is not None:
             return bytes(self._bytearray[offset : offset + size])
+        return b"\x00" * size
 
     def read_into(self, dest: bytearray, offset: int = 0, size: int | None = None) -> None:
         """Read into a mutable bytearray — avoids immutable bytes intermediate."""
@@ -326,32 +344,34 @@ class SecureBuffer:
             size = self._size - offset
         if offset + size > self._size:
             raise ValueError("Read exceeds buffer size")
-        if self._using_sodium:
+        if self._using_sodium and self._ptr is not None:
             secure_mprotect_readonly(self._ptr)
-            ctypes.memmove(
-                (ctypes.c_char * len(dest)).from_buffer(dest),
-                self._ptr.value + offset,
-                size,
-            )
-        else:
+            ptr_val = self._ptr.value
+            if ptr_val is not None:
+                ctypes.memmove(
+                    (ctypes.c_char * len(dest)).from_buffer(dest),
+                    ptr_val + offset,
+                    size,
+                )
+        elif self._bytearray is not None:
             dest[:size] = self._bytearray[offset : offset + size]
 
     def lock(self) -> None:
         if self._closed:
             return
-        if self._using_sodium:
+        if self._using_sodium and self._ptr is not None:
             secure_mprotect_noaccess(self._ptr)
 
     def unlock_readonly(self) -> None:
         if self._closed:
             return
-        if self._using_sodium:
+        if self._using_sodium and self._ptr is not None:
             secure_mprotect_readonly(self._ptr)
 
     def unlock_readwrite(self) -> None:
         if self._closed:
             return
-        if self._using_sodium:
+        if self._using_sodium and self._ptr is not None:
             secure_mprotect_readwrite(self._ptr)
 
     def close(self) -> None:

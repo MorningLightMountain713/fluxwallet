@@ -64,6 +64,8 @@ class SSPWallet:
         self._peer_xpub: HDKey | None = None
         self._peer_btc_xpub: HDKey | None = None
         self._peer_btc_identity_pubkey: str | None = None
+        self._wallet_name: str = ""
+        self._network: str = "flux"
 
     # --- Construction ---
 
@@ -132,7 +134,10 @@ class SSPWallet:
         if not private_cosigner:
             raise WalletError("No private key found in multisig cosigners")
 
-        master_key = private_cosigner.main_key.key()
+        mk_result = private_cosigner.main_key.key()
+        if not isinstance(mk_result, HDKey):
+            raise WalletError("Expected HDKey from main_key.key()")
+        master_key = mk_result
         identity_key = _derive_identity_key(master_key)
         relay = SSPRelayClient(relay_url, identity_key)
 
@@ -163,7 +168,10 @@ class SSPWallet:
                 break
         if not private_cosigner:
             raise WalletError("No private key found in multisig cosigners")
-        master_key = private_cosigner.main_key.key()
+        mk_result = private_cosigner.main_key.key()
+        if not isinstance(mk_result, HDKey):
+            raise WalletError("Expected HDKey from main_key.key()")
+        master_key = mk_result
 
         if not wallet.ssp_peer_pubkey:
             raise WalletError("Wallet missing ssp_peer_pubkey. Re-pair to fix.")
@@ -405,7 +413,7 @@ class SSPWallet:
         # Key path is like "m/48'/19167'/0'/0'/0/1" — we need the last
         # two components: typeIndex (0=receive, 1=change) and addressIndex.
         inp_key_path = wt.tx.inputs[0].key_path
-        if inp_key_path and "/" in inp_key_path:
+        if inp_key_path and isinstance(inp_key_path, str) and "/" in inp_key_path:
             parts = inp_key_path.split("/")
             path = f"{parts[-2]}-{parts[-1]}"
         else:
@@ -450,10 +458,13 @@ def _normalize_xpub(xpub_wif: str) -> str:
     if xpub_wif.startswith("xpub"):
         return xpub_wif
     raw = change_base(xpub_wif, 58, 256)
-    if raw is None or len(raw) < 78:
+    if not isinstance(raw, bytes) or len(raw) < 78:
         raise WalletError(f"Invalid extended key: {xpub_wif[:20]}...")
     standard = XPUB_VERSION + raw[4:]
-    return change_base(standard, 256, 58)
+    result = change_base(standard, 256, 58)
+    if not isinstance(result, str):
+        raise WalletError(f"Failed to encode extended key: {xpub_wif[:20]}...")
+    return result
 
 
 def _derive_relay_auth(
@@ -470,6 +481,8 @@ def _derive_relay_auth(
     our_btc_account = our_master_key.subkey_for_path("48'/0'/0'/0'")
     our_id = our_btc_account.subkey_for_path("10/0")
     our_id_pubkey = our_id.public_hex
+    if our_id_pubkey is None:
+        raise WalletError("Identity key has no public key")
 
     # Build 2-of-2 witness script with sorted pubkeys
     sorted_pubkeys = sorted([our_id_pubkey, peer_identity_pubkey_hex])

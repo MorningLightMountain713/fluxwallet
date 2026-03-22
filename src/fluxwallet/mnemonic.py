@@ -67,7 +67,10 @@ class Mnemonic(object):
                 % (len(data), len(data) * 8)
             )
         key_hash = hashlib.sha256(data).digest()
-        return change_base(key_hash, 256, 2, 256)[: len(data) * 8 // 32]
+        result = change_base(key_hash, 256, 2, 256)
+        if not isinstance(result, str):
+            result = str(result)
+        return result[: len(data) * 8 // 32]
 
     _VALID_LANGUAGES: frozenset[str] = frozenset({
         "english", "chinese_simplified", "chinese_traditional",
@@ -106,12 +109,12 @@ class Mnemonic(object):
         # Check if passphrase is valid
         if validate:
             self.to_entropy(words)
-        mnemonic = to_bytes(words)
-        password = to_bytes(password)
+        mnemonic_bytes: bytes = to_bytes(words)
+        password_bytes: bytes = to_bytes(password)
         return hashlib.pbkdf2_hmac(
             hash_name="sha512",
-            password=mnemonic,
-            salt=b"mnemonic" + password,
+            password=mnemonic_bytes,
+            salt=b"mnemonic" + password_bytes,
             iterations=2048,
         )
 
@@ -175,15 +178,27 @@ class Mnemonic(object):
             raise ValueError(
                 "Integer value of data should be in secp256k1 domain between 1 and secp256k1_n-1"
             )
+        wi: list[int]
         if add_checksum:
-            binresult = change_base(data_int, 10, 2, len(data) * 8) + self.checksum(
-                data
-            )
-            wi = change_base(binresult, 2, 2048)
+            binresult_raw = change_base(data_int, 10, 2, len(data) * 8)
+            binresult = str(binresult_raw) + self.checksum(data)
+            wi_raw = change_base(binresult, 2, 2048)
+            if isinstance(wi_raw, list):
+                wi = wi_raw
+            elif isinstance(wi_raw, int):
+                wi = [wi_raw]
+            else:
+                wi = [int(x) for x in wi_raw]
         else:
-            wi = change_base(
+            wi_raw = change_base(
                 data_int, 10, 2048, len(data) // 1.375 + len(data) % 1.375 > 0
             )
+            if isinstance(wi_raw, list):
+                wi = wi_raw
+            elif isinstance(wi_raw, int):
+                wi = [wi_raw]
+            else:
+                wi = [int(x) for x in wi_raw]
         return normalize_string(" ".join([self._wordlist[i] for i in wi]))
 
     def to_entropy(self, words: str | list[str], includes_checksum: bool = True) -> bytes:
@@ -208,17 +223,35 @@ class Mnemonic(object):
         for word in words:
             wi.append(self._wordlist.index(word))
         ent_length = int(len(words) * 4 / 3)
-        ent = change_base(wi, 2048, 256, ent_length, output_even=False)
+        ent_raw = change_base(wi, 2048, 256, ent_length, output_even=False)
+        if isinstance(ent_raw, int):
+            ent_bytes: bytes = ent_raw.to_bytes(ent_length, "big")
+        elif isinstance(ent_raw, str):
+            ent_bytes = ent_raw.encode("ISO-8859-1")
+        elif isinstance(ent_raw, list):
+            ent_bytes = bytes(ent_raw)
+        else:
+            ent_bytes = ent_raw
+
         if includes_checksum:
-            binresult = change_base(ent, 256, 2, len(ent) * 4)
-            ent = change_base(binresult[: -len(binresult) // 33], 2, 256, ent_length)
+            binresult_raw = change_base(ent_bytes, 256, 2, len(ent_bytes) * 4)
+            binresult = str(binresult_raw)
+            ent_raw2 = change_base(binresult[: -len(binresult) // 33], 2, 256, ent_length)
+            if isinstance(ent_raw2, int):
+                ent_bytes = ent_raw2.to_bytes(ent_length, "big")
+            elif isinstance(ent_raw2, str):
+                ent_bytes = ent_raw2.encode("ISO-8859-1")
+            elif isinstance(ent_raw2, list):
+                ent_bytes = bytes(ent_raw2)
+            else:
+                ent_bytes = ent_raw2
 
             # Check checksum
             checksum = binresult[-len(binresult) // 33 :]
-            if checksum != self.checksum(ent):
+            if checksum != self.checksum(ent_bytes):
                 raise ValueError("Invalid mnemonic checksum")
 
-        return ent
+        return ent_bytes
 
     @staticmethod
     def detect_language(words: str | list[str]) -> str:
@@ -233,9 +266,10 @@ class Mnemonic(object):
 
         :return str: Language
         """
-        words = normalize_string(words)
-        if isinstance(words, TYPE_TEXT):
-            words = words.split(" ")
+        if isinstance(words, list):
+            words = " ".join(words)
+        words_str: str = normalize_string(words)
+        words_list: list[str] = words_str.split(" ")
 
         wlcount: dict[str, int] = {}
         for fn in Path(FW_INSTALL_DIR, "wordlist").iterdir():
@@ -246,12 +280,12 @@ class Mnemonic(object):
                     wordlist: list[str] = [w.strip() for w in f.readlines()]
                     language: str = fn.name.split(".")[0]
                     wlcount[language] = 0
-                    for word in words:
+                    for word in words_list:
                         if word in wordlist:
                             wlcount[language] += 1
         detlang = max(wlcount.keys(), key=(lambda key: wlcount[key]))
         if not wlcount[detlang]:
-            raise ValueError("Could not detect language of Mnemonic sentence %s" % words)
+            raise ValueError("Could not detect language of Mnemonic sentence %s" % words_list)
         return detlang
 
     def sanitize_mnemonic(self, words: str | list[str]) -> str:
@@ -265,16 +299,17 @@ class Mnemonic(object):
 
         :return str: Sanitized list of words
         """
-        words = normalize_string(words)
-        language = self.detect_language(words)
-        if isinstance(words, TYPE_TEXT):
-            words = words.split(" ")
+        if isinstance(words, list):
+            words = " ".join(words)
+        words_str: str = normalize_string(words)
+        language = self.detect_language(words_str)
+        words_list: list[str] = words_str.split(" ")
         with Path(FW_INSTALL_DIR, "wordlist", "%s.txt" % language).open() as f:
             wordlist: list[str] = [w.strip() for w in f.readlines()]
-            for word in words:
+            for word in words_list:
                 if word not in wordlist:
                     raise ValueError(
                         "Unrecognised word %s in mnemonic sentence"
                         % word.encode("utf8")
                     )
-        return " ".join(words)
+        return " ".join(words_list)

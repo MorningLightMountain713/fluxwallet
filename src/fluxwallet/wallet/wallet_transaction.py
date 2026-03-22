@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from copy import deepcopy
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from fluxwallet.wallet import Wallet
@@ -16,7 +16,7 @@ from fluxwallet.wallet_store import (
 
 from fluxwallet.config import SIGHASH_ALL
 from fluxwallet.encoding import int_to_varbyteint, to_bytes, to_hexstring, varstr
-from fluxwallet.keys import Address, HDKey
+from fluxwallet.keys import HDKey
 from fluxwallet.networks import Network
 from fluxwallet.services.services import Service
 from fluxwallet.transactions import (
@@ -26,8 +26,6 @@ from fluxwallet.transactions import (
 )
 
 _logger = logging.getLogger(__name__)
-
-GenericTransaction = TypeVar("GenericTransaction", bound=FluxTransaction)
 
 
 class WalletTransaction:
@@ -41,13 +39,13 @@ class WalletTransaction:
     def __init__(
         self,
         hdwallet: Wallet,
-        transaction: GenericTransaction,
+        transaction: FluxTransaction,
         addresslist: list[str],
         *,
         account_id: int | None = None,
     ) -> None:
         self.hdwallet: Wallet = hdwallet
-        self.tx: GenericTransaction = transaction
+        self.tx: FluxTransaction = transaction
 
         self.status = "confirmed" if self.tx.confirmations else "new"
 
@@ -58,7 +56,7 @@ class WalletTransaction:
         self.incoming_tx: bool | None = None
 
         self.account_id: int = (
-            self.hdwallet.default_account_id if account_id is None else account_id
+            (self.hdwallet.default_account_id or 0) if account_id is None else account_id
         )
 
         if hdwallet.witness_type in ["segwit", "p2sh-segwit"]:
@@ -77,7 +75,7 @@ class WalletTransaction:
     async def create(
         cls,
         hdwallet: Wallet,
-        transaction: GenericTransaction,
+        transaction: FluxTransaction,
         account_id: int | None = None,
     ) -> WalletTransaction:
         addresslist = await hdwallet.addresslist()
@@ -100,7 +98,7 @@ class WalletTransaction:
         cls = self.__class__
         result = cls.__new__(cls)
         memo[id(self)] = result
-        self_dict: dict[str, Wallet | GenericTransaction | str | bool | int | None] = self.__dict__
+        self_dict: dict[str, Wallet | FluxTransaction | str | bool | int | None] = self.__dict__
         for k, v in self_dict.items():
             if k != "hdwallet":
                 setattr(result, k, deepcopy(v, memo))
@@ -150,7 +148,8 @@ class WalletTransaction:
                             if child_key and child_key.public:
                                 inp_keys.append(child_key.public.hex())
                 else:
-                    inp_keys = key.key()
+                    k = key.key()
+                    inp_keys = k if k is not None else []
 
             inputs.append(
                 Input(
@@ -180,8 +179,9 @@ class WalletTransaction:
                 address = key.address
 
                 if key.key_type != "multisig":
-                    if key.key() and not isinstance(key.key(), Address):
-                        public_key = key.key().public_hex
+                    k_out = key.key()
+                    if isinstance(k_out, HDKey):
+                        public_key = k_out.public_hex
 
             outputs.append(
                 Output(
@@ -219,12 +219,12 @@ class WalletTransaction:
 
         return cls(hdwallet, tx, addresslist, account_id=db_tx.account_id)
 
-    def to_transaction(self) -> GenericTransaction:
+    def to_transaction(self) -> FluxTransaction:
         return self.tx
 
     def sign(
         self,
-        keys: HDKey | str | list[HDKey | str] | None = None,
+        keys: HDKey | str | list[HDKey] | list[HDKey | str] | None = None,
         index_n: int = 0,
         multisig_key_n: int | None = None,
         hash_type: int = SIGHASH_ALL,
@@ -405,8 +405,8 @@ class WalletTransaction:
                         prev_txid=ti.prev_txid,
                         double_spend=ti.double_spend,
                         script=ti.unlocking_script,
-                        script_type=ti.script_type,
-                        witness_type=ti.witness_type,
+                        script_type=ti.script_type or "",
+                        witness_type=ti.witness_type or "",
                         sequence=ti.sequence,
                         address=ti.address,
                         witnesses=witnesses,
@@ -431,7 +431,7 @@ class WalletTransaction:
                         value=to.value,
                         spent=to.spent if to.spent else False,
                         script=to.lock_script,
-                        script_type=to.script_type,
+                        script_type=to.script_type or "",
                     )
                 )
 
@@ -507,8 +507,8 @@ class WalletTransaction:
                             prev_txid=ti.prev_txid,
                             double_spend=ti.double_spend,
                             script=ti.unlocking_script,
-                            script_type=ti.script_type,
-                            witness_type=ti.witness_type,
+                            script_type=ti.script_type or "",
+                            witness_type=ti.witness_type or "",
                             sequence=ti.sequence,
                             address=ti.address,
                             witnesses=witnesses,
@@ -543,7 +543,7 @@ class WalletTransaction:
                             value=to.value,
                             spent=spent if spent else False,
                             script=to.lock_script,
-                            script_type=to.script_type,
+                            script_type=to.script_type or "",
                         )
                     )
                 elif key_id:

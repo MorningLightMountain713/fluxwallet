@@ -4,9 +4,18 @@ import struct
 from dataclasses import dataclass
 from hashlib import blake2b
 from io import BytesIO
-from typing import BinaryIO
+from typing import BinaryIO, Protocol
 
 from fluxwallet.encoding import read_varbyteint
+
+
+class _ShieldedSpend(Protocol):
+    cv: bytes
+    anchor: bytes
+    nullifier: bytes
+    rk: bytes
+    proof: bytes
+    def __bytes__(self) -> bytes: ...
 
 MAX_MONEY = 21000000 * 100000000
 TX_EXPIRY_HEIGHT_THRESHOLD = 500000000
@@ -68,45 +77,46 @@ class Script:
     @classmethod
     def from_bytes(cls, b: bytes) -> Script:
         try:
-            b: BinaryIO = BytesIO(b)
+            bio: BinaryIO = BytesIO(b)
         except TypeError:
             script = cls()
-            script._script = b
+            if isinstance(b, bytes):
+                script._script = b
             return script
 
-        op = b.read(1)
+        op = bio.read(1)
         op = int.from_bytes(op, "little")
         match op:
             case x if x == OP_RETURN:
-                size = read_varbyteint(b)
-                data = b.read(size)
+                size = read_varbyteint(bio)
+                data = bio.read(size)
                 msg = MessageScript(data.decode())
             case x if x == OP_HASH160:
                 # p2sh
-                size = read_varbyteint(b)
-                script_hash = b.read(size)
-                op_equal = int.from_bytes(b.read(1), "little")
+                size = read_varbyteint(bio)
+                script_hash = bio.read(size)
+                op_equal = int.from_bytes(bio.read(1), "little")
                 if op_equal != OP_EQUAL:
                     raise ValueError("Expected OP_EQUAL in P2SH script")
                 msg = P2SHScript(script_hash)
             case x if x == OP_DUP:
                 # p2pkh
-                hash160 = int.from_bytes(b.read(1), "little")
+                hash160 = int.from_bytes(bio.read(1), "little")
                 if hash160 != OP_HASH160:
                     raise ValueError("Expected OP_HASH160 in P2PKH script")
-                size = read_varbyteint(b)
-                pubkey_hash = b.read(size)
-                op_equalverify = int.from_bytes(b.read(1), "little")
+                size = read_varbyteint(bio)
+                pubkey_hash = bio.read(size)
+                op_equalverify = int.from_bytes(bio.read(1), "little")
                 if op_equalverify != OP_EQUALVERIFY:
                     raise ValueError("Expected OP_EQUALVERIFY in P2PKH script")
-                op_checksig = int.from_bytes(b.read(1), "little")
+                op_checksig = int.from_bytes(bio.read(1), "little")
                 if op_checksig != OP_CHECKSIG:
                     raise ValueError("Expected OP_CHECKSIG in P2PKH script")
                 msg = P2PKHScript(pubkey_hash)
             case _:
                 # raise ValueError("Unknown script")
                 script = cls()
-                script._script = b.getvalue()
+                script._script = bio.getvalue()
                 msg = script
 
         return msg
@@ -173,7 +183,7 @@ class SaplingTx:
         nLockTime: int = 0,
         nExpiryHeight: int = 0,
         valuebalance: int = 0,
-        shielded_spends: list[bytes] | None = None,
+        shielded_spends: list[_ShieldedSpend] | None = None,
         shielded_outputs: list[bytes] | None = None,
     ) -> None:
         if version == OVERWINTER_TX_VERSION:
@@ -200,10 +210,13 @@ class SaplingTx:
                 raise ValueError(f"valueBalance {valuebalance} out of range [-{MAX_MONEY}, {MAX_MONEY}]")
             self.valueBalance = valuebalance
 
-        self.vShieldedSpends = list(shielded_spends) if shielded_spends else []
+        self.vShieldedSpends: list[_ShieldedSpend] = list(shielded_spends) if shielded_spends else []
         self.vShieldedOutputs = list(shielded_outputs) if shielded_outputs else []
 
-        self.vJoinSplit = []
+        self.vJoinSplit: list[bytes] = []
+        self.joinSplitPubKey: bytes = b""
+        self.joinSplitSig: bytes = b""
+        self.bindingSig: bytes = b""
 
     def __bytes__(self) -> bytes:
         ret = b""

@@ -39,13 +39,128 @@ _opcodes = [
 ]
 
 
-def op():
-    pass
+class _OpCodes:
+    """Namespace holding opcode integer values as attributes."""
+    op_0: int = 0
+    op_pushdata1: int = 76
+    op_pushdata2: int = 0
+    op_pushdata4: int = 0
+    op_1negate: int = 0
+    op_reserved: int = 0
+    op_1: int = 0
+    op_2: int = 0
+    op_3: int = 0
+    op_4: int = 0
+    op_5: int = 0
+    op_6: int = 0
+    op_7: int = 0
+    op_8: int = 0
+    op_9: int = 0
+    op_10: int = 0
+    op_11: int = 0
+    op_12: int = 0
+    op_13: int = 0
+    op_14: int = 0
+    op_15: int = 0
+    op_16: int = 0
+    op_nop: int = 0
+    op_ver: int = 0
+    op_if: int = 0
+    op_notif: int = 0
+    op_verif: int = 0
+    op_vernotif: int = 0
+    op_else: int = 0
+    op_endif: int = 0
+    op_verify: int = 0
+    op_return: int = 0
+    op_toaltstack: int = 0
+    op_fromaltstack: int = 0
+    op_2drop: int = 0
+    op_2dup: int = 0
+    op_3dup: int = 0
+    op_2over: int = 0
+    op_2rot: int = 0
+    op_2swap: int = 0
+    op_ifdup: int = 0
+    op_depth: int = 0
+    op_drop: int = 0
+    op_dup: int = 0
+    op_nip: int = 0
+    op_over: int = 0
+    op_pick: int = 0
+    op_roll: int = 0
+    op_rot: int = 0
+    op_swap: int = 0
+    op_tuck: int = 0
+    op_cat: int = 0
+    op_substr: int = 0
+    op_left: int = 0
+    op_right: int = 0
+    op_size: int = 0
+    op_invert: int = 0
+    op_and: int = 0
+    op_or: int = 0
+    op_xor: int = 0
+    op_equal: int = 0
+    op_equalverify: int = 0
+    op_reserved1: int = 0
+    op_reserved2: int = 0
+    op_1add: int = 0
+    op_1sub: int = 0
+    op_2mul: int = 0
+    op_2div: int = 0
+    op_negate: int = 0
+    op_abs: int = 0
+    op_not: int = 0
+    op_0notequal: int = 0
+    op_add: int = 0
+    op_sub: int = 0
+    op_mul: int = 0
+    op_div: int = 0
+    op_mod: int = 0
+    op_lshift: int = 0
+    op_rshift: int = 0
+    op_booland: int = 0
+    op_boolor: int = 0
+    op_numequal: int = 0
+    op_numequalverify: int = 0
+    op_numnotequal: int = 0
+    op_lessthan: int = 0
+    op_greaterthan: int = 0
+    op_lessthanorequal: int = 0
+    op_greaterthanorequal: int = 0
+    op_min: int = 0
+    op_max: int = 0
+    op_within: int = 0
+    op_ripemd160: int = 0
+    op_sha1: int = 0
+    op_sha256: int = 0
+    op_hash160: int = 0
+    op_hash256: int = 0
+    op_codeseparator: int = 0
+    op_checksig: int = 0
+    op_checksigverify: int = 0
+    op_checkmultisig: int = 0
+    op_checkmultisigverify: int = 0
+    op_nop1: int = 0
+    op_checklocktimeverify: int = 0
+    op_checksequenceverify: int = 0
+    op_nop4: int = 0
+    op_nop5: int = 0
+    op_nop6: int = 0
+    op_nop7: int = 0
+    op_nop8: int = 0
+    op_nop9: int = 0
+    op_nop10: int = 0
+    op_invalidopcode: int = 0xFF
 
 
-def _set_opcodes():
+op: _OpCodes = _OpCodes()
+
+
+def _set_opcodes() -> dict[int, str]:
     idx = 0
-    opcodenames = {}
+    opcodenames: dict[int, str] = {}
     for opcode in _opcodes:
         if isinstance(opcode, tuple):
             var, idx = opcode

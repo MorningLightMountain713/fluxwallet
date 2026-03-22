@@ -40,7 +40,7 @@ def _validate_address(address: str) -> None:
         raise ValueError(f"Invalid address format: {address!r}")
 
 
-def _validate_utxo(u: dict[str, str | int | bool]) -> bool:
+def _validate_utxo(u: dict) -> bool:
     txid = u.get("txid", "")
     if not _TXID_RE.match(str(txid)):
         _logger.warning("Skipping UTXO with invalid txid: %s", txid)
@@ -107,7 +107,7 @@ class FluxClient:
 
     # --- HTTP helpers ---
 
-    async def _get(self, path: str) -> dict[str, str | int | float | bool | None | list[dict[str, str | int | float | bool | None]]] | list[dict[str, str | int | float | bool | None]] | int | str:
+    async def _get(self, path: str) -> dict | list | int | str:
         """GET request to the Insight API.
 
         :param path: API path (appended to base_url/api)
@@ -154,7 +154,7 @@ class FluxClient:
 
     async def _get_tx_range(
         self, address: str, start: int, end: int
-    ) -> list[dict[str, str | int | float | bool | None | list[dict[str, str | int | float | bool | None]]]]:
+    ) -> list[dict]:
         """Fetch a range of transactions for an address.
 
         Uses /api/addrs/<addr>/txs?from=X&to=Y which supports ranges up to 500
@@ -168,7 +168,9 @@ class FluxClient:
         result = await self._get(
             f"/addrs/{address}/txs?from={start}&to={end}&noAsm=1&noScriptSig=1"
         )
-        return result.get("items", [])
+        if isinstance(result, dict):
+            return result.get("items", [])
+        return []
 
     # --- Blockchain queries ---
 
@@ -180,6 +182,8 @@ class FluxClient:
         :returns: Current block height
         """
         result = await self._get("/sync")
+        if not isinstance(result, dict):
+            raise ClientError("Unexpected /api/sync response type")
         height = result.get("height")
         if height is None:
             raise ClientError("No height in /api/sync response")
@@ -187,14 +191,17 @@ class FluxClient:
 
     async def getblock(
         self, block_hash: str, parse_transactions: bool = False
-    ) -> dict[str, str | int | float | bool | None | list[dict[str, str | int | float | bool | None]]]:
+    ) -> dict:
         """Get block data by hash.
 
         :param block_hash: Block hash
         :param parse_transactions: If True, parse transaction objects
         :returns: Block data dict
         """
-        return await self._get(f"/block/{block_hash}")
+        result = await self._get(f"/block/{block_hash}")
+        if not isinstance(result, dict):
+            raise ClientError(f"Unexpected block response type: {type(result)}")
+        return result
 
     async def getblockhash(self, height: int) -> str:
         """Get block hash by height.
@@ -203,7 +210,9 @@ class FluxClient:
         :returns: Block hash string
         """
         result = await self._get(f"/block-index/{height}")
-        return result["blockHash"]
+        if not isinstance(result, dict):
+            raise ClientError(f"Unexpected block-index response type: {type(result)}")
+        return str(result["blockHash"])
 
     # --- Address queries ---
 
@@ -236,7 +245,7 @@ class FluxClient:
         :returns: List of UTXO dicts in wallet-expected format
         """
         _validate_address(address)
-        raw_utxos = await self._get(f"/addr/{address}/utxo")
+        raw_utxos: list | dict | int | str = await self._get(f"/addr/{address}/utxo")
         if not isinstance(raw_utxos, list):
             raise ClientError(f"Unexpected UTXO response type: {type(raw_utxos)}")
 
@@ -283,9 +292,10 @@ class FluxClient:
         for i in range(0, len(addresses), _BATCH_SIZE):
             batch_addrs = addresses[i : i + _BATCH_SIZE]
             addr_str = ",".join(batch_addrs)
-            raw_utxos = await self._get(f"/addrs/{addr_str}/utxo")
-            if not isinstance(raw_utxos, list):
-                raise ClientError(f"Unexpected UTXO response type: {type(raw_utxos)}")
+            raw_utxos_resp = await self._get(f"/addrs/{addr_str}/utxo")
+            if not isinstance(raw_utxos_resp, list):
+                raise ClientError(f"Unexpected UTXO response type: {type(raw_utxos_resp)}")
+            raw_utxos = raw_utxos_resp
 
             for u in raw_utxos:
                 if not _validate_utxo(u):
@@ -314,11 +324,14 @@ class FluxClient:
         :returns: Parsed FluxTransaction
         """
         # Get decoded tx for metadata
-        tx_data = await self._get(f"/tx/{txid}")
+        tx_data_resp = await self._get(f"/tx/{txid}")
+        if not isinstance(tx_data_resp, dict):
+            raise ClientError(f"Unexpected tx response type: {type(tx_data_resp)}")
+        tx_data = tx_data_resp
 
         # Get raw hex for proper parsing
         raw_data = await self._get(f"/rawtx/{txid}")
-        raw_hex = raw_data.get("rawtx", "")
+        raw_hex = raw_data.get("rawtx", "") if isinstance(raw_data, dict) else ""
 
         if raw_hex:
             t = FluxTransaction.parse_hex(
@@ -331,7 +344,7 @@ class FluxClient:
 
         t.txid = txid
         t.date = None
-        t.confirmations = tx_data.get("confirmations", 0)
+        t.confirmations = int(tx_data.get("confirmations", 0))
         t.status = "confirmed" if t.confirmations else "unconfirmed"
         t.block_height = tx_data.get("blockheight")
         t.fee = int(Decimal(str(tx_data.get("fees", 0))) * self.units)
@@ -357,18 +370,21 @@ class FluxClient:
 
         while True:
             result = await self._get(f"/txs/?address={address}&pageNum={page}")
+            if not isinstance(result, dict):
+                break
             txs = result.get("txs", [])
             if not txs:
                 break
 
             for tx_data in txs:
-                txid = tx_data.get("txid", "")
+                txid = tx_data.get("txid", "") if isinstance(tx_data, dict) else ""
                 if not found_after:
                     if txid == after_txid:
                         found_after = True
                     continue
 
-                transactions.append(self._parse_tx_data(tx_data))
+                if isinstance(tx_data, dict):
+                    transactions.append(self._parse_tx_data(tx_data))
 
                 if len(transactions) >= limit:
                     return transactions
@@ -404,7 +420,7 @@ class FluxClient:
         probe = await self._get(
             f"/addrs/{address}/txs?from=0&to=1&noAsm=1&noScriptSig=1"
         )
-        total_items = probe.get("totalItems", 0)
+        total_items = probe.get("totalItems", 0) if isinstance(probe, dict) else 0
 
         new_txs = total_items - after_tx_index
         if new_txs <= 0:
@@ -457,20 +473,20 @@ class FluxClient:
 
     # --- Transaction parsing ---
 
-    def _parse_tx_data(self, tx_data: dict[str, str | int | float | bool | None | list[dict[str, str | int | float | bool | None]]]) -> FluxTransaction:
+    def _parse_tx_data(self, tx_data: dict) -> FluxTransaction:
         """Parse a single Insight API tx dict into a FluxTransaction.
 
         Shared by gettransactions and get_transactions_by_address.
         """
         t = self._build_transaction_from_insight(tx_data)
-        t.txid = tx_data.get("txid", "")
-        t.confirmations = tx_data.get("confirmations", 0)
+        t.txid = str(tx_data.get("txid", ""))
+        t.confirmations = int(tx_data.get("confirmations", 0))
         t.status = "confirmed" if t.confirmations else "unconfirmed"
         t.block_height = tx_data.get("blockheight")
         t.fee = int(Decimal(str(tx_data.get("fees", 0))) * self.units)
         return t
 
-    def _build_transaction_from_insight(self, tx_data: dict[str, str | int | float | bool | None | list[dict[str, str | int | float | bool | None]]]) -> FluxTransaction:
+    def _build_transaction_from_insight(self, tx_data: dict) -> FluxTransaction:
         """Build a FluxTransaction from Insight API decoded transaction data.
 
         :param tx_data: Decoded transaction dict from /api/tx/:txid
@@ -478,29 +494,35 @@ class FluxClient:
         """
         inputs = []
         for vin in tx_data.get("vin", []):
+            if not isinstance(vin, dict):
+                continue
             inp = Input(
-                prev_txid=vin.get("txid", ""),
-                output_n=vin.get("vout", 0),
+                prev_txid=str(vin.get("txid", "")),
+                output_n=int(vin.get("vout", 0)),
                 value=int(Decimal(str(vin.get("value", 0))) * self.units),
-                address=vin.get("addr", ""),
+                address=str(vin.get("addr", "")),
                 witness_type="legacy",
             )
             inputs.append(inp)
 
         outputs = []
         for vout in tx_data.get("vout", []):
+            if not isinstance(vout, dict):
+                continue
             script_pub_key = vout.get("scriptPubKey", {})
+            if not isinstance(script_pub_key, dict):
+                script_pub_key = {}
             addresses = script_pub_key.get("addresses", [])
-            addr = addresses[0] if addresses else ""
+            addr = addresses[0] if isinstance(addresses, list) and addresses else ""
             value = int(Decimal(str(vout.get("value", 0))) * self.units)
             if value < 0 or value > _MAX_MONEY:
                 raise ValueError(f"API returned invalid output value: {value}")
             out = Output(
                 value=value,
-                address=addr,
-                lock_script=bytes.fromhex(script_pub_key.get("hex", "")),
+                address=str(addr),
+                lock_script=bytes.fromhex(str(script_pub_key.get("hex", ""))),
                 network=self.network.name,
-                output_n=vout.get("n", 0),
+                output_n=int(vout.get("n", 0)),
             )
             outputs.append(out)
 
@@ -508,8 +530,8 @@ class FluxClient:
             inputs=inputs,
             outputs=outputs,
             network=self.network.name,
-            version=tx_data.get("version", 4),
-            locktime=tx_data.get("locktime", 0),
+            version=int(tx_data.get("version", 4)),
+            locktime=int(tx_data.get("locktime", 0)),
         )
 
     # --- Broadcasting ---

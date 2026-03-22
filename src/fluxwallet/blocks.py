@@ -92,9 +92,10 @@ class Block:
             )
         self.prev_block: bytes = to_bytes(prev_block)
         self.merkle_root: bytes = to_bytes(merkle_root)
-        self.time: int = time
         if not isinstance(time, int):
-            self.time = int.from_bytes(time, "big")
+            self.time: int = int.from_bytes(time, "big")
+        else:
+            self.time = time
         if isinstance(bits, int):
             self.bits: bytes = bits.to_bytes(4, "big")
             self.bits_int: int = bits
@@ -107,15 +108,14 @@ class Block:
         else:
             self.nonce = to_bytes(nonce)
             self.nonce_int = 0 if not self.nonce else int.from_bytes(self.nonce, "big")
-        self.transactions: list[FluxTransaction] | list[str] = transactions
+        self.transactions: list[FluxTransaction | str] = list(transactions) if transactions is not None else []
         self.transactions_dict: list[dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]]] = []
-        if self.transactions is None:
-            self.transactions = []
         self.txs_data: BytesIO | None = None
         self.confirmations: int | None = confirmations
-        self.network: Network = network
         if not isinstance(network, Network):
-            self.network = Network(network)
+            self.network: Network = Network(network)
+        else:
+            self.network = network
         self.tx_count: int = 0
         self.page: int = 1
         self.limit: int = 0
@@ -299,7 +299,10 @@ class Block:
         :return Block:
         """
         block_header: bytes = raw.read(80)
-        block_hash_calc: bytes = double_sha256(block_header)[::-1]
+        _hash_result = double_sha256(block_header)
+        if not isinstance(_hash_result, bytes):
+            _hash_result = _hash_result.encode()
+        block_hash_calc: bytes = _hash_result[::-1]
         if not block_hash:
             block_hash = block_hash_calc
         elif block_hash != block_hash_calc:
@@ -388,7 +391,7 @@ class Block:
         txs_data_orig: BytesIO | None = deepcopy(self.txs_data)
         while self.txs_data and len(self.transactions) < self.tx_count:
             tx: dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]] | bool = self.parse_transaction_dict()
-            if not tx:
+            if not tx or isinstance(tx, bool):
                 break
             transactions_dict.append(tx)
         self.txs_data = txs_data_orig
@@ -472,14 +475,14 @@ class Block:
                 )
             tx["inputs"] = inputs
 
-            outputs: list[dict[str, bytes | int | str]] = []
+            outputs: list[dict[str, bytes | int | str | list[bytes]]] = []
             outputs_raw: bytes = b""
             n_outputs: int
             raw_n_outputs: bytes
             n_outputs, raw_n_outputs = read_varbyteint_return(self.txs_data)
             tx["output_total"] = 0
             for n in range(0, n_outputs):
-                outp: dict[str, bytes | int | str] = {}
+                outp: dict[str, bytes | int | str | list[bytes]] = {}
                 outp_value: bytes = self.txs_data.read(8)
                 outp["value"] = int.from_bytes(outp_value[::-1], "big")
                 lock_script_size: int
@@ -506,7 +509,8 @@ class Block:
                     if not n_items:
                         continue
                     # script = Script()
-                    inputs[n]["witnesses"] = []
+                    witness_list: list[bytes] = []
+                    inputs[n]["witnesses"] = witness_list
                     for m in range(0, n_items):
                         item_size: int
                         raw_item_size: bytes
@@ -514,7 +518,7 @@ class Block:
                         witnesses_raw += raw_item_size
                         witness: bytes = self.txs_data.read(item_size)
                         witnesses_raw += witness
-                        inputs[n]["witnesses"].append(witness)
+                        witness_list.append(witness)
 
             tx_locktime: bytes = self.txs_data.read(4)
             tx["locktime"] = int.from_bytes(tx_locktime[::-1], "big")
@@ -541,7 +545,7 @@ class Block:
             return tx
         return False
 
-    def as_dict(self) -> dict[str, str | int | float | None | list[FluxTransaction] | list[str]]:
+    def as_dict(self) -> dict[str, str | int | float | None | list[FluxTransaction | str]]:
         """
         Get representation of current Block as dictionary.
 
@@ -642,6 +646,8 @@ class Block:
             )
         rb += int_to_varbyteint(len(self.transactions))
         for t in self.transactions:
+            if isinstance(t, str):
+                raise ValueError("Cannot serialize block with unparsed transaction IDs")
             rb += t.raw()
         return rb
 
@@ -681,7 +687,7 @@ class Block:
         :return list of str:
         """
         bips: list[str] = []
-        if self.version_int >> 29 == 0b001 and self.height >= 407021:
+        if self.version_int >> 29 == 0b001 and self.height is not None and self.height >= 407021:
             bips.append("BIP9")
             if self.version_int >> 0 & 1 == 1:
                 bips.append(
@@ -694,9 +700,9 @@ class Block:
             if self.version_int == 0x30000000:
                 bips.append("BIP109")  # Increase block size 2MB (rejected)
             mask: int = 0x1FFFE000
-            if self.version_int & mask and self.height >= 500000:
+            if self.version_int & mask and self.height is not None and self.height >= 500000:
                 bips.append("BIP310")  # version-rolling
-        elif self.height < 500000:
+        elif self.height is not None and self.height < 500000:
             if self.version_int == 2:
                 bips.append("BIP34")  # Version 2: Block Height in Coinbase
             if self.version_int == 3:
@@ -714,5 +720,7 @@ class Block:
         self.total_in = 0
         self.total_out = 0
         for t in self.transactions:
+            if isinstance(t, str):
+                continue
             self.total_in += sum([i.value for i in t.inputs])
             self.total_out += sum([o.value for o in t.outputs])

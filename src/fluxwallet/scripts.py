@@ -209,11 +209,11 @@ class Script(object):
         :param hash_type: Specific script hash type, default is SIGHASH_ALL
         :type hash_type: int
         """
-        self.commands: list[int | bytes] = commands if commands else []
+        self.commands: list[int | bytes] = list(commands) if commands else []
         self._raw: bytes = b''
         self.stack: list[bytes] | Stack = []
         self.message: bytes | None = message
-        self.script_types: list[str] = script_types if script_types else []
+        self.script_types: list[str] = script_types if isinstance(script_types, list) else ([script_types] if script_types else [])
         self.is_locking: bool | None = is_locking
         self.keys: list[Key | bytes] = keys if keys else []
         self.signatures: list[Signature | bytes] = signatures if signatures else []
@@ -231,15 +231,16 @@ class Script(object):
                 self.is_locking = True if st_values[0] == 'locking' else False
                 sig_n_and_m: list[int] = [len(self.keys), self.sigs_required]
                 for tc in script_template:
-                    command: list[int | bytes | Key | Signature] = [tc]
+                    command: list[int | bytes] = [tc] if isinstance(tc, int) else []
                     if tc == 'data':
                         command = [self.public_hash] if self.public_hash else []
                     elif tc == 'signature':
-                        command = self.signatures
+                        command = [bytes(s) if not isinstance(s, bytes) else s for s in self.signatures]
                     elif tc == 'key':
                         # BIP67: sort keys lexicographically for deterministic multisig scripts
                         # BIP67: sort by compressed public key bytes for deterministic multisig
-                        command = sorted(self.keys, key=lambda k: k.public_byte if hasattr(k, 'public_byte') else k) if st == 'multisig' else self.keys
+                        sorted_keys = sorted(self.keys, key=lambda k: k.public_byte if hasattr(k, 'public_byte') else k) if st == 'multisig' else self.keys
+                        command = [bytes(k) if not isinstance(k, (int, bytes)) else k for k in sorted_keys]
                     elif tc == 'op_n':
                         command = [sig_n_and_m.pop() + 80]
                     elif tc == 'redeemscript':
@@ -362,7 +363,7 @@ class Script(object):
                             raise ScriptError(str(e))
                         else:
                             _logger.warning(str(e))
-                elif data_type == 'signature_object':
+                elif data_type == 'signature_object' and isinstance(data, Signature):
                     signatures.append(data)
                     hash_type = data.hash_type
                     blueprint.append('signature')
@@ -410,19 +411,23 @@ class Script(object):
         for st in s.script_types[:1]:
             if st == 'multisig':
                 s.redeemscript = s.raw
-                s.sigs_required = s.commands[0] - 80
+                s.sigs_required = int(s.commands[0]) - 80
                 if s.sigs_required > len(keys):
                     raise ScriptError("Number of signatures required (%d) is higher then number of keys (%d)" %
                                       (s.sigs_required, len(keys)))
                 if len(keys) > 15:
                     raise ScriptError("Number of keys (%d) exceeds maximum of 15 for OP_CHECKMULTISIG" % len(keys))
-                if len(s.keys) != s.commands[-2] - 80:
+                if len(s.keys) != int(s.commands[-2]) - 80:
                     raise ScriptError("%d keys found but %d keys expected" %
-                                      (len(s.keys), s.commands[-2] - 80))
+                                      (len(s.keys), int(s.commands[-2]) - 80))
             elif st in ['p2sh'] and len(s.commands) > 1:
-                s.public_hash = s.commands[1]
+                cmd1 = s.commands[1]
+                if isinstance(cmd1, bytes):
+                    s.public_hash = cmd1
             elif st == 'p2pkh' and len(s.commands) > 2:
-                s.public_hash = s.commands[2]
+                cmd2 = s.commands[2]
+                if isinstance(cmd2, bytes):
+                    s.public_hash = cmd2
         s.redeemscript = redeemscript if redeemscript else s.redeemscript
         if s.redeemscript and 'redeemscript' not in s.tx_data:
             s.tx_data['redeemscript'] = s.redeemscript
@@ -520,7 +525,7 @@ class Script(object):
         return bool(self.commands)
 
     def __hash__(self) -> int:
-        return hash160(self.raw)
+        return hash(hash160(self.raw))
 
     @property
     def blueprint(self) -> list[int | str]:
@@ -625,10 +630,14 @@ class Script(object):
                         elif method_name == 'op_checkmultisig' or method_name == 'op_checkmultisigverify':
                             res = method(self.message, self.tx_data)
                         elif method_name == 'op_checklocktimeverify':
+                            seq = self.tx_data['sequence']
+                            lt = self.tx_data.get('locktime')
                             res = self.stack.op_checklocktimeverify(
-                                self.tx_data['sequence'], self.tx_data.get('locktime'))
+                                int(seq), int(lt) if lt is not None else None)
                         elif method_name == 'op_checksequenceverify':
-                            res = self.stack.op_checksequenceverify(self.tx_data['sequence'], self.tx_data['version'])
+                            seq = self.tx_data['sequence']
+                            ver = self.tx_data['version']
+                            res = self.stack.op_checksequenceverify(int(seq), int(ver))
                         else:
                             res = method()
                         if res is False:

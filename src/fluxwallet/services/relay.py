@@ -268,6 +268,7 @@ class SSPRelayClient:
         if self._txrejected_event.is_set():
             raise RelayError(f"Transaction rejected by SSP Key: {self._txrejected_value}")
 
+        assert self._txid_value is not None
         return self._txid_value
 
     async def wait_for_sync(self, timeout: float = 300) -> dict:
@@ -284,6 +285,7 @@ class SSPRelayClient:
         except asyncio.TimeoutError:
             raise RelayError("Timeout waiting for SSP Key pairing")
 
+        assert self._sync_value is not None
         return self._sync_value
 
     # --- Fallback Polling ---

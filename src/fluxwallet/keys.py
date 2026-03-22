@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import builtins
 import collections
 import hashlib
 import hmac
@@ -162,8 +163,9 @@ def check_network_and_key(
     """
     if not kf_networks:
         kf = get_key_format(key)
-        if kf["networks"]:
-            kf_networks = kf["networks"]
+        kf_networks_raw = kf["networks"]
+        if isinstance(kf_networks_raw, list):
+            kf_networks = [s for s in kf_networks_raw if isinstance(s, str)]
     if kf_networks:
         if network is not None and network not in kf_networks:
             raise BKeyError(
@@ -230,35 +232,38 @@ def get_key_format(key: str | int | bytes, is_private: bool | None = None) -> di
     elif isinstance(key, bytes) and len(key) == 32:
         key_format = "bin"
         is_private = True
-    elif len(key) == 130 and key[:2] == "04" and not is_private:
+    elif isinstance(key, str) and len(key) == 130 and key[:2] == "04" and not is_private:
         key_format = "public_uncompressed"
         is_private = False
-    elif len(key) == 128:
+    elif isinstance(key, str) and len(key) == 128:
         key_format = "hex"
         if is_private is None:
             is_private = True
-    elif len(key) == 66 and key[:2] in ["02", "03"] and not is_private:
+    elif isinstance(key, str) and len(key) == 66 and key[:2] in ["02", "03"] and not is_private:
         key_format = "public"
         is_private = False
-    elif len(key) == 64:
+    elif isinstance(key, str) and len(key) == 64:
         key_format = "hex"
         if is_private is None:
             is_private = True
-    elif len(key) == 66 and key[-2:] in ["01"] and is_private is not False:
+    elif isinstance(key, str) and len(key) == 66 and key[-2:] in ["01"] and is_private is not False:
         key_format = "hex_compressed"
         is_private = True
-    elif len(key) == 58 and key[:2] == "6P":
+    elif isinstance(key, str) and len(key) == 58 and key[:2] == "6P":
         key_format = "wif_protected"
         is_private = True
-    elif isinstance(key, TYPE_TEXT) and len(key.split(" ")) > 1:
+    elif isinstance(key, str) and len(key.split(" ")) > 1:
         key_format = "mnemonic"
         is_private = True
     else:
         try:
             key_hex = change_base(key, 58, 16)
-            prefix_data = wif_prefix_search(key_hex[:8])
+            if isinstance(key_hex, str):
+                prefix_data = wif_prefix_search(key_hex[:8])
+            else:
+                prefix_data = []
             if prefix_data:
-                networks = list(dict.fromkeys([n["network"] for n in prefix_data]))
+                networks = [str(v) for v in dict.fromkeys([n["network"] for n in prefix_data])]
                 if (
                     is_private is None
                     and len(set([n["is_private"] for n in prefix_data])) > 1
@@ -267,21 +272,25 @@ def get_key_format(key: str | int | bytes, is_private: bool | None = None) -> di
                         "Cannot determine if key is private or public, please specify is_private "
                         "attribute"
                     )
-                is_private = prefix_data[0]["is_private"]
+                is_private_raw = prefix_data[0]["is_private"]
+                is_private = bool(is_private_raw) if is_private_raw is not None else False
                 script_types = list(
-                    dict.fromkeys([n["script_type"] for n in prefix_data])
+                    dict.fromkeys([str(n["script_type"]) for n in prefix_data])
                 )
                 witness_types = list(
-                    dict.fromkeys([n["witness_type"] for n in prefix_data])
+                    dict.fromkeys([str(n["witness_type"]) for n in prefix_data])
                 )
-                multisig = list(dict.fromkeys([n["multisig"] for n in prefix_data]))
+                multisig = list(dict.fromkeys([bool(n["multisig"]) for n in prefix_data]))
                 key_format = "hdkey_public"
                 if is_private:
                     key_format = "hdkey_private"
             else:
-                networks = network_by_value("prefix_wif", key_hex[:2])
+                if isinstance(key_hex, str):
+                    networks = network_by_value("prefix_wif", key_hex[:2])
+                else:
+                    networks = None
                 if networks:
-                    if key_hex[-10:-8] == "01":
+                    if isinstance(key_hex, str) and key_hex[-10:-8] == "01":
                         key_format = "wif_compressed"
                     else:
                         key_format = "wif"
@@ -290,19 +299,29 @@ def get_key_format(key: str | int | bytes, is_private: bool | None = None) -> di
             pass
     if not key_format:
         try:
-            int(key)
-            if 70 < len(key) < 78:
-                key_format = "decimal"
-                is_private = True
+            if isinstance(key, str):
+                int(key)
+                if 70 < len(key) < 78:
+                    key_format = "decimal"
+                    is_private = True
         except (TypeError, ValueError):
             pass
     if not key_format:
         try:
-            da = deserialize_address(key)
-            key_format = "address"
-            networks = da["network"]
-            is_private = False
-            script_types = da["script_type"]
+            if isinstance(key, str):
+                da = deserialize_address(key)
+                key_format = "address"
+                da_network = da["network"]
+                da_script_type = da["script_type"]
+                if isinstance(da_network, list):
+                    networks = [s for s in da_network if isinstance(s, str)]
+                elif isinstance(da_network, str):
+                    networks = [da_network]
+                if isinstance(da_script_type, list):
+                    script_types = [s for s in da_script_type if isinstance(s, str)]
+                elif isinstance(da_script_type, str):
+                    script_types = [da_script_type]
+                is_private = False
         except (EncodingError, TypeError):
             pass
     if not key_format:
@@ -346,6 +365,10 @@ def deserialize_address(address: str, encoding: str | None = None, network: str 
         except EncodingError:
             pass
         else:
+            if not isinstance(address_bytes, bytes):
+                raise EncodingError(
+                    "Address %s could not be deserialized with encoding %s" % (address, encoding)
+                )
             check = address_bytes[-4:]
             key_hash = address_bytes[:-4]
             checksum = double_sha256(key_hash)[0:4]
@@ -379,7 +402,7 @@ def deserialize_address(address: str, encoding: str | None = None, network: str 
                 elif len(networks) >= 1:
                     network = networks[0]
 
-                prefix_len = prefix_len_by_network(network)
+                prefix_len = prefix_len_by_network(network if network else "")
                 address_prefix = key_hash[0:prefix_len]
                 public_key_hash = key_hash[prefix_len:]
 
@@ -391,12 +414,13 @@ def deserialize_address(address: str, encoding: str | None = None, network: str 
                     else public_key_hash.hex(),
                     "public_key_hash_bytes": public_key_hash,
                     "prefix": address_prefix,
-                    "network": network,
+                    "network": network if network else "",
                     "script_type": script_type,
                     "witness_type": witness_type,
                     "networks": networks,
                     "witver": None,
                 }
+
     raise EncodingError(
         "Address %s could not be deserialized with encoding %s" % (address, encoding)
     )
@@ -518,8 +542,9 @@ def path_expand(
 
     :return list:
     """
-    if isinstance(path, TYPE_TEXT):
-        path = path.split("/")
+    if isinstance(path, str):
+        path_parts: list[str | int] = list(path.split("/"))
+        path = path_parts
     if not path_template:
         ks = [
             k
@@ -529,13 +554,19 @@ def path_expand(
             and k["purpose"] is not None
         ]
         if ks:
-            purpose = ks[0]["purpose"]
-            path_template = ks[0]["key_path"]
+            ks_purpose = ks[0]["purpose"]
+            if isinstance(ks_purpose, int):
+                purpose = ks_purpose
+            ks_key_path = ks[0]["key_path"]
+            if isinstance(ks_key_path, list):
+                path_template = [str(s) for s in ks_key_path]
     if not isinstance(path, list):
         raise BKeyError(
             "Please provide path as list with at least 1 item. Wallet key path format is %s"
             % path_template
         )
+    if path_template is None:
+        raise BKeyError("No path template available")
     if len(path) > len(path_template):
         raise BKeyError(
             "Invalid path provided. Path should be shorter than %d items. "
@@ -545,7 +576,7 @@ def path_expand(
     # If path doesn't start with m/M complement path
     poppath = deepcopy(path)
     if path == [] or path[0] not in ["m", "M"]:
-        wallet_key_path = path_template
+        wallet_key_path: list[str] = list(path_template)
         if level_offset:
             wallet_key_path = wallet_key_path[:level_offset]
         new_path: list[str | int] = []
@@ -570,9 +601,9 @@ def path_expand(
         "change": change,
         "address_index": address_index,
     }
-    npath = new_path
+    npath: list[str | int] = new_path
     for i, pi in enumerate(new_path):
-        if not isinstance(pi, TYPE_TEXT):
+        if not isinstance(pi, str):
             pi = str(pi)
         if pi in "mM":
             continue
@@ -592,9 +623,10 @@ def path_expand(
         if varname == "address_index" and address_index is None:
             raise BKeyError("Please provide value for 'address_index' or 'path'")
         npath[i] = new_varname + ("'" if hardened else "")
-    if "None'" in npath or "None" in npath:
-        raise BKeyError("Could not parse all variables in path %s" % npath)
-    return npath
+    result_path = [str(x) for x in npath]
+    if "None'" in result_path or "None" in result_path:
+        raise BKeyError("Could not parse all variables in path %s" % result_path)
+    return result_path
 
 
 class Address(object):
@@ -643,18 +675,35 @@ class Address(object):
         public_key_hash_bytes = addr_dict["public_key_hash_bytes"]
         prefix = addr_dict["prefix"]
         if network is None:
-            network = addr_dict["network"]
+            addr_network = addr_dict["network"]
+            if isinstance(addr_network, str):
+                network = addr_network
         script_type = addr_dict["script_type"]
+        if isinstance(public_key_hash_bytes, (str, bytes)):
+            hashed_data = public_key_hash_bytes
+        else:
+            hashed_data = b""
+        if isinstance(prefix, (str, bytes)):
+            prefix_val = prefix
+        else:
+            prefix_val = None
+        if isinstance(script_type, str):
+            script_type_val = script_type
+        else:
+            script_type_val = None
+        encoding_val = addr_dict["encoding"]
+        if not isinstance(encoding_val, str):
+            encoding_val = "base58"
         return Address(
-            hashed_data=public_key_hash_bytes,
-            prefix=prefix,
-            script_type=script_type,
+            hashed_data=hashed_data,
+            prefix=prefix_val,
+            script_type=script_type_val,
             compressed=compressed,
-            encoding=addr_dict["encoding"],
+            encoding=encoding_val,
             depth=depth,
             change=change,
             address_index=address_index,
-            network=network,
+            network=network if network else DEFAULT_NETWORK,
             network_overrides=network_overrides,
         )
 
@@ -694,13 +743,11 @@ class Address(object):
         :type network_overrides: dict
 
         """
-        self.network: Network | str = network
+        self.network: Network = network if isinstance(network, Network) else Network(network)
         if not (data or hashed_data):
             raise BKeyError(
                 "Please specify data (public key or script) or hashed_data argument"
             )
-        if not isinstance(network, Network):
-            self.network = Network(network)
         self.data_bytes: bytes = to_bytes(data)
         self._data: str | None = None
         self.script_type: str | None = script_type
@@ -717,7 +764,7 @@ class Address(object):
         if self.encoding is None:
             self.encoding = "base58"
         self.hash_bytes: bytes = to_bytes(hashed_data)
-        self.prefix: bytes | None = prefix
+        self.prefix: bytes | None = None
         self.redeemscript: bytes = b""
         if not self.hash_bytes:
             self.hash_bytes = hash160(self.data_bytes)
@@ -725,13 +772,13 @@ class Address(object):
         if self.encoding == "base58":
             if self.script_type is None:
                 self.script_type = "p2pkh"
-            if self.prefix is None:
+            if prefix is None:
                 if self.script_type in ["p2sh", "p2sh_multisig"]:
                     self.prefix = self.network.prefix_address_p2sh
                 else:
                     self.prefix = self.network.prefix_address
             else:
-                self.prefix = to_bytes(prefix)
+                self.prefix = to_bytes(prefix) if isinstance(prefix, (str, bytes)) else None
         else:
             raise BKeyError("Encoding %s not supported" % self.encoding)
         self.address: str = pubkeyhash_to_addr(
@@ -824,6 +871,8 @@ class Key(object):
         :return Key:
         """
         key_hex = change_base(wif, 58, 16)
+        if not isinstance(key_hex, str):
+            raise BKeyError("Could not create key, wif format not recognised")
         networks = network_by_value("prefix_wif", key_hex[:2])
         compressed = False
         if networks:
@@ -895,13 +944,17 @@ class Key(object):
         self._hash160: bytes | None = None
         self.key_format: str | None = None
         self.is_private: bool | None = None
+        self._address_obj: Address | None = None
+        self._wif: str | None = None
+        self._wif_prefix: bytes | None = None
+
+        networks_extracted: list[str] | None = None
 
         if isinstance(import_key, (int, float)) and import_key == 0:
             raise BKeyError("Private key cannot be zero")
         if not import_key:
             import_key = secrets.randbelow(secp256k1_n - 1) + 1
             self.key_format = "decimal"
-            networks_extracted = network
             if is_private is not None and is_private is not True:
                 raise BKeyError("Key generated randomly must be private")
             self.is_private = True  # Ignore provided attribute
@@ -916,17 +969,30 @@ class Key(object):
             else:
                 if kf["format"] == "address":
                     raise BKeyError("Can not create Key object from address")
-                self.key_format = kf["format"]
-                networks_extracted = kf["networks"]
-                self.is_private = is_private if is_private else kf["is_private"]
+                kf_format = kf["format"]
+                if isinstance(kf_format, str):
+                    self.key_format = kf_format
+                kf_networks = kf["networks"]
+                if isinstance(kf_networks, list):
+                    networks_extracted = [s for s in kf_networks if isinstance(s, str)]
+                else:
+                    networks_extracted = None
+                kf_is_private = kf["is_private"]
+                if is_private:
+                    self.is_private = is_private
+                elif isinstance(kf_is_private, bool):
+                    self.is_private = kf_is_private
+                else:
+                    self.is_private = None
                 if self.is_private is None:
                     raise BKeyError("Could not determine if key is private or public")
 
         if network is not None:
-            self.network: Network = network
-            if not isinstance(network, Network):
+            if isinstance(network, Network):
+                self.network: Network = network
+            else:
                 self.network = Network(network)
-        elif networks_extracted:
+        elif isinstance(networks_extracted, list) and networks_extracted:
             self.network = Network(
                 check_network_and_key(import_key, None, networks_extracted)
             )
@@ -934,14 +1000,21 @@ class Key(object):
             self.network = Network(DEFAULT_NETWORK)
 
         if self.key_format == "wif_protected":
-            import_key, self.compressed = self._bip38_decrypt(
-                import_key, password, network
-            )
+            if isinstance(import_key, str):
+                import_key_bytes, self.compressed = self._bip38_decrypt(
+                    import_key, password, network
+                )
+                import_key = import_key_bytes
             self.key_format = "bin_compressed" if self.compressed else "bin"
 
         if not self.is_private:
             self.secret = None
-            pub_key = to_hexstring(import_key)
+            if isinstance(import_key, int):
+                pub_key = to_hexstring(str(import_key))
+            elif isinstance(import_key, (str, bytes)):
+                pub_key = to_hexstring(import_key)
+            else:
+                pub_key = ""
             if len(pub_key) == 130:
                 self._public_uncompressed_hex = pub_key
                 self.x_hex = pub_key[2:66]
@@ -973,54 +1046,57 @@ class Key(object):
             self.secret = int(import_key)
             if self.secret < 1 or self.secret >= secp256k1_n:
                 raise BKeyError("Private key must be in range [1, secp256k1_n)")
-            self.private_hex = change_base(self.secret, 10, 16, 64)
-            self.private_byte = bytes.fromhex(self.private_hex)
+            private_hex_raw = change_base(self.secret, 10, 16, 64)
+            if isinstance(private_hex_raw, str):
+                self.private_hex = private_hex_raw
+                self.private_byte = bytes.fromhex(self.private_hex)
         elif self.is_private:
+            key_hex: str = ""
+            key_byte: bytes = b""
             if self.key_format == "hex":
-                key_hex = import_key
-                key_byte = bytes.fromhex(key_hex)
+                if isinstance(import_key, str):
+                    key_hex = import_key
+                    key_byte = bytes.fromhex(key_hex)
             elif self.key_format == "hex_compressed":
-                key_hex = import_key[:-2]
-                key_byte = bytes.fromhex(key_hex)
+                if isinstance(import_key, str):
+                    key_hex = import_key[:-2]
+                    key_byte = bytes.fromhex(key_hex)
                 self.compressed = True
             elif self.key_format == "bin":
-                key_byte = import_key
-                key_hex = key_byte.hex()
+                if isinstance(import_key, bytes):
+                    key_byte = import_key
+                    key_hex = key_byte.hex()
             elif self.key_format == "bin_compressed":
-                key_byte = import_key
-                if len(import_key) in [33, 65, 129] and import_key[-1:] == b"\1":
-                    key_byte = import_key[:-1]
-                key_hex = key_byte.hex()
+                if isinstance(import_key, bytes):
+                    key_byte = import_key
+                    if len(import_key) in [33, 65, 129] and import_key[-1:] == b"\1":
+                        key_byte = import_key[:-1]
+                    key_hex = key_byte.hex()
                 self.compressed = True
             elif self.is_private and self.key_format in ["wif", "wif_compressed"]:
                 # Check and remove Checksum, prefix and postfix tags
-                key = change_base(import_key, 58, 256)
-                checksum = key[-4:]
-                key = key[:-4]
-                if checksum != double_sha256(key)[:4]:
+                key_raw = change_base(import_key, 58, 256)
+                if not isinstance(key_raw, bytes):
+                    raise BKeyError("Cannot decode WIF key")
+                checksum = key_raw[-4:]
+                key_raw = key_raw[:-4]
+                if checksum != double_sha256(key_raw)[:4]:
                     raise BKeyError("Invalid checksum, not a valid WIF key")
-                found_networks = network_by_value("prefix_wif", key[0:1].hex())
+                found_networks = network_by_value("prefix_wif", key_raw[0:1].hex())
                 if not len(found_networks):
                     raise BKeyError(
                         "Unrecognised WIF private key, version byte unknown. Versionbyte: %s"
-                        % key[0:1]
+                        % key_raw[0:1]
                     )
-                self._wif = import_key
-                self._wif_prefix = key[0:1]
-                # if self.network.name not in found_networks:
-                #     if len(found_networks) > 1:
-                #         raise BKeyError("More then one network found with this versionbyte, please specify network. "
-                #                         "Networks found: %s" % found_networks)
-                #     else:
-                #         _logger.warning("Current network %s is different then the one found in key: %s" %
-                #                         (network, found_networks[0]))
-                #         self.network = Network(found_networks[0])
-                if key[-1:] == b"\x01":
+                if isinstance(import_key, str):
+                    self._wif = import_key
+                self._wif_prefix = key_raw[0:1]
+                if key_raw[-1:] == b"\x01":
                     self.compressed = True
-                    key = key[:-1]
+                    key_raw = key_raw[:-1]
                 else:
                     self.compressed = False
-                key_byte = key[1:]
+                key_byte = key_raw[1:]
                 key_hex = key_byte.hex()
             else:
                 raise BKeyError("Unknown key format %s" % self.key_format)
@@ -1038,10 +1114,16 @@ class Key(object):
         if self.is_private and not (self.public_byte or self.public_hex):
             if not self.is_private:
                 raise BKeyError("Private key has no known secret number")
+            if self.secret is None:
+                raise BKeyError("Private key has no known secret number")
             p = ec_point(self.secret)
             self._x, self._y = _pubkey_point(p)
-            self.x_hex = change_base(self._x, 10, 16, 64)
-            self.y_hex = change_base(self._y, 10, 16, 64)
+            x_hex_raw = change_base(self._x, 10, 16, 64)
+            y_hex_raw = change_base(self._y, 10, 16, 64)
+            if not isinstance(x_hex_raw, str) or not isinstance(y_hex_raw, str):
+                raise BKeyError("Cannot convert public key point to hex")
+            self.x_hex = x_hex_raw
+            self.y_hex = y_hex_raw
             if self._y % 2:
                 prefix = "03"
             else:
@@ -1064,27 +1146,24 @@ class Key(object):
                 if self.compressed
                 else self.public_uncompressed_byte
             )
-        self._address_obj: Address | None = None
-        self._wif: str | None = None
-        self._wif_prefix: bytes | None = None
 
     def __repr__(self) -> str:
         return "<Key(public_hex=%s, network=%s)>" % (self.public_hex, self.network.name)
 
     def __str__(self) -> str:
-        return self.public_hex
+        return self.public_hex or ""
 
     def __bytes__(self) -> bytes:
-        return self.public_byte
+        return self.public_byte or b""
 
     def __add__(self, other: bytes) -> bytes:
-        return self.public_byte + other
+        return (self.public_byte or b"") + other
 
     def __radd__(self, other: bytes) -> bytes:
-        return other + self.public_byte
+        return other + (self.public_byte or b"")
 
     def __len__(self) -> int:
-        return len(self.public_byte)
+        return len(self.public_byte or b"")
 
     def __eq__(self, other: object) -> bool:
         if other is None or not isinstance(other, Key):
@@ -1100,11 +1179,11 @@ class Key(object):
         else:
             return hash(self.public_byte)
 
-    def __int__(self) -> int | None:
-        if self.is_private:
+    def __int__(self) -> int:
+        if self.is_private and self.secret is not None:
             return self.secret
         else:
-            return None
+            return 0
 
     @property
     def x(self) -> int | None:
@@ -1117,20 +1196,27 @@ class Key(object):
         if not self._y:
             if not self.y_hex:
                 self._public_uncompressed_hex = self.public_uncompressed_hex
-            self._y = int(self.y_hex, 16)
+            if self.y_hex:
+                self._y = int(self.y_hex, 16)
         return self._y
 
     @property
     def public_uncompressed_hex(self) -> str:
         if not self._public_uncompressed_hex:
             # Calculate y from x with y=x^3 + 7 function
+            if self.public_hex is None:
+                return ""
             sign = self.public_hex[:2] == "03"
+            if self._x is None:
+                return ""
             ys = (pow(self._x, 3, secp256k1_p) + 7) % secp256k1_p
             self._y = mod_sqrt(ys)
             if self._y & 1 != sign:
                 self._y = secp256k1_p - self._y
-            self.y_hex = change_base(self._y, 10, 16, 64)
-            self._public_uncompressed_hex = "04" + self.x_hex + self.y_hex
+            y_hex_val = change_base(self._y, 10, 16, 64)
+            if isinstance(y_hex_val, str):
+                self.y_hex = y_hex_val
+            self._public_uncompressed_hex = "04" + (self.x_hex or "") + (self.y_hex or "")
         return self._public_uncompressed_hex
 
     @property
@@ -1140,7 +1226,7 @@ class Key(object):
         return self._public_uncompressed_byte
 
     def hex(self) -> str:
-        return self.public_hex
+        return self.public_hex or ""
 
     def as_dict(self, include_private: bool = False) -> collections.OrderedDict[str, str | int | bool | None]:
         """
@@ -1200,9 +1286,8 @@ class Key(object):
         # Verify addresshash
         k = Key(priv, compressed=compressed, network=network)
         addr = k.address()
-        if isinstance(addr, str):
-            addr = addr.encode("utf-8")
-        if double_sha256(addr)[0:4] != addresshash:
+        addr_bytes = addr.encode("utf-8")
+        if double_sha256(addr_bytes)[0:4] != addresshash:
             raise BKeyError(
                 "Addresshash verification failed! Password or "
                 "specified network %s might be incorrect" % network
@@ -1224,9 +1309,11 @@ class Key(object):
         :return str: BIP38 password encrypted private key
         """
         flagbyte = b"\xe0" if self.compressed else b"\xc0"
+        if self.private_hex is None:
+            raise BKeyError("No private key available for encryption")
         return bip38_encrypt(self.private_hex, self.address(), password, flagbyte)
 
-    def wif(self, prefix: str | bytes | None = None) -> str:
+    def wif(self, is_private: bool | None = None, child_index: int | None = None, prefix: str | bytes | None = None, witness_type: str | None = None, multisig: bool | None = None) -> str:
         """
         Get private Key in Wallet Import Format, steps:
         # Convert to Binary and add 0x80 hex
@@ -1253,7 +1340,11 @@ class Key(object):
         key = versionbyte + self.secret.to_bytes(32, byteorder="big")
         if self.compressed:
             key += b"\1"
-        key += double_sha256(key)[:4]
+        checksum = double_sha256(key)
+        if isinstance(checksum, str):
+            key += bytes.fromhex(checksum)[:4]
+        else:
+            key += checksum[:4]
         self._wif = base58encode(key)
         self._wif_prefix = versionbyte
         return self._wif
@@ -1287,9 +1378,8 @@ class Key(object):
         :return bytes:
         """
         if not self._hash160:
-            self._hash160 = hash160(
-                self.public_byte if self.compressed else self.public_uncompressed_byte
-            )
+            key_data = self.public_byte if self.compressed else self.public_uncompressed_byte
+            self._hash160 = hash160(key_data if key_data else b"")
         return self._hash160
 
     @property
@@ -1301,6 +1391,8 @@ class Key(object):
         """
         if not self._address_obj:
             self.address()
+        if self._address_obj is None:
+            raise BKeyError("Could not create address object")
         return self._address_obj
 
     def address(self, compressed: bool | None = None, prefix: str | bytes | None = None, script_type: str | None = None, encoding: str | None = None) -> str:
@@ -1337,7 +1429,7 @@ class Key(object):
             and self._address_obj.encoding == encoding
         ):
             self._address_obj = Address(
-                data,
+                data if data else b"",
                 prefix=prefix,
                 network=self.network,
                 script_type=script_type,
@@ -1503,7 +1595,7 @@ class HDKey(Key):
         )
 
     @staticmethod
-    def from_wif(wif: str, network: str | None = None, compressed: bool = True, multisig: bool | None = None) -> HDKey:
+    def from_wif(wif: str, network: str | Network | None = None, compressed: bool = True, multisig: bool | None = None) -> HDKey:
         """
         Create HDKey from BIP32 WIF
 
@@ -1519,6 +1611,8 @@ class HDKey(Key):
         :return HDKey:
         """
         bkey = change_base(wif, 58, 256)
+        if not isinstance(bkey, bytes):
+            raise BKeyError("Invalid BIP32 HDkey WIF. Cannot decode")
         if len(bkey) != 82:
             raise BKeyError("Invalid BIP32 HDkey WIF. Length must be 82 characters")
 
@@ -1534,27 +1628,31 @@ class HDKey(Key):
         chain = bkey[13:45]
 
         key_hex = bkey.hex()
-        prefix_data = wif_prefix_search(key_hex[:8], network=network, multisig=multisig)
+        network_str: str | None = network.name if isinstance(network, Network) else network
+        prefix_data = wif_prefix_search(key_hex[:8], network=network_str, multisig=multisig)
         if not prefix_data:
             raise BKeyError(
                 "Invalid BIP32 HDkey WIF. Cannot find prefix in network definitions"
             )
 
-        networks = list(dict.fromkeys([n["network"] for n in prefix_data]))
-        if not network and networks:
-            network = networks[0]
-        elif network not in networks:
+        networks = list(dict.fromkeys([str(n["network"]) for n in prefix_data]))
+        if not network_str and networks:
+            network_str = networks[0]
+        elif network_str not in networks:
             raise BKeyError(
                 "Network %s not found in list of derived networks %s"
-                % (network, networks)
+                % (network_str, networks)
             )
 
-        witness_type = next(
+        witness_type_raw = next(
             iter(list(dict.fromkeys([n["witness_type"] for n in prefix_data]))), None
         )
-        multisig = multisig or next(
+        witness_type: str | None = str(witness_type_raw) if witness_type_raw is not None else None
+        multisig_raw = next(
             iter(list(dict.fromkeys([n["multisig"] for n in prefix_data]))), None
         )
+        if multisig is None:
+            multisig = bool(multisig_raw) if multisig_raw is not None else None
 
         return HDKey(
             key=key,
@@ -1563,9 +1661,9 @@ class HDKey(Key):
             parent_fingerprint=parent_fingerprint,
             child_index=child_index,
             is_private=is_private,
-            network=network,
+            network=network_str,
             witness_type=witness_type,
-            multisig=multisig,
+            multisig=multisig if multisig is not None else False,
             compressed=compressed,
         )
 
@@ -1661,18 +1759,38 @@ class HDKey(Key):
                 kf = get_key_format(import_key)
                 if kf["format"] == "address":
                     raise BKeyError("Can not create HDKey object from address")
-                if len(kf["script_types"]) == 1:
-                    self.script_type = kf["script_types"][0]
-                if len(kf["witness_types"]) == 1 and not witness_type:
-                    witness_type = kf["witness_types"][0]
-                    encoding = get_encoding_from_witness(witness_type)
-                if len(kf["multisig"]) == 1:
-                    multisig = kf["multisig"][0]
+                kf_script_types = kf["script_types"]
+                if isinstance(kf_script_types, list) and len(kf_script_types) == 1:
+                    st = kf_script_types[0]
+                    if isinstance(st, str):
+                        self.script_type = st
+                kf_witness_types = kf["witness_types"]
+                if isinstance(kf_witness_types, list) and len(kf_witness_types) == 1 and not witness_type:
+                    wt = kf_witness_types[0]
+                    if isinstance(wt, str):
+                        witness_type = wt
+                        encoding = get_encoding_from_witness(witness_type)
+                kf_multisig = kf["multisig"]
+                if isinstance(kf_multisig, list) and len(kf_multisig) == 1:
+                    ms = kf_multisig[0]
+                    if isinstance(ms, bool):
+                        multisig = ms
+                kf_networks = kf["networks"]
+                kf_networks_list: list[str] | None = None
+                if isinstance(kf_networks, list):
+                    kf_networks_list = [s for s in kf_networks if isinstance(s, str)]
+                network_name: str | None = None
+                if isinstance(network, Network):
+                    network_name = network.name
+                elif isinstance(network, str):
+                    network_name = network
                 network = Network(
-                    check_network_and_key(import_key, network, kf["networks"])
+                    check_network_and_key(import_key, network_name, kf_networks_list)
                 )
                 if kf["format"] in ["hdkey_private", "hdkey_public"]:
                     bkey = change_base(import_key, 58, 256)
+                    if not isinstance(bkey, bytes):
+                        raise BKeyError("Cannot decode HDKey WIF")
                     # Derive key, chain, depth, child_index and fingerprint part from extended key WIF
                     if ord(bkey[45:46]):
                         is_private = False
@@ -1688,16 +1806,25 @@ class HDKey(Key):
                         "Use HDKey.from_passphrase() method to parse a passphrase"
                     )
                 elif kf["format"] == "wif_protected":
-                    key, compressed = self._bip38_decrypt(
-                        import_key, password, network.name, witness_type
-                    )
+                    if isinstance(import_key, str) and isinstance(network, Network):
+                        key, compressed = self._bip38_decrypt(
+                            import_key, password, network.name, witness_type if witness_type else DEFAULT_WITNESS_TYPE
+                        )
                     chain = chain if chain else b"\0" * 32
                     key_type = "private"
                 else:
-                    key = import_key
+                    if isinstance(import_key, (str, bytes)):
+                        key = import_key if isinstance(import_key, bytes) else import_key.encode()
+                    elif isinstance(import_key, int):
+                        key = import_key.to_bytes(32, "big")
                     chain = chain if chain else b"\0" * 32
-                    is_private = kf["is_private"]
+                    kf_is_private = kf["is_private"]
+                    if isinstance(kf_is_private, bool):
+                        is_private = kf_is_private
                     key_type = "private" if is_private else "public"
+
+        if chain is None:
+            chain = b"\0" * 32
 
         if witness_type is None:
             witness_type = DEFAULT_WITNESS_TYPE
@@ -1721,7 +1848,7 @@ class HDKey(Key):
             self.network.name,
         )
 
-    def info(self) -> None:
+    def info(self, include_private: bool = False) -> None:
         """
         Prints key information to standard output
 
@@ -1809,7 +1936,7 @@ class HDKey(Key):
     def _bip38_decrypt(
         encrypted_privkey: str,
         password: str,
-        network: str = DEFAULT_NETWORK,
+        network: str | Network | None = DEFAULT_NETWORK,
         witness_type: str = DEFAULT_WITNESS_TYPE,
     ) -> tuple[bytes, bool]:
         """
@@ -1828,16 +1955,20 @@ class HDKey(Key):
         # compressed = True if priv[-1:] == b'\1' else False
 
         # Verify addresshash
+        net_str: str = DEFAULT_NETWORK
+        if isinstance(network, Network):
+            net_str = network.name
+        elif isinstance(network, str):
+            net_str = network
         k = HDKey(
-            priv, compressed=compressed, network=network, witness_type=witness_type
+            priv, compressed=compressed, network=net_str, witness_type=witness_type
         )
         addr = k.address()
-        if isinstance(addr, str):
-            addr = addr.encode("utf-8")
-        if double_sha256(addr)[0:4] != addresshash:
+        addr_bytes = addr.encode("utf-8")
+        if double_sha256(addr_bytes)[0:4] != addresshash:
             raise BKeyError(
                 "Addresshash verification failed! Password or "
-                "specified network %s might be incorrect" % network
+                "specified network %s might be incorrect" % net_str
             )
         return priv, compressed
 
@@ -1878,27 +2009,36 @@ class HDKey(Key):
         if not multisig:
             multisig = False if not self.multisig else self.multisig
 
-        rkey = self.private_byte or self.public_compressed_byte
-        if prefix and not isinstance(prefix, bytes):
-            prefix = bytes.fromhex(prefix)
+        rkey: bytes = self.private_byte or self.public_compressed_byte or b""
+        prefix_as_bytes: bytes | None = None
+        if prefix is not None:
+            if isinstance(prefix, bytes):
+                prefix_as_bytes = prefix
+            else:
+                prefix_as_bytes = bytes.fromhex(prefix)
+        prefix_bytes: bytes
         if self.is_private and is_private:
-            if not prefix:
-                prefix = self.network.wif_prefix(
+            if prefix_as_bytes is None:
+                prefix_bytes = self.network.wif_prefix(
                     is_private=True, witness_type=witness_type, multisig=multisig
                 )
+            else:
+                prefix_bytes = prefix_as_bytes
             typebyte = b"\x00"
         else:
-            if not prefix:
-                prefix = self.network.wif_prefix(
+            if prefix_as_bytes is None:
+                prefix_bytes = self.network.wif_prefix(
                     witness_type=witness_type, multisig=multisig
                 )
+            else:
+                prefix_bytes = prefix_as_bytes
             typebyte = b""
             if not is_private:
-                rkey = self.public_byte
+                rkey = self.public_byte or b""
         if child_index:
             self.child_index = child_index
         raw = (
-            prefix
+            prefix_bytes
             + self.depth.to_bytes(1, "big")
             + self.parent_fingerprint
             + self.child_index.to_bytes(4, "big")
@@ -1906,9 +2046,16 @@ class HDKey(Key):
             + typebyte
             + rkey
         )
-        chk = double_sha256(raw)[:4]
+        chk_raw = double_sha256(raw)
+        if isinstance(chk_raw, str):
+            chk = bytes.fromhex(chk_raw)[:4]
+        else:
+            chk = chk_raw[:4]
         ret = raw + chk
-        return change_base(ret, 256, 58, 111)
+        result = change_base(ret, 256, 58, 111)
+        if isinstance(result, str):
+            return result
+        return str(result)
 
     def wif_key(self, prefix: str | bytes | None = None) -> str:
         """
@@ -1918,7 +2065,7 @@ class HDKey(Key):
         :type prefix: str, bytes
         :return str: Base58Check encoded Private Key WIF
         """
-        return super(HDKey, self).wif(prefix)
+        return super(HDKey, self).wif(prefix=prefix)
 
     def wif_public(self, prefix: str | bytes | None = None, witness_type: str | None = None, multisig: bool | None = None) -> str:
         """
@@ -2005,7 +2152,7 @@ class HDKey(Key):
         :return HDKey: HD Key class object of subkey
         """
 
-        if isinstance(path, TYPE_TEXT):
+        if isinstance(path, str):
             path = path.split("/")
         if self.key_type == "single":
             raise BKeyError("Key derivation cannot be used for 'single' type keys")
@@ -2090,18 +2237,25 @@ class HDKey(Key):
                 "witness_type - multisig combination"
             )
         if ks and not purpose:
-            purpose = ks[0]["purpose"]
-        path_template = ks[0]["key_path"]
+            ks_purpose = ks[0]["purpose"]
+            if isinstance(ks_purpose, int):
+                purpose = ks_purpose
+        ks_key_path = ks[0]["key_path"]
+        if isinstance(ks_key_path, list):
+            path_template: list[str] = [str(s) for s in ks_key_path]
+        else:
+            raise BKeyError("Invalid key path template")
 
         # Use last hardened key as public master root
         pm_depth = (
             path_template.index([x for x in path_template if x[-1:] == "'"][-1]) + 1
         )
+        path_input: list[str | int] = list(path_template[:pm_depth])
         path = path_expand(
-            path_template[:pm_depth],
+            path_input,
             path_template,
             account_id=account_id,
-            purpose=purpose,
+            purpose=purpose if purpose is not None else 44,
             witness_type=self.witness_type,
             network=self.network.name,
         )
@@ -2174,6 +2328,12 @@ class HDKey(Key):
             network = self.network.name
         if not self.is_private:
             raise BKeyError("Need a private key to create child private key")
+        if self.private_byte is None:
+            raise BKeyError("Private key bytes not available")
+        if self.public_byte is None:
+            raise BKeyError("Public key bytes not available")
+        if self.secret is None:
+            raise BKeyError("Secret not available")
         if hardened:
             index |= 0x80000000
             data = b"\0" + self.private_byte + index.to_bytes(4, "big")
@@ -2181,18 +2341,18 @@ class HDKey(Key):
             data = self.public_byte + index.to_bytes(4, "big")
         key, chain = self._key_derivation(data)
 
-        key = int.from_bytes(key, "big")
-        if key >= secp256k1_n:
+        key_int = int.from_bytes(key, "big")
+        if key_int >= secp256k1_n:
             raise BKeyError(
                 "Key cannot be greater than secp256k1_n. Try another index number."
             )
-        newkey = (key + self.secret) % secp256k1_n
+        newkey = (key_int + self.secret) % secp256k1_n
         if newkey == 0:
             raise BKeyError("Key cannot be zero. Try another index number.")
-        newkey = int.to_bytes(newkey, 32, "big")
+        newkey_bytes = int.to_bytes(newkey, 32, "big")
 
         return HDKey(
-            key=newkey,
+            key=newkey_bytes,
             chain=chain,
             depth=self.depth + 1,
             parent_fingerprint=self.fingerprint,
@@ -2234,17 +2394,21 @@ class HDKey(Key):
             raise BKeyError(
                 "Cannot derive hardened key from public private key. Index must be less than 0x80000000"
             )
+        if self.public_byte is None:
+            raise BKeyError("Public key bytes not available")
         data = self.public_byte + index.to_bytes(4, "big")
         key, chain = self._key_derivation(data)
-        key = int.from_bytes(key, "big")
-        if key >= secp256k1_n:
+        key_int = int.from_bytes(key, "big")
+        if key_int >= secp256k1_n:
             raise BKeyError(
                 "Key cannot be greater than secp256k1_n. Try another index number."
             )
 
         x, y = self.public_point()
+        if x is None or y is None:
+            raise BKeyError("Cannot derive child public key: public point not available")
         # Add EC points: ec_point(key) + parent_public_key
-        child_pk = ec_point(key)
+        child_pk = ec_point(key_int)
         parent_pk = coincurve.PublicKey(_point_to_uncompressed_bytes(x, y))
         ki = coincurve.PublicKey.combine_keys([child_pk, parent_pk])
         ki_x, ki_y = _pubkey_point(ki)
@@ -2254,7 +2418,9 @@ class HDKey(Key):
         else:
             prefix = "02"
         xhex = change_base(ki_x, 10, 16, 64)
-        secret = bytes.fromhex(prefix + xhex)
+        if not isinstance(xhex, str):
+            raise BKeyError("Cannot convert child public key x coordinate")
+        secret = builtins.bytes.fromhex(prefix + xhex)
         return HDKey(
             key=secret,
             chain=chain,
@@ -2281,8 +2447,6 @@ class HDKey(Key):
         hdkey.secret = None
         hdkey.private_hex = None
         hdkey.private_byte = None
-        hdkey.key_hex = hdkey.public_hex
-        # hdkey.key = self.key.public()
         return hdkey
 
 
@@ -2301,18 +2465,19 @@ class Signature(object):
     """
 
     @classmethod
-    def parse(cls, signature: bytes | str, public_key: HDKey | Key | str | bytes | None = None) -> Signature | None:
-        if isinstance(signature, bytes):
+    def parse(cls, signature: builtins.bytes | str, public_key: HDKey | Key | str | builtins.bytes | None = None) -> Signature | None:
+        if isinstance(signature, builtins.bytes):
             return cls.parse_bytes(signature, public_key)
         elif isinstance(signature, str):
             return cls.parse_hex(signature, public_key)
+        return None
 
     @classmethod
-    def parse_hex(cls, signature: str, public_key: HDKey | Key | str | bytes | None = None) -> Signature:
-        return cls.parse_bytes(bytes.fromhex(signature), public_key)
+    def parse_hex(cls, signature: str, public_key: HDKey | Key | str | builtins.bytes | None = None) -> Signature:
+        return cls.parse_bytes(builtins.bytes.fromhex(signature), public_key)
 
     @staticmethod
-    def parse_bytes(signature: bytes, public_key: HDKey | Key | str | bytes | None = None) -> Signature:
+    def parse_bytes(signature: builtins.bytes, public_key: HDKey | Key | str | builtins.bytes | None = None) -> Signature:
         """
         Create a signature from signature string with r and s part. Signature length must be 64 bytes or 128
         character hexstring
@@ -2325,12 +2490,18 @@ class Signature(object):
         :return Signature:
         """
 
-        der_signature: str | bytes = ""
+        der_signature: str | builtins.bytes = ""
         hash_type = SIGHASH_ALL
+        sig_data: builtins.bytes | str = signature
         if len(signature) > 64 and signature.startswith(b"\x30"):
             der_signature = signature[:-1]
             hash_type = int.from_bytes(signature[-1:], "big")
-            signature = convert_der_sig(signature[:-1], as_hex=False)
+            sig_data = convert_der_sig(signature[:-1], as_hex=False)
+        if not isinstance(sig_data, builtins.bytes):
+            raise BKeyError(
+                "Signature must be bytes after DER conversion"
+            )
+        signature = sig_data
         if len(signature) != 64:
             raise BKeyError(
                 "Signature length must be 64 bytes or 128 character hexstring"
@@ -2347,7 +2518,7 @@ class Signature(object):
         )
 
     @staticmethod
-    def create(txid: bytes | str, private: HDKey | Key | str | bytes, use_rfc6979: bool = True) -> Signature:
+    def create(txid: builtins.bytes | str, private: HDKey | Key | str | builtins.bytes, use_rfc6979: bool = True) -> Signature:
         """
         Sign a transaction hash and create a signature with provided private key.
 
@@ -2372,20 +2543,26 @@ class Signature(object):
 
         :return Signature:
         """
-        if isinstance(txid, bytes):
+        if isinstance(txid, builtins.bytes):
             txid = txid.hex()
         if len(txid) > 64:
-            txid = double_sha256(bytes.fromhex(txid), as_hex=True)
+            txid = double_sha256(builtins.bytes.fromhex(txid), as_hex=True)
+        if not isinstance(txid, str):
+            raise BKeyError("Cannot convert txid to hex string")
         if not isinstance(private, (Key, HDKey)):
             private = HDKey(private)
         pub_key = private.public()
         secret = private.secret
+        if secret is None:
+            raise BKeyError("No secret key available for signing")
 
-        txid_bytes = bytes.fromhex(txid)
+        txid_bytes = builtins.bytes.fromhex(txid)
         sk = coincurve.PrivateKey(secret.to_bytes(32, "big"))
         sig_der = sk.sign(txid_bytes, hasher=None)
         # Extract r, s from DER-encoded signature
         signature_hex = convert_der_sig(sig_der)
+        if not isinstance(signature_hex, str):
+            raise BKeyError("Cannot convert DER signature to hex")
         r = int(signature_hex[:64], 16)
         s = int(signature_hex[64:], 16)
         # Enforce low-s (BIP62)
@@ -2397,10 +2574,10 @@ class Signature(object):
         self,
         r: int,
         s: int,
-        txid: bytes | str | None = None,
-        signature: str | bytes | None = None,
-        der_signature: str | bytes | None = None,
-        public_key: HDKey | Key | str | bytes | None = None,
+        txid: builtins.bytes | str | None = None,
+        signature: str | builtins.bytes | None = None,
+        der_signature: str | builtins.bytes | None = None,
+        public_key: HDKey | Key | str | builtins.bytes | None = None,
         hash_type: int = SIGHASH_ALL,
     ) -> None:
         """
@@ -2444,22 +2621,25 @@ class Signature(object):
             )
         self._txid: str | None = None
         self.txid = txid
-        if isinstance(signature, bytes):
-            self._signature: bytes = signature
+        if isinstance(signature, builtins.bytes):
+            self._signature: builtins.bytes = signature
             signature = signature.hex()
         else:
-            self._signature = to_bytes(signature)
+            self._signature = to_bytes(signature) if isinstance(signature, str) else b""
         if signature and len(signature) != 128:
             raise BKeyError("Invalid Signature: length must be 64 bytes")
         self._public_key: HDKey | Key | None = None
         self.public_key = public_key
         self.hash_type: int = hash_type
-        self.hash_type_byte: bytes = self.hash_type.to_bytes(1, "big")
-        self.der_signature: str | bytes = der_signature
+        self.hash_type_byte: builtins.bytes = self.hash_type.to_bytes(1, "big")
+        self.der_signature: str | builtins.bytes = der_signature if der_signature else ""
         if not der_signature:
             self.der_signature = der_encode_sig(self.r, self.s)
 
-        self._der_encoded: bytes = to_bytes(der_signature) + self.hash_type_byte
+        if isinstance(der_signature, (str, builtins.bytes)):
+            self._der_encoded: builtins.bytes = to_bytes(der_signature) + self.hash_type_byte
+        else:
+            self._der_encoded = b""
 
     def __repr__(self) -> str:
         der_sig = "" if not self._der_encoded else self._der_encoded.hex()
@@ -2471,30 +2651,37 @@ class Signature(object):
         )
 
     def __str__(self) -> str:
-        return self.as_der_encoded(as_hex=True)
+        result = self.as_der_encoded(as_hex=True)
+        if isinstance(result, str):
+            return result
+        return result.hex()
 
-    def __bytes__(self) -> bytes:
-        return self.as_der_encoded()
+    def __bytes__(self) -> builtins.bytes:
+        result = self.as_der_encoded()
+        if isinstance(result, builtins.bytes):
+            return result
+        return builtins.bytes.fromhex(result)
 
-    def __add__(self, other: bytes) -> bytes:
-        return self.as_der_encoded() + other
+    def __add__(self, other: builtins.bytes) -> builtins.bytes:
+        return builtins.bytes(self) + other
 
-    def __radd__(self, other: bytes) -> bytes:
-        return other + self.as_der_encoded()
+    def __radd__(self, other: builtins.bytes) -> builtins.bytes:
+        return other + builtins.bytes(self)
 
     def __len__(self) -> int:
-        return len(self.as_der_encoded())
+        return len(builtins.bytes(self))
 
     @property
     def txid(self) -> str | None:
         return self._txid
 
     @txid.setter
-    def txid(self, value: bytes | str | None) -> None:
+    def txid(self, value: builtins.bytes | str | None) -> None:
         if value is not None:
-            self._txid = value
-            if isinstance(value, bytes):
+            if isinstance(value, builtins.bytes):
                 self._txid = value.hex()
+            else:
+                self._txid = value
 
     @property
     def public_key(self) -> HDKey | Key | None:
@@ -2506,19 +2693,22 @@ class Signature(object):
         return self._public_key
 
     @public_key.setter
-    def public_key(self, value: HDKey | Key | str | bytes | None) -> None:
+    def public_key(self, value: HDKey | Key | str | builtins.bytes | None) -> None:
         if value is None:
             return
-        if isinstance(value, bytes):
+        if isinstance(value, builtins.bytes):
+            value = HDKey(value)
+        if isinstance(value, str):
             value = HDKey(value)
         if value.is_private:
             value = value.public()
         self.x, self.y = value.public_point()
 
-        try:
-            coincurve.PublicKey(_point_to_uncompressed_bytes(self.x, self.y))
-        except Exception:
-            raise BKeyError("Invalid public key, point is not on secp256k1 curve")
+        if self.x is not None and self.y is not None:
+            try:
+                coincurve.PublicKey(_point_to_uncompressed_bytes(self.x, self.y))
+            except Exception:
+                raise BKeyError("Invalid public key, point is not on secp256k1 curve")
         self._public_key = value
 
     def hex(self) -> str:
@@ -2527,12 +2717,12 @@ class Signature(object):
 
         :return hexstring:
         """
-        return self.bytes().hex()
+        return self.as_bytes().hex()
 
-    def __index__(self) -> bytes:
-        return self.bytes()
+    def __index__(self) -> builtins.bytes:
+        return self.as_bytes()
 
-    def bytes(self) -> bytes:
+    def as_bytes(self) -> builtins.bytes:
         """
         Signature r and s value as single bytes string
 
@@ -2543,7 +2733,10 @@ class Signature(object):
             self._signature = self.r.to_bytes(32, "big") + self.s.to_bytes(32, "big")
         return self._signature
 
-    def as_der_encoded(self, as_hex: bool = False, include_hash_type: bool = True) -> bytes | str:
+    # Keep bytes() as an alias for backward compatibility
+    bytes = as_bytes
+
+    def as_der_encoded(self, as_hex: bool = False, include_hash_type: bool = True) -> builtins.bytes | str:
         """
         Get DER encoded signature
 
@@ -2566,7 +2759,7 @@ class Signature(object):
                 else der_encode_sig(self.r, self.s)
             )
 
-    def verify(self, txid: bytes | str | None = None, public_key: HDKey | Key | str | bytes | None = None) -> bool:
+    def verify(self, txid: builtins.bytes | str | None = None, public_key: HDKey | Key | str | builtins.bytes | None = None) -> bool:
         """
         Verify this signature. Provide txid or public_key if not already known
 
@@ -2596,6 +2789,8 @@ class Signature(object):
         transaction_to_sign = to_bytes(self.txid)
         if len(transaction_to_sign) != 32:
             transaction_to_sign = double_sha256(transaction_to_sign)
+        if not isinstance(transaction_to_sign, builtins.bytes):
+            raise BKeyError("Cannot convert transaction to bytes for verification")
 
         # Normalize to low-s for verification (BIP62)
         r = self.r
@@ -2607,6 +2802,8 @@ class Signature(object):
         sig_der = der_encode_sig(r, s)
 
         pub_bytes = self.public_key.public_byte
+        if pub_bytes is None:
+            raise BKeyError("Public key bytes not available for verification")
         try:
             pk = coincurve.PublicKey(pub_bytes)
             return pk.verify(sig_der, transaction_to_sign, hasher=None)
@@ -2664,7 +2861,10 @@ def verify(txid: bytes | str, signature: Signature | str | bytes, public_key: HD
     if not isinstance(signature, Signature):
         if not public_key:
             raise BKeyError("No public key provided, cannot verify")
-        signature = Signature.parse(signature, public_key=public_key)
+        parsed = Signature.parse(signature, public_key=public_key)
+        if parsed is None:
+            raise BKeyError("Cannot parse signature")
+        signature = parsed
     return signature.verify(txid, public_key)
 
 
@@ -2757,8 +2957,13 @@ def sign_message(
     if isinstance(message, str):
         message = message.encode("utf-8")
 
+    private_key_bytes: bytes
     if isinstance(private_key, (Key, HDKey)):
-        private_key = private_key.private_byte
+        if private_key.private_byte is None:
+            raise BKeyError("Private key bytes not available")
+        private_key_bytes = private_key.private_byte
+    else:
+        private_key_bytes = private_key
 
     # Construct prefixed message: prefix + varint(len) + message
     msg_len = int_to_varbyteint(len(message))
@@ -2766,9 +2971,11 @@ def sign_message(
 
     # Double-SHA256 hash
     msg_hash = double_sha256(prefixed)
+    if not isinstance(msg_hash, bytes):
+        raise BKeyError("Cannot compute message hash")
 
     # Sign with recoverable signature (includes recovery ID for pubkey recovery)
-    pk = coincurve.PrivateKey(private_key)
+    pk = coincurve.PrivateKey(private_key_bytes)
     # Returns 65 bytes: signature(64) + recovery_id(1)
     sig = pk.sign_recoverable(msg_hash, hasher=None)
 
@@ -2805,6 +3012,8 @@ def verify_message(
     msg_len = int_to_varbyteint(len(message))
     prefixed = message_prefix + msg_len + message
     msg_hash = double_sha256(prefixed)
+    if not isinstance(msg_hash, bytes):
+        return False
 
     # Extract recovery info from Bitcoin message signature
     recovery_flag = signature[0]
@@ -2826,6 +3035,8 @@ def verify_message(
         recovered_hash = hash160(recovered_pubkey.format(compressed=compressed))
         # Decode address to get the hash160, accounting for variable prefix length
         addr_bytes = change_base(address, 58, 256)
+        if not isinstance(addr_bytes, bytes):
+            return False
         # Strip version prefix (1 or 2 bytes) and 4-byte checksum
         addr_hash = addr_bytes[len(addr_bytes) - 24 : -4]
         return recovered_hash == addr_hash

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import io
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import wraps
 from pathlib import Path
 from typing import Annotated, TypeVar
@@ -25,6 +25,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from fluxwallet.config import DEFAULT_WALLET_FILE
+from fluxwallet.keys import HDKey
 from fluxwallet.wallet import Wallet, WalletError
 from fluxwallet.wallet.core import _get_store
 from fluxwallet.wallet_file import change_password as _change_wallet_password, is_wallet_file
@@ -38,7 +39,7 @@ console = Console()
 
 
 
-_F = TypeVar("_F", bound=Callable[..., object])
+_F = TypeVar("_F", bound=Callable[..., Awaitable[object]])
 
 
 def async_command(f: _F) -> _F:
@@ -47,7 +48,10 @@ def async_command(f: _F) -> _F:
     @wraps(f)
     def wrapper(*args: object, **kwargs: object) -> object:
         async def _run() -> object:
-            return await f(*args, **kwargs)
+            result = f(*args, **kwargs)
+            if isinstance(result, Awaitable):
+                return await result
+            return result
 
         return asyncio.run(_run())
 
@@ -133,10 +137,12 @@ async def wallet_list() -> None:
 
     for w in wallets:
         purpose = w["purpose"]
+        if not isinstance(purpose, int):
+            purpose = int(purpose) if purpose is not None else 0
         table.add_row(
             str(w["id"]),
-            w["name"],
-            w["network"],
+            str(w["name"]),
+            str(w["network"]),
             PURPOSE_LABELS.get(purpose, f"BIP{purpose}"),
         )
 
@@ -297,7 +303,10 @@ async def key_import(
         key = typer.prompt("Key (WIF or public)")
         w = await Wallet.open(wallet)
         wk = await w.import_key(key)
-        console.print(f"Imported: {wk.address}")
+        if wk is None:
+            console.print("Key already exists in wallet.")
+        else:
+            console.print(f"Imported: {wk.address}")
     except WalletError as e:
         _handle_error(e)
 
@@ -406,13 +415,14 @@ async def tx_list(
         table.add_column("Status")
 
         for tx in txs:
-            txid = str(tx.get("txid", ""))
-            table.add_row(
-                txid[:16] + "..." if len(txid) > 16 else txid,
-                str(tx.get("date", "")),
-                str(tx.get("confirmations", "")),
-                str(tx.get("status", "")),
-            )
+            if isinstance(tx, dict):
+                txid = str(tx.get("txid", ""))
+                table.add_row(
+                    txid[:16] + "..." if len(txid) > 16 else txid,
+                    str(tx.get("date", "")),
+                    str(tx.get("confirmations", "")),
+                    str(tx.get("status", "")),
+                )
 
         console.print(table)
     except WalletError as e:
@@ -446,7 +456,7 @@ async def tx_utxos(
 
         for u in utxos:
             txid = str(u.get("txid", ""))
-            value = Value.from_satoshi(u["value"], network="flux")
+            value = Value.from_satoshi(int(u["value"]), network="flux")
             table.add_row(
                 txid[:16] + "..." if len(txid) > 16 else txid,
                 str(u.get("output_n", "")),
@@ -602,6 +612,9 @@ async def ssp_pair(
             is_repair = False
             name = new
         else:
+            if wallet is None:
+                console.print("[bold red]Error:[/bold red] Provide a wallet name to re-pair.")
+                raise typer.Exit(1)
             w = await Wallet.open(wallet)
             if not w.multisig:
                 _handle_error(WalletError(f"'{wallet}' is not a multisig wallet. Use --new to create one."))
@@ -680,17 +693,19 @@ async def ssp_info(
                     private_cosigner = cs
                     break
 
-            if private_cosigner:
-                master_key = private_cosigner.main_key.key()
-                wk_identity, witness_script, our_pubkey = _derive_relay_auth(
-                    master_key, w.ssp_peer_pubkey,
-                )
-                info += (
-                    f"\n[bold]Paired:[/bold]    yes"
-                    f"\n[bold]wkIdentity:[/bold]{wk_identity}"
-                    f"\n[bold]Our pubkey:[/bold]{our_pubkey[:16]}..."
-                    f"\n[bold]Peer pubkey:[/bold]{w.ssp_peer_pubkey[:16]}..."
-                )
+            if private_cosigner and private_cosigner.main_key is not None:
+                mk_result = private_cosigner.main_key.key()
+                if isinstance(mk_result, HDKey):
+                    master_key = mk_result
+                    wk_identity, witness_script, our_pubkey = _derive_relay_auth(
+                        master_key, w.ssp_peer_pubkey,
+                    )
+                    info += (
+                        f"\n[bold]Paired:[/bold]    yes"
+                        f"\n[bold]wkIdentity:[/bold]{wk_identity}"
+                        f"\n[bold]Our pubkey:[/bold]{our_pubkey[:16]}..."
+                        f"\n[bold]Peer pubkey:[/bold]{w.ssp_peer_pubkey[:16]}..."
+                    )
         else:
             info += "\n[bold]Paired:[/bold]    no"
 

@@ -21,7 +21,6 @@ from __future__ import annotations
 #
 import json
 import math
-import numbers
 import msgpack
 import secrets
 from abc import ABC, abstractmethod
@@ -76,7 +75,9 @@ _logger = logging.getLogger(__name__)
 
 
 def script_add_locktime_cltv(locktime_cltv: int, script: bytes) -> bytes:
-    lockbytes = bytes([op.op_checklocktimeverify, op.op_drop])
+    _op_cltv: int = getattr(op, "op_checklocktimeverify")
+    _op_drop: int = getattr(op, "op_drop")
+    lockbytes = bytes([_op_cltv, _op_drop])
     if script and len(script) > 6:
         if script[4:6] == lockbytes:
             return script
@@ -84,7 +85,9 @@ def script_add_locktime_cltv(locktime_cltv: int, script: bytes) -> bytes:
 
 
 def script_add_locktime_csv(locktime_csv: int, script: bytes) -> bytes:
-    lockbytes = bytes([op.op_checklocktimeverify, op.op_drop])
+    _op_cltv: int = getattr(op, "op_checklocktimeverify")
+    _op_drop: int = getattr(op, "op_drop")
+    lockbytes = bytes([_op_cltv, _op_drop])
     if script and len(script) > 6:
         if script[4:6] == lockbytes:
             return script
@@ -276,10 +279,9 @@ class Input:
         """
 
         self.prev_txid: bytes = to_bytes(prev_txid)
-        self.output_n: bytes = output_n
         if isinstance(output_n, int):
             self.output_n_int: int = output_n
-            self.output_n = output_n.to_bytes(4, "big")
+            self.output_n: bytes = output_n.to_bytes(4, "big")
         else:
             self.output_n_int = int.from_bytes(output_n, "big")
             self.output_n = output_n
@@ -293,13 +295,14 @@ class Input:
         )
         self.script: Script | None = None
         self.hash_type: int = SIGHASH_ALL
-        if isinstance(sequence, numbers.Number):
+        if isinstance(sequence, int):
             self.sequence: int = sequence
         else:
             self.sequence = int.from_bytes(sequence, "little")
         self.compressed: bool | None = compressed
-        self.network: Network = network
-        if not isinstance(network, Network):
+        if isinstance(network, Network):
+            self.network: Network = network
+        else:
             self.network = Network(network)
         self.index_n: int = index_n
         self.value: int = value_to_satoshi(value, network=network)
@@ -318,8 +321,11 @@ class Input:
         self.sort: bool = sort
         if isinstance(address, Address):
             self.address: str = address.address
-            self.encoding: str = address.encoding
-            self.network = address.network
+            self.encoding: str = address.encoding if address.encoding is not None else "base58"
+            if isinstance(address.network, Network):
+                self.network = address.network
+            else:
+                self.network = Network(address.network)
         else:
             self.address = address
         self.signatures: list[Signature] = []
@@ -363,8 +369,8 @@ class Input:
             and not script
         ):
             self.script = Script.parse_bytes(self.unlocking_script, strict=strict)
-            self.keys = self.script.keys
-            self.signatures = self.script.signatures
+            self.keys = [k for k in self.script.keys if isinstance(k, Key)]
+            self.signatures = [s for s in self.script.signatures if isinstance(s, Signature)]
             if len(self.signatures):
                 self.hash_type = self.signatures[0].hash_type
             sigs_required = self.script.sigs_required
@@ -389,10 +395,13 @@ class Input:
             self.script_type = "sig_pubkey"
 
         for key in keys:
-            if not isinstance(key, Key):
+            kobj: Key
+            if isinstance(key, Key):
+                kobj = key
+            elif isinstance(key, (bytes, str)):
                 kobj = Key(key, network=network, strict=strict)
             else:
-                kobj = key
+                continue
             if kobj not in self.keys:
                 # if self.compressed is not None and kobj.compressed != self.compressed:
                 #     _logger.warning("Key compressed is %s but Input class compressed argument is %s " %
@@ -406,21 +415,28 @@ class Input:
         self.strict: bool = strict
 
         for sig in signatures:
-            if not isinstance(sig, Signature):
+            parsed_sig: Signature | None
+            if isinstance(sig, Signature):
+                parsed_sig = sig
+            elif isinstance(sig, (bytes, str)):
                 try:
-                    sig = Signature.parse(sig)
+                    parsed_sig = Signature.parse(sig)
                 except Exception as e:
                     _logger.error(
                         "Could not parse signature %s in Input. Error: %s"
                         % (to_hexstring(sig), e)
                     )
                     continue
-            if sig.as_der_encoded() not in [
+            else:
+                continue
+            if parsed_sig is None:
+                continue
+            if parsed_sig.as_der_encoded() not in [
                 x.as_der_encoded() for x in self.signatures
             ]:
-                self.signatures.append(sig)
-                if sig.hash_type:
-                    self.hash_type = sig.hash_type
+                self.signatures.append(parsed_sig)
+                if parsed_sig.hash_type:
+                    self.hash_type = parsed_sig.hash_type
 
         self.update_scripts(hash_type=self.hash_type)
 
@@ -495,7 +511,7 @@ class Input:
                 unlock_script = b"".join(
                     [
                         bytes(varstr(self.signatures[0].as_der_encoded() if hash_type else b"")),
-                        bytes(varstr(self.keys[0].public_byte)),
+                        bytes(varstr(self.keys[0].public_byte or b"")),
                     ]
                 )
             if not self.unlocking_script or self.strict:
@@ -503,9 +519,10 @@ class Input:
                     self.unlocking_script = unlock_script
         elif self.script_type == "p2sh_multisig":
             if not self.redeemscript and self.keys:
+                _keys_for_script: list[Key | bytes] = list(self.keys)
                 self.redeemscript = Script(
                     script_types=["multisig"],
-                    keys=self.keys,
+                    keys=_keys_for_script,
                     sigs_required=self.sigs_required,
                 ).serialize()
             if self.redeemscript:
@@ -518,7 +535,7 @@ class Input:
                 if not isinstance(n_tag, int):
                     n_tag = int.from_bytes(n_tag, "big")
                 self.sigs_required = n_tag - 80
-                signatures: list[bytes] = [
+                signatures: list[bytes | str] = [
                     s.as_der_encoded() for s in self.signatures[: self.sigs_required]
                 ]
                 if b"" in signatures:
@@ -527,17 +544,19 @@ class Input:
                         "Is DER encoded version of signature defined?"
                     )
                 if len(self.signatures) >= self.sigs_required:
+                    _pub_bytes: list[Key | bytes] = [k.public_byte or b"" for k in self.keys]
+                    _sigs_slice: list[Signature | bytes] = list(self.signatures[: self.sigs_required])
                     unlock_script_obj: Script = Script(
                         script_types=["p2sh_multisig"],
-                        keys=[k.public_byte for k in self.keys],
-                        signatures=self.signatures[: self.sigs_required],
+                        keys=_pub_bytes,
+                        signatures=_sigs_slice,
                         sigs_required=self.sigs_required,
                         redeemscript=self.redeemscript,
                     )
                     unlock_script = unlock_script_obj.serialize()
                 elif self.signatures:
                     unlock_script = b"\x00"  # OP_0 (multisig bug workaround)
-                    pub_key_list: list[bytes] = [k.public_byte for k in self.keys]
+                    pub_key_list: list[bytes] = [k.public_byte or b"" for k in self.keys]
                     for _i in range(self.sigs_required):
                         placed: bool = False
                         for sig in self.signatures:
@@ -554,11 +573,13 @@ class Input:
                     self.unlocking_script = unlock_script
         elif self.script_type == "signature":
             if self.keys:
-                self.script_code = varstr(self.keys[0].public_byte) + b"\xac"
+                _pub_byte: bytes = self.keys[0].public_byte or b""
+                self.script_code = varstr(_pub_byte) + b"\xac"
                 self.unlocking_script_unsigned = self.script_code
-                addr_data = self.keys[0].public_byte
+                addr_data = _pub_byte
             if self.signatures and not self.unlocking_script:
-                self.unlocking_script = varstr(self.signatures[0].as_der_encoded())
+                _der_encoded: bytes | str = self.signatures[0].as_der_encoded()
+                self.unlocking_script = varstr(_der_encoded)
         elif self.script_type not in ["coinbase", "unknown"] and self.strict:
             raise TransactionError(
                 "Unknown unlocking script type %s for input %d"
@@ -637,7 +658,7 @@ class Input:
 
         pks: list[str] | str = []
         for k in self.keys:
-            pks.append(k.public_hex)
+            pks.append(k.public_hex or "")
         if len(self.keys) == 1:
             pks = pks[0]
         return {
@@ -748,8 +769,9 @@ class Output(object):
                 "creating output"
             )
 
-        self.network: Network = network
-        if not isinstance(network, Network):
+        if isinstance(network, Network):
+            self.network: Network = network
+        else:
             self.network = Network(network)
         self.value: int = value_to_satoshi(value, network=network)
         if self.value is not None and self.value < 0:
@@ -762,7 +784,7 @@ class Output(object):
         elif isinstance(address, HDKey):
             self._address = address.address()
             self._address_obj = address.address_obj
-            public_key = address.public_byte
+            public_key = address.public_byte or b""
             if not script_type:
                 script_type = script_type_default(
                     address.witness_type, address.multisig, True
@@ -788,7 +810,10 @@ class Output(object):
                 self._address_obj.script_type if script_type is None else script_type
             )
             self.public_hash = self._address_obj.hash_bytes
-            self.network = self._address_obj.network
+            if isinstance(self._address_obj.network, Network):
+                self.network = self._address_obj.network
+            else:
+                self.network = Network(self._address_obj.network)
             self.encoding = self._address_obj.encoding
 
         if self.script:
@@ -799,7 +824,9 @@ class Output(object):
             )
             self.public_hash = self.script.public_hash
             if self.script.keys:
-                self.public_key = self.script.keys[0].public_hex
+                _first_key = self.script.keys[0]
+                if isinstance(_first_key, Key) and _first_key.public_hex is not None:
+                    self.public_key = _first_key.public_hex
 
         if self.public_key and not self.public_hash:
             k = Key(self.public_key, is_private=False, network=network)
@@ -807,28 +834,36 @@ class Output(object):
         elif self._address and (
             not self.public_hash or not self.script_type or not self.encoding
         ):
-            address_dict: dict[str, str | bytes | list[str] | None] = deserialize_address(
+            address_dict: dict[str, str | bytes | list[str] | int | None] = deserialize_address(
                 self._address, self.encoding, self.network.name
             )
-            if address_dict["script_type"] and not script_type:
-                self.script_type = address_dict["script_type"]
+            _ad_script_type = address_dict["script_type"]
+            if _ad_script_type and not script_type:
+                if isinstance(_ad_script_type, str):
+                    self.script_type = _ad_script_type
             if not self.script_type:
                 raise TransactionError(
                     "Could not determine script type of address %s" % self._address
                 )
-            self.encoding = address_dict["encoding"]
-            network_guesses: list[str] = address_dict["networks"]
-            if address_dict["network"] and self.network.name != address_dict["network"]:
+            _ad_encoding = address_dict["encoding"]
+            if isinstance(_ad_encoding, str):
+                self.encoding = _ad_encoding
+            _ad_networks = address_dict["networks"]
+            network_guesses: list[str] = _ad_networks if isinstance(_ad_networks, list) else []
+            _ad_network = address_dict["network"]
+            if _ad_network and isinstance(_ad_network, str) and self.network.name != _ad_network:
                 raise TransactionError(
                     "Address %s is from %s network and transaction from %s network"
-                    % (self._address, address_dict["network"], self.network.name)
+                    % (self._address, _ad_network, self.network.name)
                 )
             elif self.network.name not in network_guesses:
                 raise TransactionError(
                     "Network for output address %s is different from transaction network. %s not "
                     "in %s" % (self._address, self.network.name, network_guesses)
                 )
-            self.public_hash = address_dict["public_key_hash_bytes"]
+            _ad_pubhash = address_dict["public_key_hash_bytes"]
+            if isinstance(_ad_pubhash, bytes):
+                self.public_hash = _ad_pubhash
         if not self.encoding:
             self.encoding = "base58"
 
@@ -840,10 +875,11 @@ class Output(object):
         #     self.address = self.address_obj.address
         #     self.versionbyte = self.address_obj.prefix
         if not self.script and strict and (self.public_hash or self.public_key):
+            _pk_bytes: bytes = self.public_key if isinstance(self.public_key, bytes) else to_bytes(self.public_key)
             self.script = Script(
                 script_types=[self.script_type],
                 public_hash=self.public_hash,
-                keys=[self.public_key],
+                keys=[_pk_bytes],
             )
             self.lock_script = self.script.serialize()
             if not self.script:
@@ -853,9 +889,9 @@ class Output(object):
                 )
         self.spending_txid: str = spending_txid
         self.spending_index_n: int | None = spending_index_n
-        if value is not None and value < 0:
-            raise TransactionError("Output value cannot be negative: %d" % value)
-        if self.script_type != 'nulldata' and value is not None and value < self.network.dust_amount:
+        if self.value < 0:
+            raise TransactionError("Output value cannot be negative: %d" % self.value)
+        if self.script_type != 'nulldata' and self.value < self.network.dust_amount:
             raise TransactionError("Output to %s must be more than dust amount %d" %
                                    (self.address, self.network.dust_amount))
 
@@ -875,7 +911,8 @@ class Output(object):
                     network=self.network,
                 )
                 self._address = self._address_obj.address
-                self.versionbyte = self._address_obj.prefix
+                if self._address_obj.prefix is not None:
+                    self.versionbyte = self._address_obj.prefix
         return self._address_obj
 
     @property
@@ -977,7 +1014,7 @@ class Output(object):
         # self.sequence = seconds // 512 + SEQUENCE_LOCKTIME_TYPE_FLAG
         # self.signatures = []
 
-    def as_dict(self) -> dict[str, str | int | bool | None]:
+    def as_dict(self) -> dict[str, str | int | bool | list[str] | None]:
         """
         Get transaction output information in json format
 
@@ -988,7 +1025,7 @@ class Output(object):
             "value": self.value,
             "script": self.lock_script.hex(),
             "script_type": self.script_type,
-            "public_key": self.public_key.hex(),
+            "public_key": self.public_key.hex() if isinstance(self.public_key, bytes) else self.public_key,
             "public_hash": self.public_hash.hex(),
             "address": self.address,
             "output_n": self.output_n,
@@ -1195,9 +1232,9 @@ class BaseTransaction(ABC):
             self.version_int = int.from_bytes(version, "big")
 
         self.locktime: int = locktime
-        self.network: Network = network
-
-        if not isinstance(network, Network):
+        if isinstance(network, Network):
+            self.network: Network = network
+        else:
             self.network = Network(network)
 
         self.flag: str | None = flag
@@ -1241,7 +1278,7 @@ class BaseTransaction(ABC):
         return t
 
     def __hash__(self) -> int:
-        return self.txid
+        return hash(self.txid)
 
     def __eq__(self, other: object) -> bool:
         """
@@ -1259,7 +1296,7 @@ class BaseTransaction(ABC):
         return self.txid == other.txid
 
     @classmethod
-    def from_dict(cls, data: dict[str, str | int | bool | list[dict[str, str | int | bool | list[str] | None]] | None]) -> BaseTransaction:
+    def from_dict(cls, data: dict[str, str | int | bool | list[dict[str, str | int | bool | list[str] | None]] | datetime | None]) -> BaseTransaction:
         """
         Reconstruct a BaseTransaction (FluxTransaction) from a dictionary, as produced by :func:`as_dict`.
 
@@ -1271,16 +1308,40 @@ class BaseTransaction(ABC):
 
         :return Transaction:
         """
+
+        def _str(key: str, default: str = "") -> str:
+            v = data.get(key, default)
+            return v if isinstance(v, str) else default
+
+        def _int(key: str, default: int = 0) -> int:
+            v = data.get(key, default)
+            return v if isinstance(v, int) and not isinstance(v, bool) else default
+
+        def _int_or_none(key: str) -> int | None:
+            v = data.get(key)
+            if isinstance(v, int) and not isinstance(v, bool):
+                return v
+            return None
+
+        def _str_or_none(key: str) -> str | None:
+            v = data.get(key)
+            return v if isinstance(v, str) else None
+
+        def _bool(key: str, default: bool = False) -> bool:
+            v = data.get(key, default)
+            return v if isinstance(v, bool) else default
+
         raw_hex = data.get("raw")
-        if raw_hex:
-            t = cls.parse(raw_hex, strict=False, network=data.get("network", DEFAULT_NETWORK))
-            t.status = data.get("status", "new")
-            t.verified = data.get("verified", False)
-            t.confirmations = data.get("confirmations")
-            t.block_height = data.get("block_height")
-            t.block_hash = data.get("block_hash")
-            t.fee = data.get("fee")
-            t.fee_per_kb = data.get("fee_per_kb")
+        raw_hex_str: str = raw_hex if isinstance(raw_hex, str) else ""
+        if raw_hex_str:
+            t = cls.parse(raw_hex_str, strict=False, network=_str("network", DEFAULT_NETWORK))
+            t.status = _str("status", "new")
+            t.verified = _bool("verified", False)
+            t.confirmations = _int_or_none("confirmations")
+            t.block_height = _int_or_none("block_height")
+            t.block_hash = _str_or_none("block_hash")
+            t.fee = _int_or_none("fee")
+            t.fee_per_kb = _int_or_none("fee_per_kb")
             date_val = data.get("date")
             if isinstance(date_val, str):
                 try:
@@ -1290,95 +1351,172 @@ class BaseTransaction(ABC):
             elif isinstance(date_val, datetime):
                 t.date = date_val
             else:
-                t.date = date_val
+                t.date = None
             return t
 
         inputs: list[Input] = []
-        for inp_d in data.get("inputs", []):
+        _inputs_raw = data.get("inputs", [])
+        _inputs_list: list[dict[str, str | int | bool | list[str] | None]] = (
+            _inputs_raw if isinstance(_inputs_raw, list) else []
+        )
+        for inp_d in _inputs_list:
+            if not isinstance(inp_d, dict):
+                continue
+
+            def _id_str(k: str, d: str = "") -> str:
+                v = inp_d.get(k, d)
+                return v if isinstance(v, str) else d
+
+            def _id_int(k: str, d: int = 0) -> int:
+                v = inp_d.get(k, d)
+                return v if isinstance(v, int) and not isinstance(v, bool) else d
+
+            def _id_int_or_none(k: str) -> int | None:
+                v = inp_d.get(k)
+                if isinstance(v, int) and not isinstance(v, bool):
+                    return v
+                return None
+
+            def _id_str_or_none(k: str) -> str | None:
+                v = inp_d.get(k)
+                return v if isinstance(v, str) else None
+
+            def _id_bool(k: str, d: bool = False) -> bool:
+                v = inp_d.get(k, d)
+                return v if isinstance(v, bool) else d
+
+            def _id_bool_or_none(k: str) -> bool | None:
+                v = inp_d.get(k)
+                return v if isinstance(v, bool) else None
+
+            _sigs_raw = inp_d.get("signatures", [])
+            _sigs_list: list[str] = (
+                [s for s in _sigs_raw if isinstance(s, str)]
+                if isinstance(_sigs_raw, list)
+                else []
+            )
+
+            _pkeys_raw = inp_d.get("public_keys", [])
+            _pkeys_list: list[Key | HDKey | bytes | str] = (
+                [s for s in _pkeys_raw if isinstance(s, str)]
+                if isinstance(_pkeys_raw, list)
+                else []
+            )
+
             inp = Input(
-                prev_txid=bytes.fromhex(inp_d["prev_txid"]),
-                output_n=inp_d["output_n"],
-                keys=inp_d.get("public_keys", []),
-                signatures=[bytes.fromhex(s) for s in inp_d.get("signatures", [])],
-                public_hash=bytes.fromhex(inp_d.get("public_hash", "")),
-                unlocking_script=bytes.fromhex(inp_d.get("unlocking_script", "")),
-                unlocking_script_unsigned=bytes.fromhex(inp_d.get("unlocking_script_unsigned", "")),
-                script_type=inp_d.get("script_type"),
-                address=inp_d.get("address", ""),
-                sequence=inp_d.get("sequence", 0xFFFFFFFF),
-                compressed=inp_d.get("compressed"),
-                sigs_required=inp_d.get("sigs_required"),
-                sort=inp_d.get("sort", False),
-                index_n=inp_d.get("index_n", 0),
-                value=inp_d.get("value", 0),
-                double_spend=inp_d.get("double_spend", False),
-                locktime_cltv=inp_d.get("locktime_cltv"),
-                locktime_csv=inp_d.get("locktime_csv"),
-                witness_type=inp_d.get("witness_type"),
-                encoding=inp_d.get("encoding"),
+                prev_txid=bytes.fromhex(_id_str("prev_txid")),
+                output_n=_id_int("output_n"),
+                keys=_pkeys_list,
+                signatures=[bytes.fromhex(s) for s in _sigs_list],
+                public_hash=bytes.fromhex(_id_str("public_hash")),
+                unlocking_script=bytes.fromhex(_id_str("unlocking_script")),
+                unlocking_script_unsigned=bytes.fromhex(_id_str("unlocking_script_unsigned")),
+                script_type=_id_str_or_none("script_type"),
+                address=_id_str("address"),
+                sequence=_id_int("sequence", 0xFFFFFFFF),
+                compressed=_id_bool_or_none("compressed"),
+                sigs_required=_id_int_or_none("sigs_required"),
+                sort=_id_bool("sort", False),
+                index_n=_id_int("index_n", 0),
+                value=_id_int("value", 0),
+                double_spend=_id_bool("double_spend", False),
+                locktime_cltv=_id_int_or_none("locktime_cltv"),
+                locktime_csv=_id_int_or_none("locktime_csv"),
+                witness_type=_id_str_or_none("witness_type"),
+                encoding=_id_str_or_none("encoding"),
                 strict=False,
-                network=data.get("network", DEFAULT_NETWORK),
+                network=_str("network", DEFAULT_NETWORK),
             )
             inputs.append(inp)
 
         outputs: list[Output] = []
-        for out_d in data.get("outputs", []):
+        _outputs_raw = data.get("outputs", [])
+        _outputs_list: list[dict[str, str | int | bool | list[str] | None]] = (
+            _outputs_raw if isinstance(_outputs_raw, list) else []
+        )
+        for out_d in _outputs_list:
+            if not isinstance(out_d, dict):
+                continue
+
+            def _od_str(k: str, d: str = "") -> str:
+                v = out_d.get(k, d)
+                return v if isinstance(v, str) else d
+
+            def _od_int(k: str, d: int = 0) -> int:
+                v = out_d.get(k, d)
+                return v if isinstance(v, int) and not isinstance(v, bool) else d
+
+            def _od_int_or_none(k: str) -> int | None:
+                v = out_d.get(k)
+                if isinstance(v, int) and not isinstance(v, bool):
+                    return v
+                return None
+
+            def _od_str_or_none(k: str) -> str | None:
+                v = out_d.get(k)
+                return v if isinstance(v, str) else None
+
+            def _od_bool(k: str, d: bool = False) -> bool:
+                v = out_d.get(k, d)
+                return v if isinstance(v, bool) else d
+
             out = Output(
-                value=out_d["value"],
-                address=out_d.get("address", ""),
-                public_hash=bytes.fromhex(out_d.get("public_hash", "")),
-                public_key=bytes.fromhex(out_d.get("public_key", "")),
-                lock_script=bytes.fromhex(out_d.get("script", "")),
-                spent=out_d.get("spent", False),
-                output_n=out_d.get("output_n", 0),
-                script_type=out_d.get("script_type"),
-                encoding=out_d.get("encoding"),
-                spending_txid=out_d.get("spending_txid", ""),
-                spending_index_n=out_d.get("spending_index_n"),
+                value=_od_int("value"),
+                address=_od_str("address"),
+                public_hash=bytes.fromhex(_od_str("public_hash")),
+                public_key=bytes.fromhex(_od_str("public_key")),
+                lock_script=bytes.fromhex(_od_str("script")),
+                spent=_od_bool("spent", False),
+                output_n=_od_int("output_n", 0),
+                script_type=_od_str_or_none("script_type"),
+                encoding=_od_str_or_none("encoding"),
+                spending_txid=_od_str("spending_txid"),
+                spending_index_n=_od_int_or_none("spending_index_n"),
                 strict=False,
-                network=data.get("network", DEFAULT_NETWORK),
+                network=_str("network", DEFAULT_NETWORK),
             )
             outputs.append(out)
 
         flag_val = data.get("flag")
-        flag: str | None = chr(flag_val) if isinstance(flag_val, int) else flag_val
+        flag: str | None = chr(flag_val) if isinstance(flag_val, int) and not isinstance(flag_val, bool) else (flag_val if isinstance(flag_val, str) else None)
 
         date_val = data.get("date")
+        date_parsed: datetime | None = None
         if isinstance(date_val, str):
             try:
-                date_val = datetime.fromisoformat(date_val)
+                date_parsed = datetime.fromisoformat(date_val)
             except (ValueError, TypeError):
-                date_val = None
-        elif not isinstance(date_val, datetime):
-            date_val = None
+                date_parsed = None
+        elif isinstance(date_val, datetime):
+            date_parsed = date_val
 
         return cls(
             inputs=inputs,
             outputs=outputs,
-            locktime=data.get("locktime", 0),
-            version=data.get("version", 1),
-            network=data.get("network", DEFAULT_NETWORK),
-            fee=data.get("fee"),
-            fee_per_kb=data.get("fee_per_kb"),
-            size=data.get("size"),
-            txid=data.get("txid", ""),
-            txhash=data.get("txhash", ""),
-            date=date_val,
-            confirmations=data.get("confirmations"),
-            block_height=data.get("block_height"),
-            block_hash=data.get("block_hash"),
-            input_total=data.get("input_total", 0),
-            output_total=data.get("output_total", 0),
-            rawtx=bytes.fromhex(raw_hex) if raw_hex else b"",
-            status=data.get("status", "new"),
-            coinbase=data.get("coinbase", False),
-            verified=data.get("verified", False),
-            witness_type=data.get("witness_type", "legacy"),
+            locktime=_int("locktime", 0),
+            version=_int("version", 1),
+            network=_str("network", DEFAULT_NETWORK),
+            fee=_int_or_none("fee"),
+            fee_per_kb=_int_or_none("fee_per_kb"),
+            size=_int_or_none("size"),
+            txid=_str("txid"),
+            txhash=_str("txhash"),
+            date=date_parsed,
+            confirmations=_int_or_none("confirmations"),
+            block_height=_int_or_none("block_height"),
+            block_hash=_str_or_none("block_hash"),
+            input_total=_int("input_total", 0),
+            output_total=_int("output_total", 0),
+            rawtx=bytes.fromhex(raw_hex_str) if raw_hex_str else b"",
+            status=_str("status", "new"),
+            coinbase=_bool("coinbase", False),
+            verified=_bool("verified", False),
+            witness_type=_str("witness_type", "legacy"),
             flag=flag,
         )
 
     @staticmethod
-    def load(txid: str | None = None, filename: str | None = None) -> FluxTransaction:
+    def load(txid: str | None = None, filename: str | None = None) -> BaseTransaction:
         """
         Load transaction object from file which has been stored with the :func:`save` method.
 
@@ -1395,10 +1533,12 @@ class BaseTransaction(ABC):
             raise TransactionError("Please supply filename or txid")
         elif not filename and txid:
             p = Path(FW_DATA_DIR, "%s.tx" % txid)
-        else:
+        elif filename:
             p = Path(filename)
             if not p.parent or str(p.parent) == ".":
                 p = Path(FW_DATA_DIR, filename)
+        else:
+            raise TransactionError("Please supply filename or txid")
         with p.open("rb") as f:
             data = msgpack.unpack(f, raw=False)
         return FluxTransaction.from_dict(data)
@@ -1419,8 +1559,9 @@ class BaseTransaction(ABC):
             if not p.parent or str(p.parent) == ".":
                 p = Path(FW_DATA_DIR, filename)
         data = self.as_dict()
-        if isinstance(data.get("date"), datetime):
-            data["date"] = data["date"].isoformat()
+        _date_val = data.get("date")
+        if isinstance(_date_val, datetime):
+            data["date"] = _date_val.isoformat()
         with p.open("wb") as f:
             msgpack.pack(data, f, use_bin_type=True)
 
@@ -1432,7 +1573,7 @@ class BaseTransaction(ABC):
         """
 
         inputs: list[dict[str, str | int | bool | list[str] | None]] = []
-        outputs: list[dict[str, str | int | bool | None]] = []
+        outputs: list[dict[str, str | int | bool | list[str] | None]] = []
         for i in self.inputs:
             inputs.append(i.as_dict())
         for o in self.outputs:
@@ -1485,7 +1626,7 @@ class BaseTransaction(ABC):
                 print("Locktime: Until block %d" % self.locktime)
             else:
                 print(
-                    "Locktime: Until %s UTC" % datetime.utcfromtimestamp(self.locktime)
+                    "Locktime: Until %s UTC" % datetime.fromtimestamp(self.locktime, tz=None)
                 )
         print("Version: %d" % self.version_int)
         print("Witness type: %s" % self.witness_type)
@@ -1733,10 +1874,12 @@ class BaseTransaction(ABC):
 
         for tid in tids:
             n_signs: int = 0
+            _raw_compressed = self.inputs[tid].compressed
+            _tid_compressed: bool = _raw_compressed if isinstance(_raw_compressed, bool) else True
             tid_keys: list[HDKey | Key] = [
                 k
                 if isinstance(k, (HDKey, Key))
-                else Key(k, compressed=self.inputs[tid].compressed)
+                else Key(k if isinstance(k, (bytes, str)) else b"", compressed=_tid_compressed)
                 for k in keys
             ]
             for k in self.inputs[tid].keys:
@@ -1748,9 +1891,10 @@ class BaseTransaction(ABC):
                 self.inputs[tid].update_scripts(hash_type=hash_type)
             if self.inputs[tid].script_type == "coinbase":
                 raise TransactionError("Can not sign coinbase transactions")
-            pub_key_list: list[bytes] = [k.public_byte for k in self.inputs[tid].keys]
+            pub_key_list: list[bytes] = [k.public_byte or b"" for k in self.inputs[tid].keys]
             n_total_sigs: int = len(self.inputs[tid].keys)
-            sig_domain: list[Signature | str] = [""] * n_total_sigs
+            _empty_sigs: list[Signature | str] = ["" for _ in range(n_total_sigs)]
+            sig_domain: list[Signature | str] = _empty_sigs
 
             # this should store on the tx
             txid: bytes = self.signature_hash(tid, hash_type=hash_type, witness_type=self.inputs[tid].witness_type)
@@ -1787,7 +1931,7 @@ class BaseTransaction(ABC):
             # Add already known signatures on correct position
             n_sigs_to_insert: int = len(self.inputs[tid].signatures)
             for sig in self.inputs[tid].signatures:
-                if sig.public_key:
+                if sig.public_key and sig.public_key.public_byte is not None:
                     newsig_pos = pub_key_list.index(sig.public_key.public_byte)
                     if sig_domain[newsig_pos] == "":
                         sig_domain[newsig_pos] = sig
@@ -1811,7 +1955,7 @@ class BaseTransaction(ABC):
                 _logger.info(
                     "Some signatures are replaced with the signatures of the provided keys"
                 )
-            self.inputs[tid].signatures = [s for s in sig_domain if s != ""]
+            self.inputs[tid].signatures = [s for s in sig_domain if isinstance(s, Signature)]
             self.inputs[tid].update_scripts(hash_type)
 
     def sign_and_update(self, index_n: int | None = None) -> None:
@@ -1830,7 +1974,7 @@ class BaseTransaction(ABC):
         self.size = len(self.raw())
         self.calc_weight_units()
         self.update_totals()
-        if self.fee:
+        if self.fee and self.vsize:
             self.fee_per_kb = int((self.fee / float(self.vsize)) * 1000)
 
     def add_input(
@@ -1916,10 +2060,10 @@ class BaseTransaction(ABC):
 
         if index_n is None:
             index_n = len(self.inputs)
-        sequence_int: int = sequence
-
         if isinstance(sequence, bytes):
-            sequence_int = int.from_bytes(sequence, "little")
+            sequence_int: int = int.from_bytes(sequence, "little")
+        else:
+            sequence_int = sequence
 
         if (
             self.version == b"\x00\x00\x00\x01"
@@ -1946,7 +2090,7 @@ class BaseTransaction(ABC):
             sigs_required=sigs_required,
             sort=sort,
             index_n=index_n,
-            value=value,
+            value=value if value is not None else 0,
             double_spend=double_spend,
             locktime_cltv=locktime_cltv,
             locktime_csv=locktime_csv,
@@ -2028,7 +2172,7 @@ class BaseTransaction(ABC):
                 spent=spent,
                 output_n=output_n,
                 encoding=encoding,
-                spending_txid=spending_txid,
+                spending_txid=spending_txid if spending_txid is not None else "",
                 spending_index_n=spending_index_n,
                 strict=strict,
                 network=self.network.name,
@@ -2147,7 +2291,8 @@ class BaseTransaction(ABC):
             self.fee_per_kb = self.network.fee_max
         if not self.vsize:
             self.estimate_size()
-        fee: int = int(self.vsize / 1000.0 * self.fee_per_kb)
+        _vsize: int = self.vsize if self.vsize else 1
+        fee: int = int(_vsize / 1000.0 * self.fee_per_kb)
         return fee
 
     def update_totals(self) -> None:
@@ -2385,7 +2530,9 @@ class FluxTransaction(BaseTransaction):
         raw_len: int = pos_end - pos_start
         rawtx.seek(pos_start)
         raw_bytes = rawtx.read(raw_len)
-        txid: str = double_sha256(raw_bytes)[::-1].hex()
+        _txhash: bytes | str = double_sha256(raw_bytes)
+        _txhash_bytes: bytes = _txhash if isinstance(_txhash, bytes) else bytes.fromhex(_txhash)
+        txid: str = _txhash_bytes[::-1].hex()
 
         # Convert TxIn/TxOut to Input/Output objects
         parsed_inputs: list[Input] = []
@@ -2409,10 +2556,11 @@ class FluxTransaction(BaseTransaction):
                 strict=strict,
             ))
 
+        _net_str: str = network if isinstance(network, str) else network.name
         t: FluxTransaction = FluxTransaction(
             inputs=parsed_inputs,
             outputs=parsed_outputs,
-            network=network,
+            network=_net_str,
             version=version,
             locktime=locktime,
             expiry_height=expiry_height,
@@ -2424,18 +2572,62 @@ class FluxTransaction(BaseTransaction):
 
     def __init__(
         self,
-        *args: list[Input] | list[Output] | int | str,
+        *,
         version: int | bytes = 4,
         expiry_height: int = 0,
         lock_time: int = 0,
-        **kwargs: list[Input] | list[Output] | int | str | bytes | bool | datetime | None,
+        inputs: list[Input] | None = None,
+        outputs: list[Output] | None = None,
+        locktime: int = 0,
+        network: str = DEFAULT_NETWORK,
+        fee: int | None = None,
+        fee_per_kb: int | None = None,
+        size: int | None = None,
+        txid: str = "",
+        txhash: str = "",
+        date: datetime | None = None,
+        confirmations: int | None = None,
+        block_height: int | None = None,
+        block_hash: str | None = None,
+        input_total: int = 0,
+        output_total: int = 0,
+        rawtx: bytes = b"",
+        status: str = "new",
+        coinbase: bool = False,
+        verified: bool = False,
+        witness_type: str = "legacy",
+        flag: str | None = None,
     ) -> None:
         # so we don't have to modify BaseTransaction
         if isinstance(version, bytes):
             version = int.from_bytes(version, byteorder="big")
 
         self.sapling_tx: SaplingTx = SaplingTx(version, nExpiryHeight=expiry_height)
-        super().__init__(*args, version=version, expiry_height=expiry_height, **kwargs)
+        super().__init__(
+            version=version,
+            expiry_height=expiry_height,
+            inputs=inputs,
+            outputs=outputs,
+            locktime=locktime,
+            network=network,
+            fee=fee,
+            fee_per_kb=fee_per_kb,
+            size=size,
+            txid=txid,
+            txhash=txhash,
+            date=date,
+            confirmations=confirmations,
+            block_height=block_height,
+            block_hash=block_hash,
+            input_total=input_total,
+            output_total=output_total,
+            rawtx=rawtx,
+            status=status,
+            coinbase=coinbase,
+            verified=verified,
+            witness_type=witness_type,
+            flag=flag,
+        )
 
     def __repr__(self) -> str:
         return (
@@ -2477,8 +2669,9 @@ class FluxTransaction(BaseTransaction):
                 )
 
             for output in self.outputs:
+                _script_raw: bytes = output.script.raw if output.script is not None else b""
                 self.sapling_tx.vout.append(
-                    TxOut(output.value, FluxScript.from_bytes(output.script.raw))
+                    TxOut(output.value, FluxScript.from_bytes(_script_raw))
                 )
 
     def signature_hash(

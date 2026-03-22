@@ -169,30 +169,30 @@ def read_config() -> bool:
     data: list[str] = config.read(str(_cfg.config_file))
 
     _cfg.data_dir = Path(
-        _config_get(config, "locations", "data_dir", fallback="~/.fluxwallet")
+        str(_config_get(config, "locations", "data_dir", fallback="~/.fluxwallet"))
     ).expanduser()
 
     _cfg.wallet_dir = Path(
-        _cfg.data_dir, _config_get(config, "locations", "wallet_dir", fallback="data")
+        _cfg.data_dir, str(_config_get(config, "locations", "wallet_dir", fallback="data"))
     )
     _cfg.wallet_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     _cfg.wallet_file = _cfg.wallet_dir / "fluxwallet.fxwl"
     _cfg.cache_dir = _cfg.wallet_dir / "cache"
 
-    _cfg.service_caching_enabled = _config_get(
+    _cfg.service_caching_enabled = bool(_config_get(
         config, "common", "service_caching_enabled", fallback=True, is_boolean=True
-    )
+    ))
 
-    _cfg.enable_logging = _config_get(
+    _cfg.enable_logging = bool(_config_get(
         config, "logs", "enable_fluxwallet_logging", fallback=True, is_boolean=True
-    )
+    ))
     _cfg.log_file = Path(
-        _cfg.data_dir, _config_get(config, "logs", "log_file", fallback="fluxwallet.log")
+        _cfg.data_dir, str(_config_get(config, "logs", "log_file", fallback="fluxwallet.log"))
     )
     _cfg.log_file.parent.mkdir(parents=True, exist_ok=True)
     if _cfg.log_file.exists() and os.name != "nt":
         os.chmod(_cfg.log_file, 0o600)
-    _cfg.loglevel = _config_get(config, "logs", "loglevel", fallback="WARNING")
+    _cfg.loglevel = str(_config_get(config, "logs", "loglevel", fallback="WARNING"))
 
     _cfg.timeout_requests = int(
         _config_get(config, "common", "timeout_requests", fallback=_cfg.timeout_requests)
@@ -207,15 +207,15 @@ def read_config() -> bool:
         _config_get(config, "common", "block_count_cache_time", fallback=_cfg.block_count_cache_time)
     )
 
-    _cfg.default_language = _config_get(
+    _cfg.default_language = str(_config_get(
         config, "common", "default_language", fallback=_cfg.default_language
-    )
-    _cfg.default_network = _config_get(
+    ))
+    _cfg.default_network = str(_config_get(
         config, "common", "default_network", fallback=_cfg.default_network
-    )
-    _cfg.default_witness_type = _config_get(
+    ))
+    _cfg.default_witness_type = str(_config_get(
         config, "common", "default_witness_type", fallback=_cfg.default_witness_type
-    )
+    ))
 
     full_db_test: str | None = os.environ.get("UNITTESTS_FULL_DATABASE_TEST")
     if full_db_test and full_db_test in [1, True, "True", "true", "TRUE"]:
