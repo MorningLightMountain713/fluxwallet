@@ -155,17 +155,12 @@ async def wallet_list():
 @async_command
 async def wallet_create(
     name: Annotated[str, typer.Argument(help="Wallet name")],
-    import_mnemonic: Annotated[bool, typer.Option("--import", "-i", help="Import an existing mnemonic (prompted securely)")] = False,
     network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
 ):
-    """Create a new wallet."""
+    """Create a new wallet with a random key."""
     try:
         await _ensure_encrypted()
-        if import_mnemonic:
-            keys = typer.prompt("Mnemonic seed phrase")
-        else:
-            keys = ""
-        w = await Wallet.create(name, keys=keys, network=network)
+        w = await Wallet.create(name, network=network)
         key = await w.new_key()
 
         console.print(Panel(
@@ -173,6 +168,29 @@ async def wallet_create(
             f"[bold]Network:[/bold] {w.network.name}\n"
             f"[bold]Address:[/bold] {key.address}",
             title="Wallet Created",
+        ))
+    except WalletError as e:
+        _handle_error(e)
+
+
+@wallet_app.command("restore")
+@async_command
+async def wallet_restore(
+    name: Annotated[str, typer.Argument(help="Wallet name")],
+    network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
+):
+    """Restore a wallet from a mnemonic seed phrase."""
+    try:
+        await _ensure_encrypted()
+        mnemonic = typer.prompt("Mnemonic seed phrase")
+        w = await Wallet.create(name, keys=mnemonic, network=network)
+        key = await w.new_key()
+
+        console.print(Panel(
+            f"[bold]Name:[/bold]    {w.name}\n"
+            f"[bold]Network:[/bold] {w.network.name}\n"
+            f"[bold]Address:[/bold] {key.address}",
+            title="Wallet Restored",
         ))
     except WalletError as e:
         _handle_error(e)
@@ -281,10 +299,10 @@ async def wallet_scan(
 @async_command
 async def key_import(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    key: Annotated[str, typer.Argument(help="Private key (WIF) or public key")],
 ):
-    """Import a key into a wallet."""
+    """Import a private key (WIF) or public key into a wallet."""
     try:
+        key = typer.prompt("Key (WIF or public)")
         w = await Wallet.open(wallet)
         wk = await w.import_key(key)
         console.print(f"Imported: {wk.address}")
@@ -553,7 +571,7 @@ async def tx_sweep(
 async def ssp_pair(
     wallet: Annotated[Optional[str], typer.Argument(help="Existing multisig wallet to re-pair")] = None,
     new: Annotated[Optional[str], typer.Option("--new", help="Create new multisig wallet with this name")] = None,
-    import_mnemonic: Annotated[bool, typer.Option("--import", "-i", help="Import an existing mnemonic (prompted securely)")] = False,
+    restore: Annotated[bool, typer.Option("--restore", "-r", help="Restore from existing mnemonic (prompted)")] = False,
     relay: Annotated[str, typer.Option("--relay", help="Relay server URL")] = "relay.sspwallet.io",
 ):
     """Pair or re-pair a wallet with SSP Key."""
@@ -571,8 +589,8 @@ async def ssp_pair(
             if await wallet_exists(new):
                 _handle_error(WalletError(f"Wallet '{new}' already exists"))
 
-            if import_mnemonic:
-                seed_phrase = typer.prompt("Mnemonic seed phrase", hide_input=True)
+            if restore:
+                seed_phrase = typer.prompt("Mnemonic seed phrase")
             else:
                 m = Mnemonic()
                 seed_phrase = m.generate()

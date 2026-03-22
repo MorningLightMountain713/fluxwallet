@@ -34,11 +34,11 @@ Requires Python 3.13+.
 # Generate a mnemonic
 fluxwallet mnemonic
 
-# Create a wallet (random key)
+# Create a new wallet
 fluxwallet wallet create my_wallet
 
-# Create a wallet from existing mnemonic (prompted securely)
-fluxwallet wallet create my_wallet --import
+# Restore a wallet from mnemonic (prompted)
+fluxwallet wallet restore my_wallet
 
 # Check balance
 fluxwallet wallet balance my_wallet
@@ -124,7 +124,7 @@ Auto-unlock priority: stdin > key file > OS keychain.
 
 ```
 fluxwallet
-  wallet list|create|info|rename|delete|balance|scan
+  wallet list|create|restore|info|rename|delete|balance|scan
   key    import|address|list|new
   tx     list|utxos|update|send|sweep
   ssp    pair|info
