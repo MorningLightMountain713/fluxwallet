@@ -30,7 +30,7 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import AsyncGenerator, Callable, Iterator
+from collections.abc import AsyncGenerator, Callable
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
@@ -1247,7 +1247,6 @@ class Cache:
                 raw = txn.get(self.cache._var_key("blockcount", self.network.name))
             if raw is None:
                 return 0
-            import msgpack
             data = self.cache._decrypt(raw)
             return int(data.get("value", 0))
 

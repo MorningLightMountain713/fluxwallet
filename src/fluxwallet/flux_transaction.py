@@ -4,6 +4,7 @@ import struct
 from dataclasses import dataclass
 from hashlib import blake2b
 from io import BytesIO
+from typing import BinaryIO
 
 from fluxwallet.encoding import read_varbyteint
 

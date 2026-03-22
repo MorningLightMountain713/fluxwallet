@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import configparser
-import enum
 import locale
 import os
 import platform
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 

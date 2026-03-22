@@ -20,46 +20,20 @@
 
 from __future__ import annotations
 
-import functools
 import logging
 
 # Do not remove any of the imports below, used by other files
-import os
-import sys
 from logging.handlers import RotatingFileHandler
 
 from fluxwallet.config import (
-    DEFAULT_CACHE_DIR,
-    DEFAULT_LANGUAGE,
-    DEFAULT_NETWORK,
     DEFAULT_WALLET_FILE,
-    DEFAULT_WITNESS_TYPE,
     ENABLE_LOGGING,
     FW_CONFIG_FILE,
     FW_DATA_DIR,
-    FW_INSTALL_DIR,
     FW_LOG_FILE,
     FW_WALLET_DIR,
     LOGLEVEL,
-    MAX_TRANSACTIONS,
-    NETWORK_DENOMINATORS,
-    SCRIPT_TYPES_LOCKING,
-    SCRIPT_TYPES_UNLOCKING,
-    SEQUENCE_ENABLE_LOCKTIME,
-    SEQUENCE_LOCKTIME_GRANULARITY,
-    SEQUENCE_LOCKTIME_MASK,
-    SEQUENCE_LOCKTIME_TYPE_FLAG,
-    SEQUENCE_REPLACE_BY_FEE,
-    SERVICE_CACHING_ENABLED,
-    SERVICE_MAX_ERRORS,
-    SIGNATURE_VERSION_STANDARD,
-    SUPPORTED_ADDRESS_ENCODINGS,
-    TIMEOUT_REQUESTS,
-    TYPE_TEXT,
-    UNITTESTS_FULL_DATABASE_TEST,
     FLUXWALLET_VERSION,
-    WALLET_KEY_STRUCTURES,
-    read_config,
 )
 
 # Initialize logging

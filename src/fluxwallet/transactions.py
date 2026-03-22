@@ -19,24 +19,24 @@ from __future__ import annotations
 #    You should have received a copy of the GNU Affero General Public License
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-import asyncio
-import inspect
 import json
 import math
 import numbers
 import msgpack
 import secrets
-import time
 from abc import ABC, abstractmethod
+from copy import deepcopy
 from datetime import datetime
 from io import BytesIO
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import logging
 
 from fluxwallet.config import (
     DEFAULT_NETWORK,
-    DEFAULT_WITNESS_TYPE,
+    FW_DATA_DIR,
+    SEQUENCE_LOCKTIME_DISABLE_FLAG,
     SEQUENCE_LOCKTIME_MASK,
     SEQUENCE_LOCKTIME_TYPE_FLAG,
     SEQUENCE_REPLACE_BY_FEE,
@@ -67,11 +67,28 @@ from fluxwallet.keys import (
 from fluxwallet.networks import Network
 from fluxwallet.scripts import Script
 from fluxwallet.values import Value, value_to_satoshi
+from fluxwallet.config.opcodes import op
 
 if TYPE_CHECKING:
     from fluxwallet.wallet import GenericTransaction
 
 _logger = logging.getLogger(__name__)
+
+
+def script_add_locktime_cltv(locktime_cltv: int, script: bytes) -> bytes:
+    lockbytes = bytes([op.op_checklocktimeverify, op.op_drop])
+    if script and len(script) > 6:
+        if script[4:6] == lockbytes:
+            return script
+    return varstr(locktime_cltv.to_bytes(4, "little")) + lockbytes + script
+
+
+def script_add_locktime_csv(locktime_csv: int, script: bytes) -> bytes:
+    lockbytes = bytes([op.op_checklocktimeverify, op.op_drop])
+    if script and len(script) > 6:
+        if script[4:6] == lockbytes:
+            return script
+    return varstr(locktime_csv.to_bytes(4, "little")) + lockbytes + script
 
 
 class TransactionError(Exception):
@@ -1237,7 +1254,7 @@ class BaseTransaction(ABC):
         """
         if not isinstance(other, BaseTransaction):
             raise TransactionError(
-                f"Can only compare with other BaseTransaction object"
+                "Can only compare with other BaseTransaction object"
             )
         return self.txid == other.txid
 
@@ -2313,9 +2330,9 @@ class FluxTransaction(BaseTransaction):
         :return Transaction:
         """
 
-        coinbase: bool = False
-        flag: str | None = None
-        witness_type: str = "legacy"
+        _coinbase: bool = False
+        _flag: str | None = None
+        _witness_type: str = "legacy"
 
         raw_bytes: bytes = b""
 
@@ -2332,7 +2349,7 @@ class FluxTransaction(BaseTransaction):
 
         if overwintered:
             version: int = header & 0x7FFFFFFF
-            version_group_id: str = rawtx.read(4)[::-1].hex()
+            _version_group_id: str = rawtx.read(4)[::-1].hex()
 
         else:
             version = header
@@ -2361,8 +2378,8 @@ class FluxTransaction(BaseTransaction):
         locktime: int = int.from_bytes(rawtx.read(4), "little")
         expiry_height: int = int.from_bytes(rawtx.read(4), "little")
         value_balance: bytes = rawtx.read(8)  # should be all zero
-        value_balance_int: int = int.from_bytes(value_balance, "little")
-        sighash: bytes = rawtx.read(4)[:-1]
+        _value_balance_int: int = int.from_bytes(value_balance, "little")
+        _sighash: bytes = rawtx.read(4)[:-1]
 
         pos_end: int = rawtx.tell()
         raw_len: int = pos_end - pos_start
@@ -2467,12 +2484,12 @@ class FluxTransaction(BaseTransaction):
     def signature_hash(
         self, sign_id: int | None = None, hash_type: int = SIGHASH_ALL, witness_type: str | None = None, as_hex: bool = False
     ) -> bytes:
-        if sign_id == None:
+        if sign_id is None:
             return b""
 
         self.sync_tx()
         value: int = self.inputs[sign_id].value if self.inputs else 0
-        n_inputs: int = len(self.inputs)
+        _n_inputs: int = len(self.inputs)
 
         script_code: bytes = self.inputs[sign_id].unlocking_script_unsigned
 

@@ -26,7 +26,6 @@ import hmac
 import json
 import numbers
 import secrets
-import time
 from copy import deepcopy
 from typing import Self
 
@@ -35,15 +34,10 @@ from fluxwallet.config import (
     DEFAULT_NETWORK,
     DEFAULT_WITNESS_TYPE,
     SIGHASH_ALL,
-    SUPPORTED_ADDRESS_ENCODINGS,
     TYPE_TEXT,
     WALLET_KEY_STRUCTURES,
 )
 from fluxwallet.config.secp256k1 import (
-    secp256k1_Gx,
-    secp256k1_Gy,
-    secp256k1_a,
-    secp256k1_b,
     secp256k1_n,
     secp256k1_p,
 )
@@ -250,7 +244,7 @@ def get_key_format(key: str | int | bytes, is_private: bool | None = None) -> di
         key_format = "hex"
         if is_private is None:
             is_private = True
-    elif len(key) == 66 and key[-2:] in ["01"] and not (is_private is False):
+    elif len(key) == 66 and key[-2:] in ["01"] and is_private is not False:
         key_format = "hex_compressed"
         is_private = True
     elif len(key) == 58 and key[:2] == "6P":

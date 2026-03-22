@@ -26,7 +26,7 @@ from rich.table import Table
 
 from fluxwallet.config import DEFAULT_WALLET_FILE
 from fluxwallet.wallet import Wallet, WalletError
-from fluxwallet.wallet.core import _get_store, _save_store
+from fluxwallet.wallet.core import _get_store
 from fluxwallet.wallet_file import change_password as _change_wallet_password, is_wallet_file
 
 console = Console()
@@ -210,7 +210,7 @@ async def wallet_info(
             f"[bold]Receive:[/bold]   {key.address}"
         )
         if w.ssp_peer_pubkey:
-            info += f"\n[bold]SSP:[/bold]       paired"
+            info += "\n[bold]SSP:[/bold]       paired"
 
         console.print(Panel(info, title=w.name))
     except WalletError as e:
@@ -613,7 +613,7 @@ async def ssp_pair(
         btc_xpub = ssp.xpub_identity()
         identity = ssp.identity_key()
 
-        console.print(Panel(f"Scan with SSP Key (BTC identity)", title="Step 1"))
+        console.print(Panel("Scan with SSP Key (BTC identity)", title="Step 1"))
         _print_qr(btc_xpub)
         console.print(f"Manual: btc:{btc_xpub}", soft_wrap=True)
 
@@ -624,7 +624,7 @@ async def ssp_pair(
         # Step 2: Flux chain sync
         flux_xpub = await ssp.pair_with_key()
 
-        console.print(Panel(f"Switch to Flux in SSP Key, then scan", title="Step 2"))
+        console.print(Panel("Switch to Flux in SSP Key, then scan", title="Step 2"))
         _print_qr(flux_xpub)
         console.print(f"Manual: flux:{flux_xpub}", soft_wrap=True)
         console.print(f"Identity: {identity.address()}")
@@ -692,7 +692,7 @@ async def ssp_info(
                     f"\n[bold]Peer pubkey:[/bold]{w.ssp_peer_pubkey[:16]}..."
                 )
         else:
-            info += f"\n[bold]Paired:[/bold]    no"
+            info += "\n[bold]Paired:[/bold]    no"
 
         console.print(Panel(info, title=f"SSP — {w.name}"))
     except WalletError as e:

@@ -1,1 +1,1 @@
-import fluxwallet.services.runonflux
+import fluxwallet.services.runonflux as runonflux  # noqa: F401 — re-export

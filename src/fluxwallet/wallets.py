@@ -1,18 +1,10 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 
-from fluxwallet.config import DEFAULT_WITNESS_TYPE
 from fluxwallet.keys import (
-    Address,
-    BKeyError,
     HDKey,
-    check_network_and_key,
-    path_expand,
 )
-from fluxwallet.mnemonic import Mnemonic
-from fluxwallet.networks import Network
 from fluxwallet.wallet import Wallet
 
 _logger = logging.getLogger(__name__)
@@ -184,4 +176,3 @@ def normalize_path(path: str) -> str:
     return npath
 
 
-from fluxwallet.wallet.wallet_key import WalletKey

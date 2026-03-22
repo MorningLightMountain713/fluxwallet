@@ -26,7 +26,7 @@ import hashlib
 import logging
 
 from fluxwallet.config import SIGHASH_ALL
-from fluxwallet.config.opcodes import OP_N_CODES, op, opcodenames
+from fluxwallet.config.opcodes import op, opcodenames
 from fluxwallet.encoding import hash160, ripemd160
 from fluxwallet.keys import Key, Signature
 

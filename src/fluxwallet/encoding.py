@@ -28,18 +28,16 @@ from copy import deepcopy
 from io import BytesIO
 
 import logging
-
-from fluxwallet.config import TYPE_TEXT
-
-_logger: logging.Logger = logging.getLogger(__name__)
-
-
 import secrets as _secrets
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.ciphers import Cipher as AESCipher
 from cryptography.hazmat.primitives.ciphers import algorithms, modes
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt as ScryptKDF
+
+from fluxwallet.config import TYPE_TEXT
+
+_logger: logging.Logger = logging.getLogger(__name__)
 
 
 class EncodingError(Exception):

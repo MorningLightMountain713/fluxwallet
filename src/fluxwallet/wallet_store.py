@@ -12,7 +12,7 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from fluxwallet.secure_mem import SecureBuffer, secure_wipe, wipe_all_buffers
+from fluxwallet.secure_mem import secure_wipe
 from fluxwallet.wallet_file import load_wallet, save_wallet
 
 

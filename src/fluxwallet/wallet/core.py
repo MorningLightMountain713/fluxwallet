@@ -5,18 +5,12 @@ import logging
 import msgpack
 import numbers
 import secrets
-import time
 from datetime import datetime
-from asyncio import Queue
-from collections.abc import Iterator
-from concurrent.futures import ProcessPoolExecutor
 from itertools import groupby
 from operator import itemgetter
-from collections.abc import Sequence
 
 from enum import Enum
 
-from dataclasses import dataclass
 
 from pathlib import Path
 
@@ -29,7 +23,6 @@ from fluxwallet.wallet_store import (
     StoredTxOutput,
     StoredWallet,
 )
-from pathlib import Path
 
 from fluxwallet.config import DEFAULT_NETWORK, FW_DATA_DIR, WALLET_KEY_STRUCTURES
 from fluxwallet.encoding import int_to_varbyteint, to_bytes, to_hexstring, varstr
@@ -2955,7 +2948,7 @@ class Wallet:
 
                 wallet_txs = []
                 for tx in txs:
-                    if not tx.txid in self.processed_txids:
+                    if tx.txid not in self.processed_txids:
                         self.processed_txids.add(tx.txid)
 
                         wallet_txs.append(
