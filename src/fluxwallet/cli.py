@@ -246,7 +246,10 @@ async def wallet_info(
         z_addr_line = ""
         try:
             z_addr = await _get_z_address(w.name)
-            z_addr_line = f"\n[bold]z-address:[/bold] {z_addr}"
+            # Truncate to fit panel (width - borders - label)
+            max_addr = console.width - 17
+            display = z_addr if len(z_addr) <= max_addr else z_addr[:max_addr - 1] + "…"
+            z_addr_line = f"\n[bold]z-address:[/bold] {display}"
         except ValueError:
             pass
 
