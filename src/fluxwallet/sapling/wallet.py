@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from fluxwallet.encoding import addr_base58_to_pubkeyhash
 from fluxwallet.sapling import fluxwallet_sapling, require_sapling
 from fluxwallet.sapling.keys import SaplingPaymentAddress, SaplingSpendingKey
 from fluxwallet.sapling.notes import SaplingNote
@@ -229,8 +230,6 @@ class ShieldedWallet:
 
         Spends shielded notes and sends to a transparent address.
         """
-        from fluxwallet.encoding import addr_base58_to_pubkeyhash
-
         _ensure_params_loaded()
 
         total_needed = value + fee

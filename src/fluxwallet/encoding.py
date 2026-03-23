@@ -179,6 +179,23 @@ def pubkeyhash_to_addr_bech32(pubkeyhash: str | bytes, prefix: str = "bc", witve
     )
 
 
+def bech32_encode(hrp: str, data: bytes) -> str:
+    """Encode raw bytes as a Bech32 string with the given human-readable prefix.
+
+    Used for Sapling addresses (hrp="za"), viewing keys, etc.
+    Unlike segwit bech32, this does not prepend a witness version byte.
+    """
+    converted = convertbits(list(data), 8, 5)
+    if converted is None:
+        raise EncodingError("Error converting data to 5-bit groups")
+
+    hrp_expanded: list[int] = [ord(x) >> 5 for x in hrp] + [0] + [ord(x) & 31 for x in hrp]
+    polymod: int = _bech32_polymod(hrp_expanded + converted + [0, 0, 0, 0, 0, 0]) ^ 1
+    checksum: list[int] = [(polymod >> 5 * (5 - i)) & 31 for i in range(6)]
+
+    return hrp + "1" + _array_to_codestring(converted, "bech32") + _array_to_codestring(checksum, "bech32")
+
+
 def normalize_var(var: str | bytes | int | list[int] | list[bytes], base: int = 256) -> bytes | int | list[int] | list[bytes]:
     """
     For Python 2 convert variable to string

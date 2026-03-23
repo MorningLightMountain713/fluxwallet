@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fluxwallet_sapling
 
+from fluxwallet.encoding import bech32_encode
 from fluxwallet.sapling import require_sapling
 
 
@@ -118,8 +119,7 @@ class SaplingPaymentAddress:
         return self._addr
 
     def __str__(self) -> str:
-        # TODO: Bech32 encoding
-        return self._addr.hex()
+        return bech32_encode("za", self._addr)
 
     def __repr__(self) -> str:
         return f"SaplingPaymentAddress({self._addr.hex()[:16]}...)"
