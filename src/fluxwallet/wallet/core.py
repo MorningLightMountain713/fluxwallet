@@ -327,6 +327,330 @@ class Wallet:
         return wallet
 
     @classmethod
+    async def from_mnemonic(
+        cls,
+        name: str,
+        mnemonic: str,
+        *,
+        password: str = "",
+        network: str = DEFAULT_NETWORK,
+        account_id: int = 0,
+        purpose: int = 0,
+        witness_type: str = DEFAULT_WITNESS_TYPE,
+        encoding: str | None = None,
+        key_path: list[str] | str | None = None,
+    ) -> Wallet:
+        """Create wallet from a BIP39 mnemonic seed phrase.
+
+        :param name: Unique name of this Wallet
+        :type name: str
+        :param mnemonic: BIP39 mnemonic seed phrase
+        :type mnemonic: str
+        :param password: Optional passphrase to protect mnemonic
+        :type password: str
+        :param network: Network name, default is DEFAULT_NETWORK
+        :type network: str
+        :param account_id: Account ID, default is 0
+        :type account_id: int
+        :param purpose: BIP43 purpose field
+        :type purpose: int
+        :param witness_type: Specify witness type
+        :type witness_type: str
+        :param encoding: Encoding used for address generation
+        :type encoding: str
+        :param key_path: Key path for wallet
+        :type key_path: list, str
+
+        :return Wallet:
+        """
+        if not encoding:
+            encoding = get_encoding_from_witness(witness_type)
+        if not key_path:
+            ks = [
+                k
+                for k in WALLET_KEY_STRUCTURES
+                if k["witness_type"] == witness_type
+                and k["multisig"] is False
+                and k["purpose"] is not None
+            ]
+            if ks:
+                if not purpose:
+                    ks_purpose = ks[0]["purpose"]
+                    purpose = int(ks_purpose) if isinstance(ks_purpose, (int, str)) else 0
+                if not encoding:
+                    encoding = str(ks[0]["encoding"]) if ks[0]["encoding"] else None
+                kp_val = ks[0]["key_path"]
+                key_path = kp_val if isinstance(kp_val, (list, str)) else None
+        if not encoding:
+            encoding = get_encoding_from_witness(witness_type)
+        key = HDKey.from_seed(Mnemonic().to_seed(mnemonic, password), network=network)
+        return await cls._create(
+            name, key=key, owner="", network=network, account_id=account_id,
+            purpose=purpose, scheme="bip32", parent_id=None, sort_keys=True,
+            witness_type=witness_type, encoding=encoding,
+            multisig=False, sigs_required=1, cosigner_id=None,
+            key_path=key_path, db_uri=None,
+        )
+
+    @classmethod
+    async def from_key(
+        cls,
+        name: str,
+        key: HDKey,
+        *,
+        network: str | None = None,
+        account_id: int = 0,
+        purpose: int = 0,
+        scheme: str = "bip32",
+        witness_type: str | None = None,
+        encoding: str | None = None,
+        key_path: list[str] | str | None = None,
+    ) -> Wallet:
+        """Create wallet from an existing HDKey.
+
+        :param name: Unique name of this Wallet
+        :type name: str
+        :param key: HDKey to use for this wallet
+        :type key: HDKey
+        :param network: Network name, use key's network if not specified
+        :type network: str
+        :param account_id: Account ID, default is 0
+        :type account_id: int
+        :param purpose: BIP43 purpose field
+        :type purpose: int
+        :param scheme: Key structure type, i.e. BIP32 or single
+        :type scheme: str
+        :param witness_type: Specify witness type
+        :type witness_type: str
+        :param encoding: Encoding used for address generation
+        :type encoding: str
+        :param key_path: Key path for wallet
+        :type key_path: list, str
+
+        :return Wallet:
+        """
+        if network is None:
+            network = key.network.name if is_network(key.network) else DEFAULT_NETWORK
+        if witness_type is None:
+            witness_type = key.witness_type or DEFAULT_WITNESS_TYPE
+        multisig = False
+        if not key_path:
+            if scheme == "single":
+                key_path = ["m"]
+                purpose = 0
+            else:
+                ks = [
+                    k
+                    for k in WALLET_KEY_STRUCTURES
+                    if k["witness_type"] == witness_type
+                    and k["multisig"] == multisig
+                    and k["purpose"] is not None
+                ]
+                if len(ks) > 1:
+                    raise WalletError(
+                        "Please check definitions in WALLET_KEY_STRUCTURES. Multiple options found for "
+                        "witness_type - multisig combination"
+                    )
+                if ks and not purpose:
+                    ks_purpose = ks[0]["purpose"]
+                    purpose = int(ks_purpose) if isinstance(ks_purpose, (int, str)) else 0
+                if ks and not encoding:
+                    encoding = str(ks[0]["encoding"]) if ks[0]["encoding"] else None
+                kp_val = ks[0]["key_path"]
+                key_path = kp_val if isinstance(kp_val, (list, str)) else None
+        else:
+            if purpose is None:
+                purpose = 0
+        if not encoding:
+            encoding = get_encoding_from_witness(witness_type)
+        return await cls._create(
+            name, key=key, owner="", network=network, account_id=account_id,
+            purpose=purpose, scheme=scheme, parent_id=None, sort_keys=True,
+            witness_type=witness_type, encoding=encoding,
+            multisig=False, sigs_required=1, cosigner_id=None,
+            key_path=key_path, db_uri=None,
+        )
+
+    @classmethod
+    async def from_multisig(
+        cls,
+        name: str,
+        keys: list[HDKey | Address],
+        sigs_required: int,
+        *,
+        owner: str = "",
+        network: str | None = None,
+        account_id: int = 0,
+        purpose: int = 0,
+        sort_keys: bool = True,
+        witness_type: str = DEFAULT_WITNESS_TYPE,
+        encoding: str | None = None,
+        cosigner_id: int | None = None,
+        key_path: list[str] | str | None = None,
+    ) -> Wallet:
+        """Create multisig wallet from a list of HDKeys.
+
+        :param name: Unique name of this Wallet
+        :type name: str
+        :param keys: List of HDKeys for multisig cosigners
+        :type keys: list[HDKey | Address]
+        :param sigs_required: Number of signatures required
+        :type sigs_required: int
+        :param owner: Wallet owner for your own reference
+        :type owner: str
+        :param network: Network name, use first key's network if not specified
+        :type network: str
+        :param account_id: Account ID, default is 0
+        :type account_id: int
+        :param purpose: BIP43 purpose field
+        :type purpose: int
+        :param sort_keys: Sort keys according to BIP45 standard
+        :type sort_keys: bool
+        :param witness_type: Specify witness type
+        :type witness_type: str
+        :param encoding: Encoding used for address generation
+        :type encoding: str
+        :param cosigner_id: Cosigner ID
+        :type cosigner_id: int
+        :param key_path: Key path for multisig wallet
+        :type key_path: list, str
+
+        :return Wallet:
+        """
+        if not keys or len(keys) < 2:
+            raise WalletError("Multisig wallet requires at least 2 keys")
+        if sigs_required > len(keys):
+            raise WalletError(
+                "Number of keys required to sign is greater then number of keys provided"
+            )
+        if len(keys) > 15:
+            raise WalletError(
+                "Redeemscripts with more then 15 keys are non-standard and could result in "
+                "locked up funds"
+            )
+
+        # Resolve network from keys if not specified
+        if network is None:
+            for k in keys:
+                if is_hdkey(k) or isinstance(k, Address):
+                    network = k.network.name if is_network(k.network) else None
+                    if network:
+                        break
+        if network is None:
+            network = DEFAULT_NETWORK
+
+        if not key_path:
+            ks = [
+                k
+                for k in WALLET_KEY_STRUCTURES
+                if k["witness_type"] == witness_type
+                and k["multisig"] is True
+                and k["purpose"] is not None
+            ]
+            if len(ks) > 1:
+                raise WalletError(
+                    "Please check definitions in WALLET_KEY_STRUCTURES. Multiple options found for "
+                    "witness_type - multisig combination"
+                )
+            if ks and not purpose:
+                ks_purpose = ks[0]["purpose"]
+                purpose = int(ks_purpose) if isinstance(ks_purpose, (int, str)) else 0
+            if ks and not encoding:
+                encoding = str(ks[0]["encoding"]) if ks[0]["encoding"] else None
+            kp_val = ks[0]["key_path"]
+            key_path = kp_val if isinstance(kp_val, (list, str)) else None
+        else:
+            if purpose is None:
+                purpose = 0
+        if not encoding:
+            encoding = get_encoding_from_witness(witness_type)
+
+        hdkey_list = list(keys)
+        if sort_keys:
+            hdkey_list.sort(key=lambda x: x.public_byte)
+
+        cos_prv_lst = [hdkey_list.index(cw) for cw in hdkey_list if is_hdkey(cw) and cw.is_private]
+        if cosigner_id is None:
+            if not cos_prv_lst:
+                raise WalletError(
+                    "This wallet does not contain any private keys, please specify cosigner_id for "
+                    "this wallet"
+                )
+            elif len(cos_prv_lst) > 1:
+                raise WalletError(
+                    "This wallet contains more then 1 private key, please specify "
+                    "cosigner_id for this wallet"
+                )
+            cosigner_id = 0 if not cos_prv_lst else cos_prv_lst[0]
+
+        cos_key = hdkey_list[cosigner_id]
+        main_key_path = key_path
+        if is_hdkey(cos_key) and cos_key.key_type == "single":
+            main_key_path = "m"
+
+        # Create the parent multisig wallet (no key material, just the shell)
+        hdpm = await cls._create(
+            name,
+            "",
+            owner=owner,
+            network=network,
+            account_id=account_id,
+            purpose=purpose,
+            scheme="bip32",
+            parent_id=None,
+            sort_keys=sort_keys,
+            witness_type=witness_type,
+            encoding=encoding,
+            multisig=True,
+            sigs_required=sigs_required,
+            cosigner_id=cosigner_id,
+            key_path=main_key_path,
+            db_uri=None,
+        )
+
+        # Create cosigner child wallets
+        wlt_cos_id = 0
+        for cokey in hdkey_list:
+            if hdpm.network.name != cokey.network.name:
+                cokey_label = cokey.wif(is_private=False) if is_hdkey(cokey) else str(cokey)
+                raise WalletError(
+                    "Network for key %s (%s) is different then network specified: %s/%s"
+                    % (
+                        cokey_label,
+                        cokey.network.name,
+                        network,
+                        hdpm.network.name,
+                    )
+                )
+            co_scheme = "bip32"
+            wn = name + "-cosigner-%d" % wlt_cos_id
+            c_key_path = key_path
+            if is_hdkey(cokey) and cokey.key_type == "single":
+                co_scheme = "single"
+                c_key_path = ["m"]
+            w = await cls._create(
+                name=wn,
+                key=cokey,
+                owner=owner,
+                network=network,
+                account_id=account_id,
+                purpose=hdpm.purpose,
+                scheme=co_scheme,
+                parent_id=hdpm.wallet_id,
+                sort_keys=sort_keys,
+                witness_type=hdpm.witness_type,
+                encoding=encoding,
+                multisig=True,
+                sigs_required=None,
+                cosigner_id=wlt_cos_id,
+                key_path=c_key_path,
+                db_uri=None,
+            )
+            hdpm.cosigner.append(w)
+            wlt_cos_id += 1
+        return hdpm
+
+    @classmethod
     async def create(
         cls,
         name: str,
@@ -346,8 +670,10 @@ class Wallet:
         key_path: list[str] | str | None = None,
         db_uri: str | None = None,
     ) -> Wallet:
-        """
-        Create Wallet and insert in store. Generate masterkey or import key when specified.
+        """Create wallet. Prefer from_mnemonic/from_key/from_multisig for typed APIs.
+
+        This method accepts the union type ``GenericKeyType`` for backwards
+        compatibility and dispatches to the appropriate typed classmethod.
 
         :param name: Unique name of this Wallet
         :type name: str
@@ -403,6 +729,8 @@ class Wallet:
             raise WalletError(
                 "Wallet name '%s' invalid, please include letter characters" % name
             )
+
+        # --- Multisig path: resolve keys and delegate to from_multisig ---
         if multisig:
             if password:
                 raise WalletError("Password protected multisig wallets not supported")
@@ -414,101 +742,73 @@ class Wallet:
                 raise WalletError("Multisig wallets require a list of keys")
             if sigs_required is None:
                 sigs_required = len(keys)
-            if sigs_required > len(keys):
-                raise WalletError(
-                    "Number of keys required to sign is greater then number of keys provided"
-                )
-            keys_iter: list[str | bytes | int | HDKey | WalletKey | None] = [k for k in keys]
-        elif not isinstance(keys, list):
-            keys_iter = [keys]
-        else:
-            keys_iter = list(keys)
-        if len(keys_iter) > 15:
-            raise WalletError(
-                "Redeemscripts with more then 15 keys are non-standard and could result in "
-                "locked up funds"
-            )
 
-        hdkey_list: list[HDKey | Address] = []
-        if sort_keys:
-            keys_iter.sort(key=lambda x: ("0" if is_hdkey(x) else "1"))
-
-        for key in keys_iter:
-            if is_hdkey(key):
-                if network and network != key.network.name:
-                    raise WalletError(
-                        "Network from key (%s) is different then specified network (%s)"
-                        % (key.network.name, network)
-                    )
-                network = key.network.name
-                if witness_type is None:
-                    witness_type = key.witness_type
-            elif key:
-                if isinstance(key, str) and len(key.split(" ")) > 1:
-                    if not network:
+            # Resolve raw keys into HDKey | Address
+            hdkey_list: list[HDKey | Address] = []
+            for key in keys:
+                if is_hdkey(key):
+                    if network and network != key.network.name:
                         raise WalletError(
-                            "Please specify network when using passphrase to create a key"
+                            "Network from key (%s) is different then specified network (%s)"
+                            % (key.network.name, network)
                         )
-                    key = HDKey.from_seed(
-                        Mnemonic().to_seed(key, password), network=network
-                    )
-                else:
-                    try:
-                        if is_wallet_key(key):
-                            k_result = key.key()
-                            key = k_result if k_result is not None else HDKey(key.wif) if key.wif else None
-                        else:
-                            key = HDKey(key, password=password, network=network)
-                    except BKeyError:
-                        try:
-                            scheme = "single"
-                            key = Address.parse(str(key), encoding=encoding, network=network)
-                        except Exception:
-                            raise WalletError("Invalid key or address: %s" % key)
-                    if network is None and isinstance(key, (HDKey, Address)):
-                        network = key.network.name if is_network(key.network) else str(key.network)
-                    if witness_type is None and is_hdkey(key):
+                    network = key.network.name
+                    if witness_type is None:
                         witness_type = key.witness_type
-            if isinstance(key, (HDKey, Address)):
-                hdkey_list.append(key)
+                    hdkey_list.append(key)
+                elif key:
+                    if isinstance(key, str) and len(key.split(" ")) > 1:
+                        if not network:
+                            raise WalletError(
+                                "Please specify network when using passphrase to create a key"
+                            )
+                        hdkey_list.append(
+                            HDKey.from_seed(Mnemonic().to_seed(key, password), network=network)
+                        )
+                    else:
+                        try:
+                            if is_wallet_key(key):
+                                k_result = key.key()
+                                resolved = k_result if k_result is not None else HDKey(key.wif) if key.wif else None
+                            else:
+                                resolved = HDKey(key, password=password, network=network)
+                        except BKeyError:
+                            try:
+                                resolved = Address.parse(str(key), encoding=encoding, network=network)
+                            except Exception:
+                                raise WalletError("Invalid key or address: %s" % key)
+                        if network is None and isinstance(resolved, (HDKey, Address)):
+                            network = resolved.network.name if is_network(resolved.network) else str(resolved.network)
+                        if witness_type is None and is_hdkey(resolved):
+                            witness_type = resolved.witness_type
+                        if isinstance(resolved, (HDKey, Address)):
+                            hdkey_list.append(resolved)
 
-        if network is None:
-            network = DEFAULT_NETWORK
-        if witness_type is None:
-            witness_type = DEFAULT_WITNESS_TYPE
-        if (
-            network in ["dash", "dash_testnet", "dogecoin", "dogecoin_testnet"]
-            and witness_type != "legacy"
-        ):
-            raise WalletError(
-                "Segwit is not supported for %s wallets" % network.capitalize()
-            )
-        elif network in ("dogecoin", "dogecoin_testnet") and witness_type not in (
-            "legacy",
-            "p2sh-segwit",
-        ):
-            raise WalletError(
-                "Pure segwit addresses are not supported for Dogecoin wallets. "
-                "Please use p2sh-segwit instead"
+            return await cls.from_multisig(
+                name, hdkey_list, sigs_required,
+                owner=owner, network=network, account_id=account_id,
+                purpose=purpose, sort_keys=sort_keys,
+                witness_type=witness_type or DEFAULT_WITNESS_TYPE,
+                encoding=encoding, cosigner_id=cosigner_id,
+                key_path=key_path,
             )
 
-        if not key_path:
-            if scheme == "single":
-                key_path = ["m"]
-                purpose = 0
-            else:
+        # --- Single key paths ---
+
+        # No keys provided: generate random key
+        if keys is None:
+            resolved_network = network or DEFAULT_NETWORK
+            resolved_wt = witness_type or DEFAULT_WITNESS_TYPE
+            if not encoding:
+                encoding = get_encoding_from_witness(resolved_wt)
+            if not key_path:
                 ks = [
                     k
                     for k in WALLET_KEY_STRUCTURES
-                    if k["witness_type"] == witness_type
-                    and k["multisig"] == multisig
+                    if k["witness_type"] == resolved_wt
+                    and k["multisig"] is False
                     and k["purpose"] is not None
                 ]
-                if len(ks) > 1:
-                    raise WalletError(
-                        "Please check definitions in WALLET_KEY_STRUCTURES. Multiple options found for "
-                        "witness_type - multisig combination"
-                    )
                 if ks and not purpose:
                     ks_purpose = ks[0]["purpose"]
                     purpose = int(ks_purpose) if isinstance(ks_purpose, (int, str)) else 0
@@ -516,97 +816,87 @@ class Wallet:
                     encoding = str(ks[0]["encoding"]) if ks[0]["encoding"] else None
                 kp_val = ks[0]["key_path"]
                 key_path = kp_val if isinstance(kp_val, (list, str)) else None
-        else:
-            if purpose is None:
-                purpose = 0
-        if not encoding:
-            encoding = get_encoding_from_witness(witness_type)
+            if not encoding:
+                encoding = get_encoding_from_witness(resolved_wt)
+            return await cls._create(
+                name, key=HDKey(network=resolved_network), owner=owner,
+                network=resolved_network, account_id=account_id, purpose=purpose,
+                scheme=scheme, parent_id=None, sort_keys=sort_keys,
+                witness_type=resolved_wt, encoding=encoding,
+                multisig=False, sigs_required=1, cosigner_id=None,
+                key_path=key_path, db_uri=db_uri,
+            )
 
-        the_key: HDKey | Address | str = ""
-        if not multisig and hdkey_list:
-            the_key = hdkey_list[0]
-
-        main_key_path = key_path
-        if multisig:
-            if sort_keys:
-                hdkey_list.sort(key=lambda x: x.public_byte)
-            cos_prv_lst = [hdkey_list.index(cw) for cw in hdkey_list if is_hdkey(cw) and cw.is_private]
-            if cosigner_id is None:
-                if not cos_prv_lst:
-                    raise WalletError(
-                        "This wallet does not contain any private keys, please specify cosigner_id for "
-                        "this wallet"
-                    )
-                elif len(cos_prv_lst) > 1:
-                    raise WalletError(
-                        "This wallet contains more then 1 private key, please specify "
-                        "cosigner_id for this wallet"
-                    )
-                cosigner_id = 0 if not cos_prv_lst else cos_prv_lst[0]
-            cos_key = hdkey_list[cosigner_id]
-            if is_hdkey(cos_key) and cos_key.key_type == "single":
-                main_key_path = "m"
-
-        hdpm = await cls._create(
-            name,
-            the_key,
-            owner=owner,
-            network=network,
-            account_id=account_id,
-            purpose=purpose,
-            scheme=scheme,
-            parent_id=None,
-            sort_keys=sort_keys,
-            witness_type=witness_type,
-            encoding=encoding,
-            multisig=multisig,
-            sigs_required=sigs_required,
-            cosigner_id=cosigner_id,
-            key_path=main_key_path,
-            db_uri=db_uri,
-        )
-
-        if multisig:
-            wlt_cos_id = 0
-            for cokey in hdkey_list:
-                if hdpm.network.name != cokey.network.name:
-                    cokey_label = cokey.wif(is_private=False) if is_hdkey(cokey) else str(cokey)
-                    raise WalletError(
-                        "Network for key %s (%s) is different then network specified: %s/%s"
-                        % (
-                            cokey_label,
-                            cokey.network.name,
-                            network,
-                            hdpm.network.name,
-                        )
-                    )
-                scheme = "bip32"
-                wn = name + "-cosigner-%d" % wlt_cos_id
-                c_key_path = key_path
-                if is_hdkey(cokey) and cokey.key_type == "single":
-                    scheme = "single"
-                    c_key_path = ["m"]
-                w = await cls._create(
-                    name=wn,
-                    key=cokey,
-                    owner=owner,
-                    network=network,
-                    account_id=account_id,
-                    purpose=hdpm.purpose,
-                    scheme=scheme,
-                    parent_id=hdpm.wallet_id,
-                    sort_keys=sort_keys,
-                    witness_type=hdpm.witness_type,
-                    encoding=encoding,
-                    multisig=True,
-                    sigs_required=None,
-                    cosigner_id=wlt_cos_id,
-                    key_path=c_key_path,
-                    db_uri=db_uri,
+        # Mnemonic string (multiple words)
+        if isinstance(keys, str) and len(keys.split(" ")) > 1:
+            if not network:
+                raise WalletError(
+                    "Please specify network when using passphrase to create a key"
                 )
-                hdpm.cosigner.append(w)
-                wlt_cos_id += 1
-        return hdpm
+            return await cls.from_mnemonic(
+                name, keys, password=password, network=network,
+                account_id=account_id, purpose=purpose,
+                witness_type=witness_type or DEFAULT_WITNESS_TYPE,
+                encoding=encoding, key_path=key_path,
+            )
+
+        # Already an HDKey
+        if is_hdkey(keys):
+            if network and network != keys.network.name:
+                raise WalletError(
+                    "Network from key (%s) is different then specified network (%s)"
+                    % (keys.network.name, network)
+                )
+            return await cls.from_key(
+                name, keys, network=network, account_id=account_id,
+                purpose=purpose, scheme=scheme, witness_type=witness_type,
+                encoding=encoding, key_path=key_path,
+            )
+
+        # WalletKey
+        if is_wallet_key(keys):
+            hdk = keys.key()
+            if hdk is None:
+                if keys.wif:
+                    hdk = HDKey(keys.wif, network=network)
+                else:
+                    raise WalletError("WalletKey has no key material")
+            return await cls.from_key(
+                name, hdk, network=network, account_id=account_id,
+                purpose=purpose, scheme=scheme, witness_type=witness_type,
+                encoding=encoding, key_path=key_path,
+            )
+
+        # str / bytes / int -- parse as key or address
+        try:
+            parsed_key = HDKey(keys, password=password, network=network)
+        except BKeyError:
+            try:
+                scheme = "single"
+                parsed_addr = Address.parse(str(keys), encoding=encoding, network=network)
+            except Exception:
+                raise WalletError("Invalid key or address: %s" % keys)
+            # Address-based single key wallet
+            resolved_network = network or (parsed_addr.network.name if is_network(parsed_addr.network) else DEFAULT_NETWORK)
+            resolved_wt = witness_type or DEFAULT_WITNESS_TYPE
+            if not key_path:
+                key_path = ["m"]
+                purpose = 0
+            if not encoding:
+                encoding = get_encoding_from_witness(resolved_wt)
+            return await cls._create(
+                name, key=parsed_addr, owner=owner, network=resolved_network,
+                account_id=account_id, purpose=purpose, scheme="single",
+                parent_id=None, sort_keys=sort_keys, witness_type=resolved_wt,
+                encoding=encoding, multisig=False, sigs_required=1,
+                cosigner_id=None, key_path=key_path, db_uri=db_uri,
+            )
+
+        return await cls.from_key(
+            name, parsed_key, network=network, account_id=account_id,
+            purpose=purpose, scheme=scheme, witness_type=witness_type,
+            encoding=encoding, key_path=key_path,
+        )
 
     @classmethod
     async def open(cls, ident: str | int, db_uri: str | None = None) -> Wallet:

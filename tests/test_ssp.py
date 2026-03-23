@@ -122,13 +122,12 @@ async def test_partial_signing():
     k2 = HDKey(network="flux")
 
     await wallet_delete_if_exists("ssp_test_ms", force=True)
-    ms = await Wallet.create(
+    ms = await Wallet.from_multisig(
         "ssp_test_ms",
-        keys=[k1, k2.public_master_multisig()],
-        sigs_required=2,
+        [k1, k2.public_master_multisig()],
+        2,
         network="flux",
         cosigner_id=0,
-        
     )
     key = await ms.new_key()
 

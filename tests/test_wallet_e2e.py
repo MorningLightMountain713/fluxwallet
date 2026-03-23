@@ -42,12 +42,12 @@ async def test_wallet_create_and_generate_keys():
 
 @pytest.mark.asyncio
 async def test_wallet_from_mnemonic_deterministic():
-    w1 = await Wallet.create("e2e_test_1", keys=KNOWN_MNEMONIC, network="flux")
+    w1 = await Wallet.from_mnemonic("e2e_test_1", KNOWN_MNEMONIC, network="flux")
     k1 = await w1.new_key()
 
     _wmod._mgr.store = WalletStore()
 
-    w2 = await Wallet.create("e2e_test_2", keys=KNOWN_MNEMONIC, network="flux")
+    w2 = await Wallet.from_mnemonic("e2e_test_2", KNOWN_MNEMONIC, network="flux")
     k2 = await w2.new_key()
 
     assert k1.address == k2.address

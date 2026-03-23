@@ -345,10 +345,10 @@ class SSPWallet:
         if await wallet_exists(name):
             raise WalletError(f"Wallet '{name}' already exists")
 
-        ms_wallet = await Wallet.create(
+        ms_wallet = await Wallet.from_multisig(
             name,
-            keys=[self._master_key, self._peer_xpub.public()],
-            sigs_required=2,
+            [self._master_key, self._peer_xpub.public()],
+            2,
             network=network,
             cosigner_id=0,
             key_path=SSP_KEY_PATH,

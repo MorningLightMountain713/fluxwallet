@@ -181,7 +181,7 @@ async def wallet_restore(
     try:
         await _ensure_encrypted()
         mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
-        w = await Wallet.create(name, keys=mnemonic, network=network)
+        w = await Wallet.from_mnemonic(name, mnemonic, network=network)
         key = await w.new_key()
 
         console.print(Panel(
