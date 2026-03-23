@@ -32,7 +32,7 @@ _CONCURRENCY = 10
 
 _BASE58_RE = re.compile(r"^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{25,35}$")
 _TXID_RE = re.compile(r"^[0-9a-fA-F]{64}$")
-_MAX_MONEY = 21_000_000 * 100_000_000
+_MAX_MONEY = 440_000_000 * 100_000_000
 
 
 def _validate_address(address: str) -> None:
