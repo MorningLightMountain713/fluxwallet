@@ -1000,6 +1000,11 @@ async def _open_shielded_wallet(
     from fluxwallet.sapling.wallet import ShieldedWallet
 
     w = await Wallet.open(wallet_name)
+    if w.multisig:
+        raise ValueError(
+            "Shielded transactions are not supported for multisig wallets. "
+            "Sapling uses a single spending key, not M-of-N."
+        )
     sk = await _load_sapling_key(wallet_name)
     store = await _get_store()
     sw_stored = store.get_wallet(name=wallet_name)
