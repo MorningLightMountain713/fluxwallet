@@ -188,8 +188,8 @@ async def wallet_create(
             Panel(
                 f"[bold]Name:[/bold]      {w.name}\n"
                 f"[bold]Network:[/bold]   {w.network.name}\n"
-                f"[bold]Address:[/bold]   {key.address}\n"
-                f"[bold]z-address:[/bold] {await _get_z_address(w.name)}\n"
+                f"[bold]Receive:[/bold]   {key.address}\n"
+                f"[bold]z-receive:[/bold] {await _get_z_address(w.name)}\n"
                 f"[bold]Mnemonic:[/bold]  {mnemonic}",
                 title="Wallet Created",
             )
@@ -214,11 +214,18 @@ async def wallet_restore(
         w = await Wallet.from_mnemonic(name, mnemonic, network=network)
         key = await w.new_key()
 
+        z_line = ""
+        try:
+            z_line = f"\n[bold]z-receive:[/bold] {await _get_z_address(w.name)}"
+        except ValueError:
+            pass
+
         console.print(
             Panel(
-                f"[bold]Name:[/bold]    {w.name}\n"
-                f"[bold]Network:[/bold] {w.network.name}\n"
-                f"[bold]Address:[/bold] {key.address}",
+                f"[bold]Name:[/bold]      {w.name}\n"
+                f"[bold]Network:[/bold]   {w.network.name}\n"
+                f"[bold]Receive:[/bold]   {key.address}"
+                f"{z_line}",
                 title="Wallet Restored",
             )
         )
@@ -1011,7 +1018,7 @@ async def shielded_address(
         console.print(
             Panel(
                 f"[bold]Wallet:[/bold]    {wallet}\n"
-                f"[bold]z-address:[/bold] {z_address}",
+                f"[bold]z-receive:[/bold] {z_address}",
                 title="Shielded Address",
             )
         )
@@ -1039,7 +1046,7 @@ async def shielded_new_address(
         console.print(
             Panel(
                 f"[bold]Wallet:[/bold]       {wallet}\n"
-                f"[bold]z-address:[/bold]    {z_address}\n"
+                f"[bold]z-receive:[/bold]    {z_address}\n"
                 f"[bold]Diversifier:[/bold]  {diversifier}",
                 title="New Shielded Address",
             )
@@ -1261,9 +1268,12 @@ async def shielded_send(
         sk = await _load_sapling_key(wallet)
         sw = ShieldedWallet(sk, explorer)
 
-        dest = SaplingPaymentAddress(bytes.fromhex(address))
+        from fluxwallet.encoding import bech32_decode
+
+        addr_bytes = bech32_decode(address, prefix="za")
+        dest = SaplingPaymentAddress(addr_bytes)
         amt_str = Value.from_satoshi(amount, network="flux").format_unit()
-        typer.confirm(f"Send {amt_str} to {address[:16]}...?", abort=True)
+        typer.confirm(f"Send {amt_str} to {address[:20]}...?", abort=True)
 
         with console.status("Building shielded transaction..."):
             raw_tx = await sw.send(dest, amount, fee=fee, memo=memo.encode())

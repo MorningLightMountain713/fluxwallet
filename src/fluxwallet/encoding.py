@@ -210,6 +210,32 @@ def bech32_encode(hrp: str, data: bytes) -> str:
     )
 
 
+def bech32_decode(addr: str, prefix: str = "za") -> bytes:
+    """Decode a Bech32 string back to raw bytes.
+
+    Validates the checksum and HRP prefix. Returns the payload bytes.
+    """
+    if not addr.startswith(prefix + "1"):
+        raise EncodingError(f"Expected prefix '{prefix}1', got '{addr[:len(prefix) + 1]}'")
+
+    data_str = addr[len(prefix) + 1 :]
+    data = _codestring_to_array(data_str, "bech32")
+
+    hrp_expanded: list[int] = (
+        [ord(x) >> 5 for x in prefix] + [0] + [ord(x) & 31 for x in prefix]
+    )
+    if _bech32_polymod(hrp_expanded + data) != 1:
+        raise EncodingError("Invalid Bech32 checksum")
+
+    # Strip the 6-byte checksum, convert 5-bit back to 8-bit
+    payload_5bit = data[:-6]
+    converted = convertbits(payload_5bit, 5, 8, pad=False)
+    if converted is None:
+        raise EncodingError("Error converting from 5-bit groups")
+
+    return bytes(converted)
+
+
 def normalize_var(
     var: str | bytes | int | list[int] | list[bytes], base: int = 256
 ) -> bytes | int | list[int] | list[bytes]:
