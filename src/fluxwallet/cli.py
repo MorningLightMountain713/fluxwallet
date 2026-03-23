@@ -393,25 +393,35 @@ async def key_list(
         table.add_column("Type")
 
         shown = 0
+        # Sequential counter for z-address display paths
+        z_receive_n = 0
+        z_change_n = 0
+
         for k in keys:
             if k.network_name in AUTH_ONLY_NETWORKS:
                 continue
             if limit and shown >= limit:
                 break
+            # Skip structural keys (master, account, chain nodes, z-master)
             if k.key_type == "sapling":
-                table.add_row(k.path or "", "", "", "z-master")
-                shown += 1
+                continue
+            if k.key_type != "sapling_address" and k.depth is not None and k.depth < 5:
                 continue
             if k.key_type == "sapling_address":
-                key_type = "z-change" if k.change else "z-receive"
+                if k.change:
+                    label = "z-change"
+                    z_change_n += 1
+                    display_path = f"z/1/{z_change_n - 1}"
+                else:
+                    label = "z-receive"
+                    z_receive_n += 1
+                    display_path = f"z/0/{z_receive_n - 1}"
                 table.add_row(
-                    k.path or "", k.address or "", "yes" if k.used else "", key_type
+                    display_path, k.address or "", "yes" if k.used else "", label
                 )
                 shown += 1
                 continue
             key_type = "change" if k.change else "receive"
-            if k.depth is not None and k.depth < 4:
-                key_type = "master" if k.depth == 0 else "account"
             table.add_row(
                 str(k.path) if k.path else "",
                 str(k.address) if k.address else "",
