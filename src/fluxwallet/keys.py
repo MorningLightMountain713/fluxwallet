@@ -20,7 +20,6 @@
 
 from __future__ import annotations
 
-import builtins
 import collections
 import hashlib
 import hmac
@@ -1731,7 +1730,7 @@ class HDKey(Key):
 
         if not encoding and witness_type:
             encoding = get_encoding_from_witness(witness_type)
-        self.script_type: str = script_type_default(witness_type, multisig)
+        self.script_type: str = script_type_default(witness_type, multisig) or "p2pkh"
 
         # if (key and not chain) or (not key and chain):
         #     raise BKeyError("Please specify both key and chain, use import_key attribute "
@@ -2421,7 +2420,7 @@ class HDKey(Key):
         xhex = change_base(ki_x, 10, 16, 64)
         if not isinstance(xhex, str):
             raise BKeyError("Cannot convert child public key x coordinate")
-        secret = builtins.bytes.fromhex(prefix + xhex)
+        secret = bytes.fromhex(prefix + xhex)
         return HDKey(
             key=secret,
             chain=chain,
@@ -2466,19 +2465,19 @@ class Signature(object):
     """
 
     @classmethod
-    def parse(cls, signature: builtins.bytes | str, public_key: HDKey | Key | str | builtins.bytes | None = None) -> Signature | None:
-        if isinstance(signature, builtins.bytes):
+    def parse(cls, signature: bytes | str, public_key: HDKey | Key | str | bytes | None = None) -> Signature | None:
+        if isinstance(signature, bytes):
             return cls.parse_bytes(signature, public_key)
         elif isinstance(signature, str):
             return cls.parse_hex(signature, public_key)
         return None
 
     @classmethod
-    def parse_hex(cls, signature: str, public_key: HDKey | Key | str | builtins.bytes | None = None) -> Signature:
-        return cls.parse_bytes(builtins.bytes.fromhex(signature), public_key)
+    def parse_hex(cls, signature: str, public_key: HDKey | Key | str | bytes | None = None) -> Signature:
+        return cls.parse_bytes(bytes.fromhex(signature), public_key)
 
     @staticmethod
-    def parse_bytes(signature: builtins.bytes, public_key: HDKey | Key | str | builtins.bytes | None = None) -> Signature:
+    def parse_bytes(signature: bytes, public_key: HDKey | Key | str | bytes | None = None) -> Signature:
         """
         Create a signature from signature string with r and s part. Signature length must be 64 bytes or 128
         character hexstring
@@ -2491,14 +2490,14 @@ class Signature(object):
         :return Signature:
         """
 
-        der_signature: str | builtins.bytes = ""
+        der_signature: str | bytes = ""
         hash_type = SIGHASH_ALL
-        sig_data: builtins.bytes | str = signature
+        sig_data: bytes | str = signature
         if len(signature) > 64 and signature.startswith(b"\x30"):
             der_signature = signature[:-1]
             hash_type = int.from_bytes(signature[-1:], "big")
             sig_data = convert_der_sig(signature[:-1], as_hex=False)
-        if not isinstance(sig_data, builtins.bytes):
+        if not isinstance(sig_data, bytes):
             raise BKeyError(
                 "Signature must be bytes after DER conversion"
             )
@@ -2519,7 +2518,7 @@ class Signature(object):
         )
 
     @staticmethod
-    def create(txid: builtins.bytes | str, private: HDKey | Key | str | builtins.bytes, use_rfc6979: bool = True) -> Signature:
+    def create(txid: bytes | str, private: HDKey | Key | str | bytes, use_rfc6979: bool = True) -> Signature:
         """
         Sign a transaction hash and create a signature with provided private key.
 
@@ -2544,10 +2543,10 @@ class Signature(object):
 
         :return Signature:
         """
-        if isinstance(txid, builtins.bytes):
+        if isinstance(txid, bytes):
             txid = txid.hex()
         if len(txid) > 64:
-            txid = double_sha256(builtins.bytes.fromhex(txid), as_hex=True)
+            txid = double_sha256(bytes.fromhex(txid), as_hex=True)
         if not isinstance(txid, str):
             raise BKeyError("Cannot convert txid to hex string")
         if not isinstance(private, (Key, HDKey)):
@@ -2557,7 +2556,7 @@ class Signature(object):
         if secret is None:
             raise BKeyError("No secret key available for signing")
 
-        txid_bytes = builtins.bytes.fromhex(txid)
+        txid_bytes = bytes.fromhex(txid)
         sk = coincurve.PrivateKey(secret.to_bytes(32, "big"))
         sig_der = sk.sign(txid_bytes, hasher=None)
         # Extract r, s from DER-encoded signature
@@ -2575,10 +2574,10 @@ class Signature(object):
         self,
         r: int,
         s: int,
-        txid: builtins.bytes | str | None = None,
-        signature: str | builtins.bytes | None = None,
-        der_signature: str | builtins.bytes | None = None,
-        public_key: HDKey | Key | str | builtins.bytes | None = None,
+        txid: bytes | str | None = None,
+        signature: str | bytes | None = None,
+        der_signature: str | bytes | None = None,
+        public_key: HDKey | Key | str | bytes | None = None,
         hash_type: int = SIGHASH_ALL,
     ) -> None:
         """
@@ -2622,8 +2621,8 @@ class Signature(object):
             )
         self._txid: str | None = None
         self.txid = txid
-        if isinstance(signature, builtins.bytes):
-            self._signature: builtins.bytes = signature
+        if isinstance(signature, bytes):
+            self._signature: bytes = signature
             signature = signature.hex()
         else:
             self._signature = to_bytes(signature) if isinstance(signature, str) else b""
@@ -2632,13 +2631,13 @@ class Signature(object):
         self._public_key: HDKey | Key | None = None
         self.public_key = public_key
         self.hash_type: int = hash_type
-        self.hash_type_byte: builtins.bytes = self.hash_type.to_bytes(1, "big")
-        self.der_signature: str | builtins.bytes = der_signature if der_signature else ""
+        self.hash_type_byte: bytes = self.hash_type.to_bytes(1, "big")
+        self.der_signature: str | bytes = der_signature if der_signature else ""
         if not der_signature:
             self.der_signature = der_encode_sig(self.r, self.s)
 
-        if isinstance(der_signature, (str, builtins.bytes)):
-            self._der_encoded: builtins.bytes = to_bytes(der_signature) + self.hash_type_byte
+        if isinstance(der_signature, (str, bytes)):
+            self._der_encoded: bytes = to_bytes(der_signature) + self.hash_type_byte
         else:
             self._der_encoded = b""
 
@@ -2657,29 +2656,29 @@ class Signature(object):
             return result
         return result.hex()
 
-    def __bytes__(self) -> builtins.bytes:
+    def __bytes__(self) -> bytes:
         result = self.as_der_encoded()
-        if isinstance(result, builtins.bytes):
+        if isinstance(result, bytes):
             return result
-        return builtins.bytes.fromhex(result)
+        return bytes.fromhex(result)
 
-    def __add__(self, other: builtins.bytes) -> builtins.bytes:
-        return builtins.bytes(self) + other
+    def __add__(self, other: bytes) -> bytes:
+        return bytes(self) + other
 
-    def __radd__(self, other: builtins.bytes) -> builtins.bytes:
-        return other + builtins.bytes(self)
+    def __radd__(self, other: bytes) -> bytes:
+        return other + bytes(self)
 
     def __len__(self) -> int:
-        return len(builtins.bytes(self))
+        return len(bytes(self))
 
     @property
     def txid(self) -> str | None:
         return self._txid
 
     @txid.setter
-    def txid(self, value: builtins.bytes | str | None) -> None:
+    def txid(self, value: bytes | str | None) -> None:
         if value is not None:
-            if isinstance(value, builtins.bytes):
+            if isinstance(value, bytes):
                 self._txid = value.hex()
             else:
                 self._txid = value
@@ -2694,10 +2693,10 @@ class Signature(object):
         return self._public_key
 
     @public_key.setter
-    def public_key(self, value: HDKey | Key | str | builtins.bytes | None) -> None:
+    def public_key(self, value: HDKey | Key | str | bytes | None) -> None:
         if value is None:
             return
-        if isinstance(value, builtins.bytes):
+        if isinstance(value, bytes):
             value = HDKey(value)
         if isinstance(value, str):
             value = HDKey(value)
@@ -2720,10 +2719,10 @@ class Signature(object):
         """
         return self.as_bytes().hex()
 
-    def __index__(self) -> builtins.bytes:
+    def __index__(self) -> bytes:
         return self.as_bytes()
 
-    def as_bytes(self) -> builtins.bytes:
+    def as_bytes(self) -> bytes:
         """
         Signature r and s value as single bytes string
 
@@ -2734,14 +2733,12 @@ class Signature(object):
             self._signature = self.r.to_bytes(32, "big") + self.s.to_bytes(32, "big")
         return self._signature
 
-    # Keep bytes() as an alias for backward compatibility
-    bytes = as_bytes
 
     @overload
     def as_der_encoded(self, as_hex: Literal[True], include_hash_type: bool = ...) -> str: ...
     @overload
-    def as_der_encoded(self, as_hex: Literal[False] = ..., include_hash_type: bool = ...) -> builtins.bytes: ...
-    def as_der_encoded(self, as_hex: bool = False, include_hash_type: bool = True) -> builtins.bytes | str:
+    def as_der_encoded(self, as_hex: Literal[False] = ..., include_hash_type: bool = ...) -> bytes: ...
+    def as_der_encoded(self, as_hex: bool = False, include_hash_type: bool = True) -> bytes | str:
         """
         Get DER encoded signature
 
@@ -2764,7 +2761,7 @@ class Signature(object):
                 else der_encode_sig(self.r, self.s)
             )
 
-    def verify(self, txid: builtins.bytes | str | None = None, public_key: HDKey | Key | str | builtins.bytes | None = None) -> bool:
+    def verify(self, txid: bytes | str | None = None, public_key: HDKey | Key | str | bytes | None = None) -> bool:
         """
         Verify this signature. Provide txid or public_key if not already known
 
@@ -2794,7 +2791,7 @@ class Signature(object):
         transaction_to_sign = to_bytes(self.txid)
         if len(transaction_to_sign) != 32:
             transaction_to_sign = double_sha256(transaction_to_sign)
-        if not isinstance(transaction_to_sign, builtins.bytes):
+        if not isinstance(transaction_to_sign, bytes):
             raise BKeyError("Cannot convert transaction to bytes for verification")
 
         # Normalize to low-s for verification (BIP62)

@@ -969,7 +969,7 @@ class Wallet:
 
         self.script_type: str = script_type_default(
             self.witness_type, self.multisig, locking_script=True
-        )
+        ) or "p2pkh"
 
         self.key_path: list[str] = [] if not stored_wallet.key_path else stored_wallet.key_path.split("/")
         self.depth_public_master: int = 0
@@ -2932,11 +2932,11 @@ class Wallet:
                             store.add_transaction(new_tx)
                             tx_record = new_tx
 
-                        script_type = script_type_default(
+                        script_type = (script_type_default(
                             self.witness_type,
                             multisig=self.multisig,
                             locking_script=True,
-                        )
+                        ) or "p2pkh")
                         new_utxo = StoredTxOutput(
                             output_n=int(utxo["output_n"]),
                             value=int(utxo["value"]),

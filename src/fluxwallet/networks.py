@@ -347,7 +347,7 @@ class Network(object):
 
         :return bytes:
         """
-        script_type: str = script_type_default(witness_type, multisig, locking_script=True)
+        script_type: str = script_type_default(witness_type, multisig, locking_script=True) or "p2pkh"
         if script_type == "p2sh" and witness_type in ["p2sh-segwit", "segwit"]:
             script_type = "p2sh_p2wsh" if multisig else "p2sh_p2wpkh"
         if is_private:

@@ -63,7 +63,7 @@ if ENABLE_LOGGING:
     logger.info("Directory for data files: %s" % FW_DATA_DIR)
 
 
-def script_type_default(witness_type=None, multisig=False, locking_script=False):
+def script_type_default(witness_type: str | None = None, multisig: bool = False, locking_script: bool = False) -> str | None:
     """
     Determine default script type for witness type and key type combination.
 
@@ -89,7 +89,7 @@ def script_type_default(witness_type=None, multisig=False, locking_script=False)
         )
 
 
-def get_encoding_from_witness(witness_type=None):
+def get_encoding_from_witness(witness_type: str | None = None) -> str:
     """
     Derive address encoding from witness type. Flux only supports base58.
 

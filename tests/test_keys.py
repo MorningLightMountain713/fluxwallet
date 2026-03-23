@@ -869,7 +869,7 @@ class TestKeysSignatures(unittest.TestCase):
 
         sig = Signature(r, s)
         self.assertEqual(sig.as_der_encoded().hex(), expected_der)
-        self.assertEqual(sig.bytes(), expected_sig_bytes)
+        self.assertEqual(sig.as_bytes(), expected_sig_bytes)
         self.assertEqual(sig.hex(), expected_sig_hex)
 
     def test_signatures_rs_out_of_curve(self):

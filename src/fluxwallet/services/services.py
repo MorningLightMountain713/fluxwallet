@@ -19,11 +19,9 @@
 #
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, TypeVar, runtime_checkable
+from typing import Protocol, TypeVar, runtime_checkable
 from collections.abc import AsyncGenerator, Callable, Coroutine
 
-if TYPE_CHECKING:
-    pass
 
 import asyncio
 import json

@@ -1054,7 +1054,7 @@ class Output(object):
         :param locktime:
         :return:
         """
-        pass
+        raise NotImplementedError("Relative timelocks not yet implemented")
 
     def set_locktime_relative_blocks(self, blocks: int) -> None:
         """

@@ -123,7 +123,7 @@ class WalletKey:
         if not encoding and witness_type:
             encoding = get_encoding_from_witness(witness_type)
 
-        script_type: str = script_type_default(witness_type, multisig)
+        script_type: str = script_type_default(witness_type, multisig) or "p2pkh"
 
         resolved_network: str = network if network is not None else DEFAULT_NETWORK
 
