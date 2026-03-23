@@ -234,8 +234,11 @@ async def wallet_info(
     """Show wallet details, balance, and receive address."""
     try:
         w = await Wallet.open(name)
-        with console.status("Updating from network..."):
-            await w.utxos_update()
+        try:
+            with console.status("Updating from network..."):
+                await w.utxos_update()
+        except Exception:
+            pass
         balance = await w.balance(as_string=True)
         key = await w.get_key()
 
