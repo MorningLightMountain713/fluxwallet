@@ -161,18 +161,23 @@ async def wallet_create(
     name: Annotated[str, typer.Argument(help="Wallet name")],
     network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
 ) -> None:
-    """Create a new wallet with a random key."""
+    """Create a new wallet from a generated mnemonic."""
+    from fluxwallet.mnemonic import Mnemonic
+
     try:
         await _ensure_encrypted()
-        w = await Wallet.create(name, network=network)
+        mnemonic = Mnemonic().generate()
+        w = await Wallet.from_mnemonic(name, mnemonic, network=network)
         key = await w.new_key()
 
         console.print(Panel(
-            f"[bold]Name:[/bold]    {w.name}\n"
-            f"[bold]Network:[/bold] {w.network.name}\n"
-            f"[bold]Address:[/bold] {key.address}",
+            f"[bold]Name:[/bold]     {w.name}\n"
+            f"[bold]Network:[/bold]  {w.network.name}\n"
+            f"[bold]Address:[/bold]  {key.address}\n"
+            f"[bold]Mnemonic:[/bold] {mnemonic}",
             title="Wallet Created",
         ))
+        console.print("[yellow]Write down your mnemonic and store it safely![/yellow]")
     except WalletError as e:
         _handle_error(e)
 
