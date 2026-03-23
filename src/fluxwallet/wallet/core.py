@@ -155,6 +155,51 @@ type GenericKeyType = (
 )
 
 
+def _resolve_single_key(
+    key: str | bytes | int | HDKey | WalletKey,
+    *,
+    password: str = "",
+    network: str | None = None,
+    encoding: str | None = None,
+) -> HDKey | Address:
+    """Convert any single key input to HDKey or Address."""
+    if isinstance(key, HDKey):
+        return key
+    if isinstance(key, WalletKey):
+        hdk = key.key()
+        if hdk is not None:
+            return hdk
+        if key.wif:
+            return HDKey(key.wif, network=network)
+        raise WalletError("WalletKey has no key material")
+    if isinstance(key, str) and len(key.split()) > 1:
+        if not network:
+            raise WalletError("Please specify network when using passphrase to create a key")
+        return HDKey.from_seed(Mnemonic().to_seed(key, password), network=network)
+    try:
+        return HDKey(key, password=password, network=network)
+    except BKeyError:
+        try:
+            return Address.parse(str(key), encoding=encoding, network=network)
+        except Exception:
+            raise WalletError("Invalid key or address: %s" % key)
+
+
+def _resolve_key_list(
+    keys: list[str] | list[bytes] | list[int] | list[HDKey] | list[WalletKey],
+    *,
+    password: str = "",
+    network: str | None = None,
+    encoding: str | None = None,
+) -> list[HDKey | Address]:
+    """Convert a list of any key inputs to list[HDKey | Address]."""
+    result: list[HDKey | Address] = []
+    for k in keys:
+        resolved = _resolve_single_key(k, password=password, network=network, encoding=encoding)
+        result.append(resolved)
+    return result
+
+
 class KeyType(Enum):
     PAYMENT = 0
     CHANGE = 1
@@ -743,46 +788,15 @@ class Wallet:
             if sigs_required is None:
                 sigs_required = len(keys)
 
-            # Resolve raw keys into HDKey | Address
-            hdkey_list: list[HDKey | Address] = []
-            for key in keys:
-                if is_hdkey(key):
-                    if network and network != key.network.name:
-                        raise WalletError(
-                            "Network from key (%s) is different then specified network (%s)"
-                            % (key.network.name, network)
-                        )
-                    network = key.network.name
+            hdkey_list = _resolve_key_list(keys, password=password, network=network, encoding=encoding)
+
+            # Infer network/witness_type from resolved keys
+            for resolved_key in hdkey_list:
+                if isinstance(resolved_key, HDKey):
+                    if network is None:
+                        network = resolved_key.network.name if is_network(resolved_key.network) else DEFAULT_NETWORK
                     if witness_type is None:
-                        witness_type = key.witness_type
-                    hdkey_list.append(key)
-                elif key:
-                    if isinstance(key, str) and len(key.split(" ")) > 1:
-                        if not network:
-                            raise WalletError(
-                                "Please specify network when using passphrase to create a key"
-                            )
-                        hdkey_list.append(
-                            HDKey.from_seed(Mnemonic().to_seed(key, password), network=network)
-                        )
-                    else:
-                        try:
-                            if is_wallet_key(key):
-                                k_result = key.key()
-                                resolved = k_result if k_result is not None else HDKey(key.wif) if key.wif else None
-                            else:
-                                resolved = HDKey(key, password=password, network=network)
-                        except BKeyError:
-                            try:
-                                resolved = Address.parse(str(key), encoding=encoding, network=network)
-                            except Exception:
-                                raise WalletError("Invalid key or address: %s" % key)
-                        if network is None and isinstance(resolved, (HDKey, Address)):
-                            network = resolved.network.name if is_network(resolved.network) else str(resolved.network)
-                        if witness_type is None and is_hdkey(resolved):
-                            witness_type = resolved.witness_type
-                        if isinstance(resolved, (HDKey, Address)):
-                            hdkey_list.append(resolved)
+                        witness_type = resolved_key.witness_type
 
             return await cls.from_multisig(
                 name, hdkey_list, sigs_required,
@@ -840,60 +854,27 @@ class Wallet:
                 encoding=encoding, key_path=key_path,
             )
 
-        # Already an HDKey
-        if is_hdkey(keys):
-            if network and network != keys.network.name:
-                raise WalletError(
-                    "Network from key (%s) is different then specified network (%s)"
-                    % (keys.network.name, network)
-                )
-            return await cls.from_key(
-                name, keys, network=network, account_id=account_id,
-                purpose=purpose, scheme=scheme, witness_type=witness_type,
-                encoding=encoding, key_path=key_path,
-            )
+        # At this point keys is str | bytes | int | HDKey | WalletKey (lists already handled above)
+        single_key: HDKey | Address = _resolve_single_key(keys, password=password, network=network, encoding=encoding)
 
-        # WalletKey
-        if is_wallet_key(keys):
-            hdk = keys.key()
-            if hdk is None:
-                if keys.wif:
-                    hdk = HDKey(keys.wif, network=network)
-                else:
-                    raise WalletError("WalletKey has no key material")
-            return await cls.from_key(
-                name, hdk, network=network, account_id=account_id,
-                purpose=purpose, scheme=scheme, witness_type=witness_type,
-                encoding=encoding, key_path=key_path,
-            )
-
-        # str / bytes / int -- parse as key or address
-        try:
-            parsed_key = HDKey(keys, password=password, network=network)
-        except BKeyError:
-            try:
-                scheme = "single"
-                parsed_addr = Address.parse(str(keys), encoding=encoding, network=network)
-            except Exception:
-                raise WalletError("Invalid key or address: %s" % keys)
+        if isinstance(single_key, Address):
             # Address-based single key wallet
-            resolved_network = network or (parsed_addr.network.name if is_network(parsed_addr.network) else DEFAULT_NETWORK)
+            resolved_network = network or (single_key.network.name if is_network(single_key.network) else DEFAULT_NETWORK)
             resolved_wt = witness_type or DEFAULT_WITNESS_TYPE
-            if not key_path:
-                key_path = ["m"]
-                purpose = 0
             if not encoding:
                 encoding = get_encoding_from_witness(resolved_wt)
             return await cls._create(
-                name, key=parsed_addr, owner=owner, network=resolved_network,
-                account_id=account_id, purpose=purpose, scheme="single",
-                parent_id=None, sort_keys=sort_keys, witness_type=resolved_wt,
-                encoding=encoding, multisig=False, sigs_required=1,
-                cosigner_id=None, key_path=key_path, db_uri=db_uri,
+                name, key=single_key, owner=owner,
+                network=resolved_network, account_id=account_id, purpose=purpose,
+                scheme="single", parent_id=None, sort_keys=sort_keys,
+                witness_type=resolved_wt, encoding=encoding,
+                multisig=False, sigs_required=1, cosigner_id=None,
+                key_path=key_path or ["m"], db_uri=db_uri,
             )
 
+        # single_key is HDKey
         return await cls.from_key(
-            name, parsed_key, network=network, account_id=account_id,
+            name, single_key, network=network, account_id=account_id,
             purpose=purpose, scheme=scheme, witness_type=witness_type,
             encoding=encoding, key_path=key_path,
         )
