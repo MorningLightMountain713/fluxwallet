@@ -15,7 +15,9 @@ class _ShieldedSpend(Protocol):
     nullifier: bytes
     rk: bytes
     proof: bytes
+
     def __bytes__(self) -> bytes: ...
+
 
 MAX_MONEY: int = 440_000_000 * 100_000_000
 TX_EXPIRY_HEIGHT_THRESHOLD: int = 500000000
@@ -63,12 +65,11 @@ def write_compact_size(n: int, allow_u64: bool = False) -> bytes:
         raise ValueError("Compact size exceeds maximum")
     if n < 253:
         return struct.pack("B", n)
-    elif n <= 0xFFFF:
+    if n <= 0xFFFF:
         return struct.pack("B", 253) + struct.pack("<H", n)
-    elif n <= 0xFFFFFFFF:
+    if n <= 0xFFFFFFFF:
         return struct.pack("B", 254) + struct.pack("<I", n)
-    else:
-        return struct.pack("B", 255) + struct.pack("<Q", n)
+    return struct.pack("B", 255) + struct.pack("<Q", n)
 
 
 @dataclass
@@ -214,9 +215,15 @@ class SaplingTx:
         else:
             raise Exception(f"Version: {version} not supported for SaplingTx")
 
-        if version == OVERWINTER_TX_VERSION and self.nVersionGroupId != OVERWINTER_VERSION_GROUP_ID:
+        if (
+            version == OVERWINTER_TX_VERSION
+            and self.nVersionGroupId != OVERWINTER_VERSION_GROUP_ID
+        ):
             raise ValueError("Version group ID mismatch for Overwinter")
-        if version == SAPLING_TX_VERSION and self.nVersionGroupId != SAPLING_VERSION_GROUP_ID:
+        if (
+            version == SAPLING_TX_VERSION
+            and self.nVersionGroupId != SAPLING_VERSION_GROUP_ID
+        ):
             raise ValueError("Version group ID mismatch for Sapling")
 
         self.vin = list(vin) if vin else []
@@ -224,15 +231,21 @@ class SaplingTx:
 
         self.nLockTime = nLockTime
         if not (0 <= nExpiryHeight < TX_EXPIRY_HEIGHT_THRESHOLD):
-            raise ValueError(f"nExpiryHeight {nExpiryHeight} out of range [0, {TX_EXPIRY_HEIGHT_THRESHOLD})")
+            raise ValueError(
+                f"nExpiryHeight {nExpiryHeight} out of range [0, {TX_EXPIRY_HEIGHT_THRESHOLD})"
+            )
         self.nExpiryHeight = nExpiryHeight
         self.valueBalance = 0
         if self.nVersion >= SAPLING_TX_VERSION:
             if not (-MAX_MONEY <= valuebalance <= MAX_MONEY):
-                raise ValueError(f"valueBalance {valuebalance} out of range [-{MAX_MONEY}, {MAX_MONEY}]")
+                raise ValueError(
+                    f"valueBalance {valuebalance} out of range [-{MAX_MONEY}, {MAX_MONEY}]"
+                )
             self.valueBalance = valuebalance
 
-        self.vShieldedSpends: list[_ShieldedSpend] = list(shielded_spends) if shielded_spends else []
+        self.vShieldedSpends: list[_ShieldedSpend] = (
+            list(shielded_spends) if shielded_spends else []
+        )
         self.vShieldedOutputs = list(shielded_outputs) if shielded_outputs else []
 
         self.vJoinSplit: list[bytes] = []
@@ -381,7 +394,7 @@ class SaplingTx:
 
         if (hash_type & 0x1F) != SIGHASH_SINGLE and (hash_type & 0x1F) != SIGHASH_NONE:
             hashOutputs = self.getHashOutputs()
-        elif (hash_type & 0x1F) == SIGHASH_SINGLE and 0 <= nIn and nIn < len(self.vout):
+        elif (hash_type & 0x1F) == SIGHASH_SINGLE and nIn >= 0 and nIn < len(self.vout):
             digest = blake2b(digest_size=32, person=b"ZcashOutputsHash")
             digest.update(bytes(self.vout[nIn]))
             hashOutputs = digest.digest()

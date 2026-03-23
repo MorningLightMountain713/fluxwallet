@@ -7,11 +7,12 @@ Primary endpoint: explorer.runonflux.io (same backend as SSP wallet).
 from __future__ import annotations
 
 import asyncio
-import collections.abc
+import contextlib
 import logging
 import re
 import ssl
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 import certifi
 import httpx
@@ -20,6 +21,9 @@ import yarl
 from fluxwallet.config import TIMEOUT_REQUESTS
 from fluxwallet.networks import Network
 from fluxwallet.transactions import FluxTransaction, Input, Output
+
+if TYPE_CHECKING:
+    import collections.abc
 
 _logger = logging.getLogger(__name__)
 
@@ -30,7 +34,9 @@ _MAX_RANGE = 500
 # Number of concurrent range requests per round.
 _CONCURRENCY = 10
 
-_BASE58_RE = re.compile(r"^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{25,35}$")
+_BASE58_RE = re.compile(
+    r"^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{25,35}$"
+)
 _TXID_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _MAX_MONEY = 440_000_000 * 100_000_000
 
@@ -121,10 +127,8 @@ class FluxClient:
             return response.json()
         except httpx.HTTPStatusError as e:
             msg = str(e)
-            try:
+            with contextlib.suppress(Exception):
                 msg = e.response.text
-            except Exception:
-                pass
             raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}")
         except httpx.RequestError as e:
             raise ClientError(f"Request failed for {url}: {e}")
@@ -144,17 +148,13 @@ class FluxClient:
             return response.json()
         except httpx.HTTPStatusError as e:
             msg = str(e)
-            try:
+            with contextlib.suppress(Exception):
                 msg = e.response.text
-            except Exception:
-                pass
             raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}")
         except httpx.RequestError as e:
             raise ClientError(f"Request failed for {url}: {e}")
 
-    async def _get_tx_range(
-        self, address: str, start: int, end: int
-    ) -> list[dict]:
+    async def _get_tx_range(self, address: str, start: int, end: int) -> list[dict]:
         """Fetch a range of transactions for an address.
 
         Uses /api/addrs/<addr>/txs?from=X&to=Y which supports ranges up to 500
@@ -189,9 +189,7 @@ class FluxClient:
             raise ClientError("No height in /api/sync response")
         return int(height)
 
-    async def getblock(
-        self, block_hash: str, parse_transactions: bool = False
-    ) -> dict:
+    async def getblock(self, block_hash: str, parse_transactions: bool = False) -> dict:
         """Get block data by hash.
 
         :param block_hash: Block hash
@@ -255,14 +253,16 @@ class FluxClient:
         for u in raw_utxos:
             if not _validate_utxo(u):
                 continue
-            utxos.append({
-                "address": u.get("address", address),
-                "txid": u["txid"],
-                "output_n": u["vout"],
-                "value": u["satoshis"],
-                "script": u.get("scriptPubKey", ""),
-                "confirmations": u.get("confirmations", 0),
-            })
+            utxos.append(
+                {
+                    "address": u.get("address", address),
+                    "txid": u["txid"],
+                    "output_n": u["vout"],
+                    "value": u["satoshis"],
+                    "script": u.get("scriptPubKey", ""),
+                    "confirmations": u.get("confirmations", 0),
+                }
+            )
             if limit and len(utxos) >= limit:
                 break
 
@@ -296,20 +296,24 @@ class FluxClient:
             addr_str = ",".join(batch_addrs)
             raw_utxos_resp = await self._get(f"/addrs/{addr_str}/utxo")
             if not isinstance(raw_utxos_resp, list):
-                raise ClientError(f"Unexpected UTXO response type: {type(raw_utxos_resp)}")
+                raise ClientError(
+                    f"Unexpected UTXO response type: {type(raw_utxos_resp)}"
+                )
             raw_utxos = raw_utxos_resp
 
             for u in raw_utxos:
                 if not _validate_utxo(u):
                     continue
-                utxos.append({
-                    "address": u.get("address", ""),
-                    "txid": u["txid"],
-                    "output_n": u["vout"],
-                    "value": u["satoshis"],
-                    "script": u.get("scriptPubKey", ""),
-                    "confirmations": u.get("confirmations", 0),
-                })
+                utxos.append(
+                    {
+                        "address": u.get("address", ""),
+                        "txid": u["txid"],
+                        "output_n": u["vout"],
+                        "value": u["satoshis"],
+                        "script": u.get("scriptPubKey", ""),
+                        "confirmations": u.get("confirmations", 0),
+                    }
+                )
                 if limit and len(utxos) >= limit:
                     return utxos
 
@@ -448,18 +452,14 @@ class FluxClient:
             async with sem:
                 return await self._get_tx_range(address, start, end)
 
-        pending = [
-            asyncio.create_task(_fetch_window(s, e)) for s, e in windows
-        ]
+        pending = [asyncio.create_task(_fetch_window(s, e)) for s, e in windows]
         total_yielded = 0
 
         for coro in asyncio.as_completed(pending):
             try:
                 result = await coro
             except Exception as e:
-                _logger.warning(
-                    "Failed to fetch tx range for %s: %s", address, e
-                )
+                _logger.warning("Failed to fetch tx range for %s: %s", address, e)
                 continue
 
             batch = [self._parse_tx_data(tx_data) for tx_data in result]
@@ -543,7 +543,9 @@ class FluxClient:
             return str(raw_data.get("rawtx", ""))
         return ""
 
-    async def gettransactions_by_txids(self, txids: list[str]) -> tuple[list[FluxTransaction], list[str]]:
+    async def gettransactions_by_txids(
+        self, txids: list[str]
+    ) -> tuple[list[FluxTransaction], list[str]]:
         """Fetch multiple transactions concurrently.
 
         Returns (successful_transactions, failed_txids) so callers can
@@ -555,7 +557,7 @@ class FluxClient:
         )
         succeeded: list[FluxTransaction] = []
         failed: list[str] = []
-        for txid, result in zip(txids, results):
+        for txid, result in zip(txids, results, strict=False):
             if isinstance(result, BaseException):
                 _logger.warning("Failed to fetch tx %s: %s", txid, result)
                 failed.append(txid)

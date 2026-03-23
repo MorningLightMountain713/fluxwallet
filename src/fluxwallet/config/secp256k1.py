@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - Python Cryptocurrency Library
 #    Parameters secp256k1

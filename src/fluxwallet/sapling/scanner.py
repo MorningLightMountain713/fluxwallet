@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import httpx
 
 from fluxwallet.sapling import require_sapling
-from fluxwallet.sapling.keys import SaplingIncomingViewingKey
 from fluxwallet.sapling.notes import SaplingNote
+
+if TYPE_CHECKING:
+    from fluxwallet.sapling.keys import SaplingIncomingViewingKey
 
 
 class SaplingScanner:

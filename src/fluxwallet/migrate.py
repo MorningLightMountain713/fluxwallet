@@ -137,7 +137,9 @@ def migrate_sqlite_to_store(db_path: str) -> WalletStore:
             size=t["size"] or 0,
             fee=t["fee"] or 0,
             status=t["status"] or "new",
-            is_complete=bool(t["is_complete"]) if t["is_complete"] is not None else True,
+            is_complete=bool(t["is_complete"])
+            if t["is_complete"] is not None
+            else True,
             input_total=t["input_total"] or 0,
             output_total=t["output_total"] or 0,
             network_name=t["network_name"] or "",
@@ -151,20 +153,24 @@ def migrate_sqlite_to_store(db_path: str) -> WalletStore:
             (t["id"],),
         ).fetchall()
         for inp in input_rows:
-            tx.inputs.append(StoredTxInput(
-                index_n=inp["index_n"],
-                key_id=inp["key_id"],
-                address=inp["address"] or "",
-                witnesses=bytes(inp["witnesses"]) if inp["witnesses"] else None,
-                witness_type=inp["witness_type"] or "legacy",
-                prev_txid=bytes(inp["prev_txid"]) if inp["prev_txid"] else None,
-                output_n=inp["output_n"] or 0,
-                script=bytes(inp["script"]) if inp["script"] else None,
-                script_type=inp["script_type"] or "sig_pubkey",
-                sequence=inp["sequence"] or 0,
-                value=inp["value"] or 0,
-                double_spend=bool(inp["double_spend"]) if inp["double_spend"] is not None else False,
-            ))
+            tx.inputs.append(
+                StoredTxInput(
+                    index_n=inp["index_n"],
+                    key_id=inp["key_id"],
+                    address=inp["address"] or "",
+                    witnesses=bytes(inp["witnesses"]) if inp["witnesses"] else None,
+                    witness_type=inp["witness_type"] or "legacy",
+                    prev_txid=bytes(inp["prev_txid"]) if inp["prev_txid"] else None,
+                    output_n=inp["output_n"] or 0,
+                    script=bytes(inp["script"]) if inp["script"] else None,
+                    script_type=inp["script_type"] or "sig_pubkey",
+                    sequence=inp["sequence"] or 0,
+                    value=inp["value"] or 0,
+                    double_spend=bool(inp["double_spend"])
+                    if inp["double_spend"] is not None
+                    else False,
+                )
+            )
 
         # Outputs for this transaction
         output_rows = conn.execute(
@@ -172,17 +178,21 @@ def migrate_sqlite_to_store(db_path: str) -> WalletStore:
             (t["id"],),
         ).fetchall()
         for out in output_rows:
-            tx.outputs.append(StoredTxOutput(
-                output_n=out["output_n"],
-                key_id=out["key_id"],
-                address=out["address"] or "",
-                script=bytes(out["script"]) if out["script"] else None,
-                script_type=out["script_type"] or "p2pkh",
-                value=out["value"] or 0,
-                spent=bool(out["spent"]) if out["spent"] is not None else False,
-                spending_txid=bytes(out["spending_txid"]) if out["spending_txid"] else None,
-                spending_index_n=out["spending_index_n"],
-            ))
+            tx.outputs.append(
+                StoredTxOutput(
+                    output_n=out["output_n"],
+                    key_id=out["key_id"],
+                    address=out["address"] or "",
+                    script=bytes(out["script"]) if out["script"] else None,
+                    script_type=out["script_type"] or "p2pkh",
+                    value=out["value"] or 0,
+                    spent=bool(out["spent"]) if out["spent"] is not None else False,
+                    spending_txid=bytes(out["spending_txid"])
+                    if out["spending_txid"]
+                    else None,
+                    spending_index_n=out["spending_index_n"],
+                )
+            )
 
         store.transactions[tx.id] = tx
 
@@ -197,7 +207,9 @@ def migrate_sqlite_to_store(db_path: str) -> WalletStore:
 
     _logger.info(
         "Migrated: %d wallets, %d keys, %d transactions",
-        len(store.wallets), len(store.keys), len(store.transactions),
+        len(store.wallets),
+        len(store.keys),
+        len(store.transactions),
     )
 
     return store

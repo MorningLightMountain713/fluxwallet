@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - Python Cryptocurrency Library
 #    MAIN - Load configs, initialize logging and database
@@ -28,12 +27,12 @@ from logging.handlers import RotatingFileHandler
 from fluxwallet.config import (
     DEFAULT_WALLET_FILE,
     ENABLE_LOGGING,
+    FLUXWALLET_VERSION,
     FW_CONFIG_FILE,
     FW_DATA_DIR,
     FW_LOG_FILE,
     FW_WALLET_DIR,
     LOGLEVEL,
-    FLUXWALLET_VERSION,
 )
 
 # Initialize logging
@@ -54,16 +53,20 @@ if ENABLE_LOGGING:
 
     _logger = logging.getLogger(__name__)
     logger.info("WELCOME TO fluxwallet - CRYPTOCURRENCY LIBRARY")
-    logger.info("Version: %s" % FLUXWALLET_VERSION)
-    logger.info("Logger name: %s" % logging.__name__)
-    logger.info("Read config from: %s" % FW_CONFIG_FILE)
-    logger.debug("Wallet directory: %s" % FW_WALLET_DIR)
-    logger.debug("Wallet file: %s" % DEFAULT_WALLET_FILE)
-    logger.debug("Logging to: %s" % FW_LOG_FILE)
-    logger.info("Directory for data files: %s" % FW_DATA_DIR)
+    logger.info(f"Version: {FLUXWALLET_VERSION}")
+    logger.info(f"Logger name: {logging.__name__}")
+    logger.info(f"Read config from: {FW_CONFIG_FILE}")
+    logger.debug(f"Wallet directory: {FW_WALLET_DIR}")
+    logger.debug(f"Wallet file: {DEFAULT_WALLET_FILE}")
+    logger.debug(f"Logging to: {FW_LOG_FILE}")
+    logger.info(f"Directory for data files: {FW_DATA_DIR}")
 
 
-def script_type_default(witness_type: str | None = None, multisig: bool = False, locking_script: bool = False) -> str | None:
+def script_type_default(
+    witness_type: str | None = None,
+    multisig: bool = False,
+    locking_script: bool = False,
+) -> str | None:
     """
     Determine default script type for witness type and key type combination.
 
@@ -81,12 +84,9 @@ def script_type_default(witness_type: str | None = None, multisig: bool = False,
         return None
     if witness_type == "legacy" and not multisig:
         return "p2pkh" if locking_script else "sig_pubkey"
-    elif witness_type == "legacy" and multisig:
+    if witness_type == "legacy" and multisig:
         return "p2sh" if locking_script else "p2sh_multisig"
-    else:
-        raise ValueError(
-            "Only legacy witness type is supported. Got: %s" % witness_type
-        )
+    raise ValueError(f"Only legacy witness type is supported. Got: {witness_type}")
 
 
 def get_encoding_from_witness(witness_type: str | None = None) -> str:

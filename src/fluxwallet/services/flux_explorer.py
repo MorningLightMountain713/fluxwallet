@@ -7,11 +7,12 @@ Primary endpoint: the FluxIndexer REST API (v1).
 from __future__ import annotations
 
 import asyncio
-import collections.abc
+import contextlib
 import logging
 import re
 import ssl
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 import certifi
 import httpx
@@ -20,6 +21,9 @@ import yarl
 from fluxwallet.config import TIMEOUT_REQUESTS
 from fluxwallet.networks import Network
 from fluxwallet.transactions import FluxTransaction, Input, Output
+
+if TYPE_CHECKING:
+    import collections.abc
 
 _logger = logging.getLogger(__name__)
 
@@ -30,7 +34,9 @@ _CONCURRENCY = 10
 # Maximum batch size for transaction batch endpoint.
 _BATCH_SIZE = 100
 
-_BASE58_RE = re.compile(r"^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{25,35}$")
+_BASE58_RE = re.compile(
+    r"^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{25,35}$"
+)
 _TXID_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _MAX_MONEY = 440_000_000 * 100_000_000
 
@@ -138,7 +144,9 @@ class FluxExplorerClient:
         parsed = yarl.URL(self.base_url)
         # Private/dev deployments (e.g. squidward) may use plain HTTP on a LAN.
         if parsed.scheme not in ("http", "https"):
-            raise ValueError(f"FluxExplorerClient requires HTTP(S), got: {self.base_url}")
+            raise ValueError(
+                f"FluxExplorerClient requires HTTP(S), got: {self.base_url}"
+            )
         self.provider = PROVIDERNAME
         self.units = denominator
         self.timeout = timeout
@@ -166,17 +174,13 @@ class FluxExplorerClient:
             return response.json()
         except httpx.HTTPStatusError as e:
             msg = str(e)
-            try:
+            with contextlib.suppress(Exception):
                 msg = e.response.text
-            except Exception:
-                pass
             raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}")
         except httpx.RequestError as e:
             raise ClientError(f"Request failed for {url}: {e}")
 
-    async def _post(
-        self, path: str, data: dict[str, object]
-    ) -> dict[str, object]:
+    async def _post(self, path: str, data: dict[str, object]) -> dict[str, object]:
         """POST request to the FluxIndexer API.
 
         :param path: API path (appended to base_url/api/v1)
@@ -191,10 +195,8 @@ class FluxExplorerClient:
             return response.json()
         except httpx.HTTPStatusError as e:
             msg = str(e)
-            try:
+            with contextlib.suppress(Exception):
                 msg = e.response.text
-            except Exception:
-                pass
             raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}")
         except httpx.RequestError as e:
             raise ClientError(f"Request failed for {url}: {e}")
@@ -222,7 +224,11 @@ class FluxExplorerClient:
         return height
 
     async def getblock(
-        self, blockid: str | int, parse_transactions: bool = True, page: int = 1, limit: int = 0
+        self,
+        blockid: str | int,
+        parse_transactions: bool = True,
+        page: int = 1,
+        limit: int = 0,
     ) -> dict[str, object]:
         """Get block data by height or hash.
 
@@ -288,14 +294,16 @@ class FluxExplorerClient:
             if not _validate_utxo(u):
                 continue
             sats = _int_val(u, "valueSat", 0)
-            utxos.append({
-                "address": address,
-                "txid": _str_val(u, "txid"),
-                "output_n": _int_val(u, "vout", 0),
-                "value": sats,
-                "script": "",
-                "confirmations": _int_val(u, "blockHeight", 0),
-            })
+            utxos.append(
+                {
+                    "address": address,
+                    "txid": _str_val(u, "txid"),
+                    "output_n": _int_val(u, "vout", 0),
+                    "value": sats,
+                    "script": "",
+                    "confirmations": _int_val(u, "blockHeight", 0),
+                }
+            )
             if limit and len(utxos) >= limit:
                 break
 
@@ -333,7 +341,7 @@ class FluxExplorerClient:
         )
 
         utxos: list[dict[str, str | int | None]] = []
-        for addr, result in zip(addresslist, results):
+        for addr, result in zip(addresslist, results, strict=False):
             if isinstance(result, BaseException):
                 _logger.warning("Failed to fetch UTXOs for %s: %s", addr, result)
                 continue
@@ -367,7 +375,9 @@ class FluxExplorerClient:
             # Request with includeHex=true
             tx_hex_result = await self._get(f"/transactions/{txid}?includeHex=true")
             if isinstance(tx_hex_result, dict):
-                tx_hex_data: dict[str, object] = {str(k): v for k, v in tx_hex_result.items()}
+                tx_hex_data: dict[str, object] = {
+                    str(k): v for k, v in tx_hex_result.items()
+                }
                 if tx_hex_data.get("hex"):
                     raw_hex = _str_val(tx_hex_data, "hex")
                     # Merge any additional data
@@ -503,9 +513,7 @@ class FluxExplorerClient:
             try:
                 result = await self._get(url)
             except Exception as e:
-                _logger.warning(
-                    "Failed to fetch tx page for %s: %s", address, e
-                )
+                _logger.warning("Failed to fetch tx page for %s: %s", address, e)
                 break
 
             if not isinstance(result, dict):
@@ -560,9 +568,7 @@ class FluxExplorerClient:
         for i in range(0, len(txids), _BATCH_SIZE):
             batch_txids = txids[i : i + _BATCH_SIZE]
             try:
-                result = await self._post(
-                    "/transactions/batch", {"txids": batch_txids}
-                )
+                result = await self._post("/transactions/batch", {"txids": batch_txids})
                 batch_data: dict[str, object] = result
 
                 batch_txs = batch_data.get("transactions", [])
@@ -688,7 +694,11 @@ class FluxExplorerClient:
                     continue
                 script_pub_key = _to_dict(vout.get("scriptPubKey"))
                 addresses_raw = script_pub_key.get("addresses", [])
-                addr = str(addresses_raw[0]) if isinstance(addresses_raw, list) and addresses_raw else ""
+                addr = (
+                    str(addresses_raw[0])
+                    if isinstance(addresses_raw, list) and addresses_raw
+                    else ""
+                )
                 value_raw = _str_val(vout, "value", "0")
                 value = int(Decimal(value_raw) * self.units)
                 if value < 0 or value > _MAX_MONEY:
@@ -697,7 +707,9 @@ class FluxExplorerClient:
                 out = Output(
                     value=value,
                     address=str(addr),
-                    lock_script=bytes.fromhex(lock_script_hex) if lock_script_hex else b"",
+                    lock_script=bytes.fromhex(lock_script_hex)
+                    if lock_script_hex
+                    else b"",
                     network=self.network.name,
                     output_n=_int_val(vout, "n", 0),
                 )

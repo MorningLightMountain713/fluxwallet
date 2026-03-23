@@ -8,11 +8,16 @@ or bytearray + secure_wipe() instead of immutable bytes/str/int.
 from __future__ import annotations
 
 import atexit
+import contextlib
 import ctypes
 import ctypes.util
 import logging
 import platform
 import sys
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from types import FrameType
 
 _logger = logging.getLogger(__name__)
 
@@ -108,6 +113,7 @@ def disable_core_dumps() -> bool:
     if _SYSTEM in ("Darwin", "Linux"):
         try:
             import resource
+
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
             return True
         except (ValueError, OSError) as e:
@@ -332,11 +338,13 @@ class SecureBuffer:
             if ptr_val is not None:
                 return ctypes.string_at(ptr_val + offset, size)
             return b"\x00" * size
-        elif self._bytearray is not None:
+        if self._bytearray is not None:
             return bytes(self._bytearray[offset : offset + size])
         return b"\x00" * size
 
-    def read_into(self, dest: bytearray, offset: int = 0, size: int | None = None) -> None:
+    def read_into(
+        self, dest: bytearray, offset: int = 0, size: int | None = None
+    ) -> None:
         """Read into a mutable bytearray — avoids immutable bytes intermediate."""
         if self._closed:
             raise RuntimeError("SecureBuffer is closed")
@@ -389,15 +397,18 @@ class SecureBuffer:
                 _munlock_bytearray(self._bytearray)
                 self._bytearray = None
 
-        try:
+        with contextlib.suppress(ValueError):
             SecureBuffer._live_buffers.remove(self)
-        except ValueError:
-            pass
 
     def __enter__(self) -> SecureBuffer:
         return self
 
-    def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: object) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object,
+    ) -> None:
         self.close()
 
     def __del__(self) -> None:
@@ -417,15 +428,12 @@ class SecureBuffer:
 def wipe_all_buffers() -> None:
     """Zero and free all live SecureBuffer instances."""
     for buf in list(SecureBuffer._live_buffers):
-        try:
+        with contextlib.suppress(Exception):
             buf.close()
-        except Exception:
-            pass
 
 
 def _setup_signal_handlers() -> None:
     import signal
-    from types import FrameType
 
     def _cleanup_handler(signum: int, frame: FrameType | None) -> None:
         wipe_all_buffers()

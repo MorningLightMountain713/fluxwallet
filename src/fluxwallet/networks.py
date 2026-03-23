@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - Python Cryptocurrency Library
 #    NETWORK class reads network definitions and with helper methods
@@ -20,8 +19,8 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
-
 import logging
 from pathlib import Path
 
@@ -45,7 +44,9 @@ class NetworkError(Exception):
         return self.msg
 
 
-def _read_network_definitions() -> dict[str, dict[str, str | int | float | list[list[str | bool | None]]]]:
+def _read_network_definitions() -> dict[
+    str, dict[str, str | int | float | list[list[str | bool | None]]]
+]:
     """
     Returns network definitions from json file in settings dir.
     Tries user config path first, falls back to bundled data.
@@ -60,14 +61,20 @@ def _read_network_definitions() -> dict[str, dict[str, str | int | float | list[
                 with fn.open("rb") as f:
                     return json.loads(f.read())
             except json.decoder.JSONDecodeError as e:
-                raise NetworkError("Error reading network definitions from %s: %s" % (fn, e))
+                raise NetworkError(
+                    f"Error reading network definitions from {fn}: {e}"
+                )
     raise NetworkError("networks.json not found in user config or bundled data")
 
 
-NETWORK_DEFINITIONS: dict[str, dict[str, str | int | float | list[list[str | bool | None]]]] = _read_network_definitions()
+NETWORK_DEFINITIONS: dict[
+    str, dict[str, str | int | float | list[list[str | bool | None]]]
+] = _read_network_definitions()
 
 
-def _nd_str(nd: dict[str, str | int | float | list[list[str | bool | None]]], key: str) -> str:
+def _nd_str(
+    nd: dict[str, str | int | float | list[list[str | bool | None]]], key: str
+) -> str:
     """Extract a string value from a network definition dict."""
     v = nd[key]
     if isinstance(v, str):
@@ -75,7 +82,11 @@ def _nd_str(nd: dict[str, str | int | float | list[list[str | bool | None]]], ke
     return str(v)
 
 
-def _nd_int(nd: dict[str, str | int | float | list[list[str | bool | None]]], key: str, default: int = 0) -> int:
+def _nd_int(
+    nd: dict[str, str | int | float | list[list[str | bool | None]]],
+    key: str,
+    default: int = 0,
+) -> int:
     """Extract an int value from a network definition dict."""
     v = nd.get(key)
     if v is None:
@@ -92,7 +103,9 @@ def _nd_int(nd: dict[str, str | int | float | list[list[str | bool | None]]], ke
     return default
 
 
-def _nd_float(nd: dict[str, str | int | float | list[list[str | bool | None]]], key: str) -> float:
+def _nd_float(
+    nd: dict[str, str | int | float | list[list[str | bool | None]]], key: str
+) -> float:
     """Extract a float value from a network definition dict."""
     v = nd[key]
     if isinstance(v, float):
@@ -102,13 +115,14 @@ def _nd_float(nd: dict[str, str | int | float | list[list[str | bool | None]]], 
     return float(str(v))
 
 
-def _format_value(field: str, value: str | int | float | list[list[str | bool | None]]) -> bytes | float | str:
+def _format_value(
+    field: str, value: str | int | float | list[list[str | bool | None]]
+) -> bytes | float | str:
     if field[:6] == "prefix":
         return bytes.fromhex(str(value))
-    elif field == "denominator":
+    if field == "denominator":
         return float(str(value))
-    else:
-        return str(value)
+    return str(value)
 
 
 def network_values_for(field: str) -> list[bytes | float | str]:
@@ -166,10 +180,8 @@ def network_by_value(field: str, value: str) -> list[str]:
         == value[0 : len(_nd_str(NETWORK_DEFINITIONS[nv], field))]
     ]
     if not nws:
-        try:
+        with contextlib.suppress(TypeError):
             value = value.upper()
-        except TypeError:
-            pass
         nws = [
             (nv, _nd_int(NETWORK_DEFINITIONS[nv], "priority"))
             for nv in NETWORK_DEFINITIONS
@@ -195,9 +207,7 @@ def network_defined(network: str) -> bool:
 
     :return bool:
     """
-    if network not in list(NETWORK_DEFINITIONS.keys()):
-        return False
-    return True
+    return network in list(NETWORK_DEFINITIONS.keys())
 
 
 def wif_prefix_search(
@@ -238,16 +248,16 @@ def wif_prefix_search(
 
     key_hex: str = wif
     if len(wif) > 8:
-        try:
+        with contextlib.suppress(Exception):
             key_hex = str(change_base(wif, 58, 16))
-        except Exception:
-            pass
     prefix: str = key_hex[:8].upper()
     matches: list[dict[str, str | bool | None]] = []
     for nw in NETWORK_DEFINITIONS:
         if network is not None and nw != network:
             continue
-        data: dict[str, str | int | float | list[list[str | bool | None]]] = NETWORK_DEFINITIONS[nw]
+        data: dict[str, str | int | float | list[list[str | bool | None]]] = (
+            NETWORK_DEFINITIONS[nw]
+        )
         prefixes_wif_val = data["prefixes_wif"]
         if not isinstance(prefixes_wif_val, list):
             continue
@@ -260,7 +270,7 @@ def wif_prefix_search(
                 matches.append(
                     {
                         "prefix": prefix,
-                        "is_private": True if pf[2] == "private" else False,
+                        "is_private": pf[2] == "private",
                         "prefix_str": pf[1],
                         "network": nw,
                         "witness_type": pf[4],
@@ -271,7 +281,7 @@ def wif_prefix_search(
     return matches
 
 
-class Network(object):
+class Network:
     """
     Network class with all network definitions.
 
@@ -283,7 +293,7 @@ class Network(object):
     def __init__(self, network_name: str = DEFAULT_NETWORK) -> None:
         if network_name not in NETWORK_DEFINITIONS:
             raise NetworkError(
-                "Network %s not found in network definitions" % network_name
+                f"Network {network_name} not found in network definitions"
             )
         self.name: str = network_name
 
@@ -293,26 +303,36 @@ class Network(object):
         self.currency_code: str = _nd_str(_nd, "currency_code")
         self.currency_symbol: str = _nd_str(_nd, "currency_symbol")
         self.description: str = _nd_str(_nd, "description")
-        self.prefix_address_p2sh: bytes = bytes.fromhex(_nd_str(_nd, "prefix_address_p2sh"))
+        self.prefix_address_p2sh: bytes = bytes.fromhex(
+            _nd_str(_nd, "prefix_address_p2sh")
+        )
         self.prefix_address: bytes = bytes.fromhex(_nd_str(_nd, "prefix_address"))
         self.prefix_bech32: str = _nd_str(_nd, "prefix_bech32")
         self.prefix_wif: bytes = bytes.fromhex(_nd_str(_nd, "prefix_wif"))
         self.denominator: float = _nd_float(_nd, "denominator")
         self.bip44_cointype: int = _nd_int(_nd, "bip44_cointype")
         self.dust_amount: int = _nd_int(_nd, "dust_amount")  # Dust amount in satoshi
-        self.fee_default: int = _nd_int(_nd, "fee_default")  # Default fee in satoshi per kilobyte
-        self.fee_min: int = _nd_int(_nd, "fee_min")  # Minimum transaction fee in satoshi per kilobyte
-        self.fee_max: int = _nd_int(_nd, "fee_max")  # Maximum transaction fee in satoshi per kilobyte
+        self.fee_default: int = _nd_int(
+            _nd, "fee_default"
+        )  # Default fee in satoshi per kilobyte
+        self.fee_min: int = _nd_int(
+            _nd, "fee_min"
+        )  # Minimum transaction fee in satoshi per kilobyte
+        self.fee_max: int = _nd_int(
+            _nd, "fee_max"
+        )  # Maximum transaction fee in satoshi per kilobyte
         self.priority: int = _nd_int(_nd, "priority")
         _pw = _nd["prefixes_wif"]
-        self.prefixes_wif: list[list[str | bool | None]] = _pw if isinstance(_pw, list) else []
+        self.prefixes_wif: list[list[str | bool | None]] = (
+            _pw if isinstance(_pw, list) else []
+        )
 
         # This could be shorter and more flexible with the code below, but this gives 'Unresolved attributes' warnings
         # for f in list(NETWORK_DEFINITIONS[network_name].keys()):
         #     exec("self.%s = NETWORK_DEFINITIONS[network_name]['%s']" % (f, f))
 
     def __repr__(self) -> str:
-        return "<Network: %s>" % self.name
+        return f"<Network: {self.name}>"
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, str):
@@ -347,7 +367,9 @@ class Network(object):
 
         :return bytes:
         """
-        script_type: str = script_type_default(witness_type, multisig, locking_script=True) or "p2pkh"
+        script_type: str = (
+            script_type_default(witness_type, multisig, locking_script=True) or "p2pkh"
+        )
         if script_type == "p2sh" and witness_type in ["p2sh-segwit", "segwit"]:
             script_type = "p2sh_p2wsh" if multisig else "p2sh_p2wpkh"
         if is_private:
@@ -361,5 +383,4 @@ class Network(object):
         ]
         if found_prefixes:
             return found_prefixes[0]
-        else:
-            raise NetworkError("WIF Prefix for script type %s not found" % script_type)
+        raise NetworkError(f"WIF Prefix for script type {script_type} not found")

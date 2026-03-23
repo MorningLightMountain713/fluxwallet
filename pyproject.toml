@@ -33,6 +33,33 @@ fluxwallet = "fluxwallet.cli:app"
 [project.optional-dependencies]
 shielded = ["fluxwallet-sapling>=0.1.0"]
 
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+select = [
+    "E",        # pycodestyle errors
+    "F",        # pyflakes
+    "W",        # pycodestyle warnings
+    "I",        # isort
+    "UP",       # pyupgrade
+    "B",        # flake8-bugbear
+    "SIM",      # flake8-simplify
+    "C4",       # flake8-comprehensions
+    "FA",       # future-annotations
+    "ICN",      # import-conventions
+    "RET",      # return-statement practices
+    "TID",      # tidy-imports
+    "TC",       # type-checking
+    "PLC0415",  # import-outside-top-level
+]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]
+"tests/**" = ["B008"]
+"src/fluxwallet/cli.py" = ["PLC0415"]
+"src/fluxwallet/type_guards.py" = ["PLC0415"]
+
 [dependency-groups]
 dev = [
     "parameterized>=0.9.0",

@@ -36,7 +36,9 @@ class CacheStore:
         map_size: int = _DEFAULT_MAP_SIZE,
     ) -> None:
         os.makedirs(path, mode=0o700, exist_ok=True)
-        self._env: lmdb.Environment = lmdb.open(path, map_size=map_size, max_dbs=_MAX_DBS)
+        self._env: lmdb.Environment = lmdb.open(
+            path, map_size=map_size, max_dbs=_MAX_DBS
+        )
         self._key: bytes | None = encryption_key
 
         self._db_transactions: lmdb._Database = self._env.open_db(b"transactions")
@@ -79,7 +81,9 @@ class CacheStore:
     def _tx_node_key(txid: bytes, index_n: int, is_input: bool) -> bytes:
         return txid + struct.pack(">HB", index_n, int(is_input))
 
-    def put_tx_node(self, txid: bytes, index_n: int, is_input: bool, data: dict) -> None:
+    def put_tx_node(
+        self, txid: bytes, index_n: int, is_input: bool, data: dict
+    ) -> None:
         key = self._tx_node_key(txid, index_n, is_input)
         with self._env.begin(write=True, db=self._db_tx_nodes) as txn:
             txn.put(key, self._encrypt(data))
@@ -104,7 +108,7 @@ class CacheStore:
                         break
                     node = self._decrypt(value)
                     # Decode key fields
-                    suffix = key[len(prefix):]
+                    suffix = key[len(prefix) :]
                     index_n, is_input = struct.unpack(">HB", suffix)
                     node["index_n"] = index_n
                     node["is_input"] = bool(is_input)
@@ -164,9 +168,11 @@ class CacheStore:
 
     @staticmethod
     def _var_key(name: str, network: str) -> bytes:
-        return f"{network}:{name}".encode("utf-8")
+        return f"{network}:{name}".encode()
 
-    def put_var(self, name: str, network: str, value: str, expires: datetime | None = None) -> None:
+    def put_var(
+        self, name: str, network: str, value: str, expires: datetime | None = None
+    ) -> None:
         data = {"value": value}
         if expires:
             data["expires"] = expires.isoformat()
@@ -197,8 +203,13 @@ class CacheStore:
     def clear(self) -> None:
         """Wipe all cached data."""
         with self._env.begin(write=True) as txn:
-            for db in (self._db_transactions, self._db_tx_nodes,
-                       self._db_addresses, self._db_blocks, self._db_vars):
+            for db in (
+                self._db_transactions,
+                self._db_tx_nodes,
+                self._db_addresses,
+                self._db_blocks,
+                self._db_vars,
+            ):
                 txn.drop(db, delete=False)
 
     def close(self) -> None:
@@ -210,7 +221,12 @@ class CacheStore:
     def __enter__(self) -> CacheStore:
         return self
 
-    def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: object) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object,
+    ) -> None:
         self.close()
 
     @property

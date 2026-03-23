@@ -18,10 +18,10 @@ import ssl
 import time
 
 import aiohttp
-import yarl
 import certifi
 import httpx
 import socketio
+import yarl
 
 from fluxwallet.keys import HDKey, sign_message
 
@@ -92,7 +92,8 @@ class SSPRelayClient:
             connector = aiohttp.TCPConnector(ssl=self._ssl_context)
             self._aio_session = aiohttp.ClientSession(connector=connector)
             self._sio = socketio.AsyncClient(
-                reconnection=True, reconnection_attempts=100,
+                reconnection=True,
+                reconnection_attempts=100,
                 http_session=self._aio_session,
             )
             self._sio.on("txid", self._on_txid)
@@ -104,7 +105,9 @@ class SSPRelayClient:
 
     # --- Auth ---
 
-    def _build_auth(self, action: str, wk_identity: str, body: dict | None = None) -> dict:
+    def _build_auth(
+        self, action: str, wk_identity: str, body: dict | None = None
+    ) -> dict:
         """Build authentication fields for a relay request.
 
         Matches the SSP relay auth protocol: signs a JSON payload containing
@@ -124,14 +127,18 @@ class SSPRelayClient:
         }
 
         if body is not None:
-            body_hash = hashlib.sha256(json.dumps(body, separators=(",", ":")).encode()).hexdigest()
+            body_hash = hashlib.sha256(
+                json.dumps(body, separators=(",", ":")).encode()
+            ).hexdigest()
             payload["data"] = body_hash
 
         message = json.dumps(payload, separators=(",", ":"))
 
         # Sign with Bitcoin message prefix (relay always uses BTC for identity)
         btc_prefix = b"\x18Bitcoin Signed Message:\n"
-        sig_bytes, _ = sign_message(message, self.identity_key, message_prefix=btc_prefix)
+        sig_bytes, _ = sign_message(
+            message, self.identity_key, message_prefix=btc_prefix
+        )
 
         auth = {
             "signature": base64.b64encode(sig_bytes).decode(),
@@ -180,12 +187,18 @@ class SSPRelayClient:
 
     @staticmethod
     def _is_valid_txid(txid: str) -> bool:
-        return isinstance(txid, str) and len(txid) == 64 and all(c in "0123456789abcdefABCDEF" for c in txid)
+        return (
+            isinstance(txid, str)
+            and len(txid) == 64
+            and all(c in "0123456789abcdefABCDEF" for c in txid)
+        )
 
     async def _on_txid(self, data: dict) -> None:
         payload = data.get("payload", "") if isinstance(data, dict) else ""
         if not self._is_valid_txid(payload):
-            _logger.warning("Ignoring txid event with invalid payload: %s", str(payload)[:32])
+            _logger.warning(
+                "Ignoring txid event with invalid payload: %s", str(payload)[:32]
+            )
             return
         _logger.info("Received txid: %s", payload[:16])
         self._txid_value = payload
@@ -199,7 +212,9 @@ class SSPRelayClient:
 
     async def _on_sync(self, data: dict) -> None:
         if not isinstance(data, dict):
-            _logger.warning("Ignoring sync event with invalid data type: %s", type(data))
+            _logger.warning(
+                "Ignoring sync event with invalid data type: %s", type(data)
+            )
             return
         _logger.info("Received sync data")
         self._sync_value = data
@@ -266,7 +281,9 @@ class SSPRelayClient:
             raise RelayError("Timeout waiting for SSP Key response")
 
         if self._txrejected_event.is_set():
-            raise RelayError(f"Transaction rejected by SSP Key: {self._txrejected_value}")
+            raise RelayError(
+                f"Transaction rejected by SSP Key: {self._txrejected_value}"
+            )
 
         assert self._txid_value is not None
         return self._txid_value
@@ -291,7 +308,10 @@ class SSPRelayClient:
     # --- Fallback Polling ---
 
     async def poll_sync(
-        self, identity: str, timeout: float = 300, chain: str | None = None,
+        self,
+        identity: str,
+        timeout: float = 300,
+        chain: str | None = None,
     ) -> dict | None:
         """Poll GET /v1/sync/{identity} for peer's xpub.
 

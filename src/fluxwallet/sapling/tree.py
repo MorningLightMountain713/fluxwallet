@@ -39,9 +39,7 @@ class SaplingTree:
         """
         require_sapling()
         if position < 0 or position >= self._size:
-            raise ValueError(
-                f"Position {position} out of range [0, {self._size})"
-            )
+            raise ValueError(f"Position {position} out of range [0, {self._size})")
         return fluxwallet_sapling.witness_at_position(self._tree_bytes, position)
 
     @property

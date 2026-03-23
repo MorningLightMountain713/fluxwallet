@@ -22,6 +22,7 @@ File format:
 
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
 import stat
@@ -107,8 +108,8 @@ def _unpack_header(data: bytes) -> tuple[int, int, int, int, int, bytes, bytes]:
     if len(data) < _HEADER_SIZE:
         raise ValueError("File too small to contain wallet header")
 
-    magic, version, kdf_id, time_cost, mem_cost, parallelism, salt, wrapped_key = struct.unpack(
-        _HEADER_FMT, data[:_HEADER_SIZE]
+    magic, version, kdf_id, time_cost, mem_cost, parallelism, salt, wrapped_key = (
+        struct.unpack(_HEADER_FMT, data[:_HEADER_SIZE])
     )
 
     if magic != MAGIC:
@@ -144,10 +145,8 @@ def _atomic_write(path: str, blob: bytes) -> None:
         if fd is not None:
             os.close(fd)
         if tmp_path is not None:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp_path)
-            except OSError:
-                pass
 
 
 # ---------------------------------------------------------------------------
@@ -221,7 +220,9 @@ def load_wallet(
     with open(path, "rb") as f:
         raw = f.read()
 
-    version, kdf_id, time_cost, mem_cost, parallelism, salt, wrapped_key = _unpack_header(raw)
+    version, kdf_id, time_cost, mem_cost, parallelism, salt, wrapped_key = (
+        _unpack_header(raw)
+    )
     encrypted_payload = raw[_HEADER_SIZE:]
 
     if master_key:
@@ -252,7 +253,9 @@ def unwrap_master_key(path: str, password: str | bytearray) -> bytes:
         secure_wipe(wrapping_key)
 
 
-def change_password(path: str, old_password: str | bytearray, new_password: str | bytearray) -> None:
+def change_password(
+    path: str, old_password: str | bytearray, new_password: str | bytearray
+) -> None:
     """Re-wrap the master key with a new password. Only rewrites the header."""
     with open(path, "rb") as f:
         raw = f.read()
@@ -283,7 +286,7 @@ def is_wallet_file(path: str) -> bool:
     try:
         with open(path, "rb") as f:
             return f.read(4) == MAGIC
-    except (OSError, IOError):
+    except OSError:
         return False
 
 
@@ -295,6 +298,7 @@ def is_wallet_file(path: str) -> bool:
 def store_key_in_keyring(key_hex: str) -> bool:
     try:
         import keyring
+
         keyring.set_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT, key_hex)
         return True
     except Exception:
@@ -304,6 +308,7 @@ def store_key_in_keyring(key_hex: str) -> bool:
 def load_key_from_keyring() -> bytes | None:
     try:
         import keyring
+
         key_hex = keyring.get_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT)
         if key_hex:
             return bytes.fromhex(key_hex)
@@ -315,6 +320,7 @@ def load_key_from_keyring() -> bytes | None:
 def delete_key_from_keyring() -> bool:
     try:
         import keyring
+
         keyring.delete_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT)
         return True
     except Exception:

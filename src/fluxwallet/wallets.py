@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
-from fluxwallet.keys import (
-    HDKey,
-)
 from fluxwallet.wallet import Wallet
+
+if TYPE_CHECKING:
+    from fluxwallet.keys import (
+        HDKey,
+    )
 
 _logger = logging.getLogger(__name__)
 
@@ -50,14 +53,19 @@ async def wallet_exists(wallet: str | int, db_uri: str | None = None) -> bool:
     wl = await wallets_list(db_uri)
     if wallet in [x["name"] for x in wl]:
         return True
-    if isinstance(wallet, int) and wallet in [x["id"] for x in wl]:
-        return True
-    return False
+    return bool(isinstance(wallet, int) and wallet in [x["id"] for x in wl])
 
 
 async def wallet_create_or_open(
     name: str,
-    keys: str | bytes | int | HDKey | list[str] | list[bytes] | list[int] | list[HDKey] = "",
+    keys: str
+    | bytes
+    | int
+    | HDKey
+    | list[str]
+    | list[bytes]
+    | list[int]
+    | list[HDKey] = "",
     owner: str = "",
     network: str | None = None,
     account_id: int = 0,
@@ -78,12 +86,24 @@ async def wallet_create_or_open(
         if keys or owner or password or witness_type or key_path:
             _logger.warning("Opening existing wallet, extra options are ignored")
         return await Wallet.open(name, db_uri=db_uri)
-    else:
-        return await Wallet.create(
-            name, keys, owner, network, account_id, purpose or 0, scheme,
-            sort_keys, password, witness_type, encoding, multisig,
-            sigs_required, cosigner_id, key_path, db_uri=db_uri,
-        )
+    return await Wallet.create(
+        name,
+        keys,
+        owner,
+        network,
+        account_id,
+        purpose or 0,
+        scheme,
+        sort_keys,
+        password,
+        witness_type,
+        encoding,
+        multisig,
+        sigs_required,
+        cosigner_id,
+        key_path,
+        db_uri=db_uri,
+    )
 
 
 async def wallet_delete(
@@ -96,12 +116,14 @@ async def wallet_delete(
 
     # Find wallet
     if isinstance(wallet, int) or (isinstance(wallet, str) and wallet.isdigit()):
-        w = store.get_wallet(wallet_id=int(wallet) if isinstance(wallet, str) else wallet)
+        w = store.get_wallet(
+            wallet_id=int(wallet) if isinstance(wallet, str) else wallet
+        )
     else:
         w = store.get_wallet(name=str(wallet))
 
     if not w:
-        raise WalletError("Wallet '%s' not found" % wallet)
+        raise WalletError(f"Wallet '{wallet}' not found")
 
     wallet_id = w.id
 
@@ -116,7 +138,7 @@ async def wallet_delete(
     store.delete_wallet(wallet_id)
     await _save_store()
 
-    _logger.info("Wallet '%s' deleted" % wallet)
+    _logger.info(f"Wallet '{wallet}' deleted")
     return True
 
 
@@ -127,17 +149,21 @@ async def wallet_empty(wallet: Wallet | int | str, db_uri: str | None = None) ->
     store = await _get_store()
 
     if isinstance(wallet, int) or (isinstance(wallet, str) and wallet.isdigit()):
-        w = store.get_wallet(wallet_id=int(wallet) if isinstance(wallet, str) else wallet)
+        w = store.get_wallet(
+            wallet_id=int(wallet) if isinstance(wallet, str) else wallet
+        )
     else:
         w = store.get_wallet(name=str(wallet))
 
     if not w:
-        raise WalletError("Wallet '%s' not found" % wallet)
+        raise WalletError(f"Wallet '{wallet}' not found")
 
     wallet_id = w.id
 
     # Remove non-master keys (parent_id != 0)
-    keys_to_remove = [k for k in store.get_keys(wallet_id) if k.parent_id and k.parent_id != 0]
+    keys_to_remove = [
+        k for k in store.get_keys(wallet_id) if k.parent_id and k.parent_id != 0
+    ]
     for k in keys_to_remove:
         store._remove_key(k.id)
 
@@ -147,7 +173,7 @@ async def wallet_empty(wallet: Wallet | int | str, db_uri: str | None = None) ->
         store._remove_transaction(tid)
 
     await _save_store()
-    _logger.info("All keys and transactions from wallet '%s' deleted" % wallet)
+    _logger.info(f"All keys and transactions from wallet '{wallet}' deleted")
     return True
 
 
@@ -174,5 +200,3 @@ def normalize_path(path: str) -> str:
     if npath[-1] == "/":
         npath = npath[:-1]
     return npath
-
-

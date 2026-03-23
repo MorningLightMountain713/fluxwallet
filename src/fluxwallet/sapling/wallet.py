@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from fluxwallet.encoding import addr_base58_to_pubkeyhash
 from fluxwallet.sapling import fluxwallet_sapling, require_sapling
-from fluxwallet.sapling.keys import SaplingPaymentAddress, SaplingSpendingKey
-from fluxwallet.sapling.notes import SaplingNote
 from fluxwallet.sapling.scanner import SaplingScanner
 from fluxwallet.sapling.tree import SaplingTree
+
+if TYPE_CHECKING:
+    from fluxwallet.sapling.keys import SaplingPaymentAddress, SaplingSpendingKey
+    from fluxwallet.sapling.notes import SaplingNote
 
 
 def _ensure_params_loaded() -> None:
@@ -104,8 +108,7 @@ class ShieldedWallet:
             if total >= amount_needed:
                 return selected
         raise ValueError(
-            f"Insufficient shielded balance: need {amount_needed}, "
-            f"have {total}"
+            f"Insufficient shielded balance: need {amount_needed}, have {total}"
         )
 
     def _build_spend_dicts(
@@ -117,13 +120,15 @@ class ShieldedWallet:
         spend_dicts: list[dict[str, bytes | int]] = []
         for note in notes:
             witness_bytes = self._tree.witness(note.position)
-            spend_dicts.append({
-                "fvk_bytes": fvk_bytes,
-                "note_value": note.value,
-                "rcm_bytes": note.rcm,
-                "address_bytes": note.address,
-                "witness_bytes": witness_bytes,
-            })
+            spend_dicts.append(
+                {
+                    "fvk_bytes": fvk_bytes,
+                    "note_value": note.value,
+                    "rcm_bytes": note.rcm,
+                    "address_bytes": note.address,
+                    "witness_bytes": witness_bytes,
+                }
+            )
         return spend_dicts
 
     async def shield(
@@ -204,11 +209,13 @@ class ShieldedWallet:
         input_total = sum(n.value for n in selected)
         change = input_total - total_needed
         if change > 0:
-            outputs.append({
-                "address_bytes": self._spending_key.default_address().to_bytes(),
-                "value": change,
-                "memo": b"",
-            })
+            outputs.append(
+                {
+                    "address_bytes": self._spending_key.default_address().to_bytes(),
+                    "value": change,
+                    "memo": b"",
+                }
+            )
 
         result = fluxwallet_sapling.build_shielded_transaction(
             spending_key_bytes=self._spending_key.raw_bytes(),
@@ -256,11 +263,13 @@ class ShieldedWallet:
         input_total = sum(n.value for n in selected)
         change = input_total - total_needed
         if change > 0:
-            sapling_outputs.append({
-                "address_bytes": self._spending_key.default_address().to_bytes(),
-                "value": change,
-                "memo": b"",
-            })
+            sapling_outputs.append(
+                {
+                    "address_bytes": self._spending_key.default_address().to_bytes(),
+                    "value": change,
+                    "memo": b"",
+                }
+            )
 
         result = fluxwallet_sapling.build_shielded_transaction(
             spending_key_bytes=self._spending_key.raw_bytes(),

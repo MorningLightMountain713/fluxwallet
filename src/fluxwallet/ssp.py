@@ -26,20 +26,26 @@ from __future__ import annotations
 import hashlib
 import logging
 
-from fluxwallet.wallet.core import _get_store
 from fluxwallet.encoding import change_base, pubkeyhash_to_addr_bech32
 from fluxwallet.keys import HDKey
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import Network
-from fluxwallet.services.relay import SSPRelayClient, RelayError
-from fluxwallet.wallet import Wallet, WalletError
+from fluxwallet.services.relay import RelayError, SSPRelayClient
 from fluxwallet.type_guards import is_hdkey, is_wallet_key
+from fluxwallet.wallet import Wallet, WalletError
+from fluxwallet.wallet.core import _get_store
 
 _logger = logging.getLogger(__name__)
 
 # BIP48 key path for SSP multisig (Flux uses P2SH = scriptType 0)
 SSP_KEY_PATH = [
-    "m", "purpose'", "coin_type'", "account'", "script_type'", "change", "address_index"
+    "m",
+    "purpose'",
+    "coin_type'",
+    "account'",
+    "script_type'",
+    "change",
+    "address_index",
 ]
 SSP_PURPOSE = 48
 SSP_SCRIPT_TYPE = 0  # P2SH
@@ -190,12 +196,14 @@ class SSPWallet:
             raise WalletError("Wallet missing ssp_peer_pubkey. Re-pair to fix.")
 
         wk_identity, witness_script, our_pubkey = _derive_relay_auth(
-            master_key, wallet.ssp_peer_pubkey,
+            master_key,
+            wallet.ssp_peer_pubkey,
         )
 
         identity_key = _derive_identity_key(master_key)
         relay = SSPRelayClient(
-            relay_url, identity_key,
+            relay_url,
+            identity_key,
             witness_script=witness_script,
             identity_pubkey=our_pubkey,
         )
@@ -231,9 +239,7 @@ class SSPWallet:
         if network is None:
             network = self.wallet.network.name if self.wallet else self._network
         coin_type = Network(network).bip44_cointype
-        account_key = self._master_key.subkey_for_path(
-            f"m/48'/{coin_type}'/0'/0'"
-        )
+        account_key = self._master_key.subkey_for_path(f"m/48'/{coin_type}'/0'/0'")
         return account_key.wif_public()
 
     def xpub_identity(self) -> str:
@@ -268,7 +274,9 @@ class SSPWallet:
         wallet_identity = identity.address()
 
         _logger.info("Polling relay for BTC sync (identity: %s)", wallet_identity)
-        sync_data = await self.relay.poll_sync(wallet_identity, timeout=timeout, chain="btc")
+        sync_data = await self.relay.poll_sync(
+            wallet_identity, timeout=timeout, chain="btc"
+        )
 
         if not sync_data:
             raise RelayError("Timeout waiting for SSP Key BTC sync")
@@ -278,7 +286,9 @@ class SSPWallet:
             raise RelayError("No xpub received from SSP Key")
 
         if self._peer_btc_xpub is not None:
-            _logger.warning("Peer BTC xpub changed during sync — possible pairing hijack attempt")
+            _logger.warning(
+                "Peer BTC xpub changed during sync — possible pairing hijack attempt"
+            )
 
         # SSP Key sends BTC xpub with custom version bytes (Zpub).
         # Convert to standard xpub format for parsing.
@@ -307,7 +317,9 @@ class SSPWallet:
 
         network = self.wallet.network.name if self.wallet else self._network
         _logger.info("Polling relay for chain sync (identity: %s)", wallet_identity)
-        sync_data = await self.relay.poll_sync(wallet_identity, timeout=timeout, chain=network)
+        sync_data = await self.relay.poll_sync(
+            wallet_identity, timeout=timeout, chain=network
+        )
 
         if not sync_data:
             raise RelayError("Timeout waiting for SSP Key chain sync")
@@ -317,7 +329,9 @@ class SSPWallet:
             raise RelayError("No xpub received from SSP Key")
 
         if self._peer_xpub is not None:
-            _logger.warning("Peer chain xpub changed during sync — possible pairing hijack attempt")
+            _logger.warning(
+                "Peer chain xpub changed during sync — possible pairing hijack attempt"
+            )
 
         self._peer_xpub = HDKey(peer_xpub_wif, network=network)
         _logger.info("Peer chain xpub fingerprint: %s", peer_xpub_wif[-8:])
@@ -342,6 +356,7 @@ class SSPWallet:
         network = self._network
 
         from fluxwallet.wallets import wallet_exists
+
         if await wallet_exists(name):
             raise WalletError(f"Wallet '{name}' already exists")
 
@@ -356,7 +371,9 @@ class SSPWallet:
         )
 
         if not self._peer_btc_identity_pubkey:
-            raise WalletError("BTC identity not synced. Call wait_for_btc_sync() first.")
+            raise WalletError(
+                "BTC identity not synced. Call wait_for_btc_sync() first."
+            )
         await ms_wallet.set_ssp_peer_pubkey(self._peer_btc_identity_pubkey)
 
         self.wallet = ms_wallet
@@ -370,9 +387,13 @@ class SSPWallet:
         Only for existing wallets via repair().
         """
         if not self._peer_btc_identity_pubkey:
-            raise WalletError("BTC identity not synced. Call wait_for_btc_sync() first.")
+            raise WalletError(
+                "BTC identity not synced. Call wait_for_btc_sync() first."
+            )
         if not self.wallet or not self.wallet.multisig:
-            raise WalletError("No existing multisig wallet. Use complete_pairing() instead.")
+            raise WalletError(
+                "No existing multisig wallet. Use complete_pairing() instead."
+            )
 
         await self.wallet.set_ssp_peer_pubkey(self._peer_btc_identity_pubkey)
 
@@ -398,7 +419,9 @@ class SSPWallet:
             raise WalletError("Cannot send from non-multisig wallet.")
 
         if not self._wk_identity:
-            raise WalletError("wkIdentity not available. Wallet missing ssp_peer_pubkey.")
+            raise WalletError(
+                "wkIdentity not available. Wallet missing ssp_peer_pubkey."
+            )
 
         # Ensure relay is connected
         await self.relay.connect(self._wk_identity)
@@ -408,19 +431,25 @@ class SSPWallet:
         wt.sign(partial=True)
 
         raw_hex = wt.tx.raw_hex()
-        _logger.info("Partially signed tx (%d bytes), sending to SSP Key", len(raw_hex) // 2)
+        _logger.info(
+            "Partially signed tx (%d bytes), sending to SSP Key", len(raw_hex) // 2
+        )
 
         # Build UTXO metadata for SSP Key
         utxos = []
         for inp in wt.tx.inputs:
-            utxos.append({
-                "txid": inp.prev_txid.hex() if isinstance(inp.prev_txid, bytes) else inp.prev_txid,
-                "vout": inp.output_n_int,
-                "satoshis": str(inp.value),
-                "scriptPubKey": "",
-                "confirmations": 0,
-                "coinbase": False,
-            })
+            utxos.append(
+                {
+                    "txid": inp.prev_txid.hex()
+                    if isinstance(inp.prev_txid, bytes)
+                    else inp.prev_txid,
+                    "vout": inp.output_n_int,
+                    "satoshis": str(inp.value),
+                    "scriptPubKey": "",
+                    "confirmations": 0,
+                    "coinbase": False,
+                }
+            )
 
         # Determine derivation path from the first input's key path.
         # Key path is like "m/48'/19167'/0'/0'/0/1" — we need the last
@@ -432,7 +461,9 @@ class SSPWallet:
         else:
             path = "0-0"
 
-        _logger.warning("Sending partially signed transaction to relay — relay can observe transaction details")
+        _logger.warning(
+            "Sending partially signed transaction to relay — relay can observe transaction details"
+        )
         await self.relay.post_action(
             action="tx",
             payload=raw_hex,
@@ -503,7 +534,7 @@ def _derive_relay_auth(
     ws = bytes([0x52])  # OP_2
     for pk in pubkey_bufs:
         ws += bytes([len(pk)]) + pk
-    ws += bytes([0x52, 0xae])  # OP_2 OP_CHECKMULTISIG
+    ws += bytes([0x52, 0xAE])  # OP_2 OP_CHECKMULTISIG
 
     # wkIdentity = P2WSH bech32 address (Bitcoin network)
     ws_hash = hashlib.sha256(ws).digest()

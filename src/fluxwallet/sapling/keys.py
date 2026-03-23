@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import fluxwallet_sapling
-
 from fluxwallet.encoding import bech32_encode
 from fluxwallet.sapling import require_sapling
 

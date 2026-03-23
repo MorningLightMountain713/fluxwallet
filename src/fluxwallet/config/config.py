@@ -53,30 +53,60 @@ SIGNATURE_VERSION_STANDARD: int = 0
 SUPPORTED_ADDRESS_ENCODINGS: list[str] = ["base58"]
 
 NETWORK_DENOMINATORS: dict[float | int, str] = {
-    0.00000000000001: "µsat", 0.00000000001: "msat", 0.000000001: "n",
-    0.00000001: "sat", 0.0000001: "fin", 0.000001: "µ", 0.001: "m",
-    0.01: "c", 0.1: "d", 1: "", 10: "da", 100: "h", 1000: "k",
-    1000000: "M", 1000000000: "G", 1000000000000: "T",
-    1000000000000000: "P", 1000000000000000000: "E",
-    1000000000000000000000: "Z", 1000000000000000000000000: "Y",
+    0.00000000000001: "µsat",
+    0.00000000001: "msat",
+    0.000000001: "n",
+    0.00000001: "sat",
+    0.0000001: "fin",
+    0.000001: "µ",
+    0.001: "m",
+    0.01: "c",
+    0.1: "d",
+    1: "",
+    10: "da",
+    100: "h",
+    1000: "k",
+    1000000: "M",
+    1000000000: "G",
+    1000000000000: "T",
+    1000000000000000: "P",
+    1000000000000000000: "E",
+    1000000000000000000000: "Z",
+    1000000000000000000000000: "Y",
 }
 
 WALLET_KEY_STRUCTURES: list[dict[str, int | str | bool | None | list[str]]] = [
     {
-        "purpose": None, "script_type": "p2pkh", "witness_type": "legacy",
-        "multisig": False, "encoding": "base58",
+        "purpose": None,
+        "script_type": "p2pkh",
+        "witness_type": "legacy",
+        "multisig": False,
+        "encoding": "base58",
         "description": "Single key wallet with no hierarchical deterministic key structure",
         "key_path": ["m"],
     },
     {
-        "purpose": 44, "script_type": "p2pkh", "witness_type": "legacy",
-        "multisig": False, "encoding": "base58",
+        "purpose": 44,
+        "script_type": "p2pkh",
+        "witness_type": "legacy",
+        "multisig": False,
+        "encoding": "base58",
         "description": "Legacy wallet using pay-to-public-key-hash scripts",
-        "key_path": ["m", "purpose'", "coin_type'", "account'", "change", "address_index"],
+        "key_path": [
+            "m",
+            "purpose'",
+            "coin_type'",
+            "account'",
+            "change",
+            "address_index",
+        ],
     },
     {
-        "purpose": 45, "script_type": "p2sh", "witness_type": "legacy",
-        "multisig": True, "encoding": "base58",
+        "purpose": 45,
+        "script_type": "p2sh",
+        "witness_type": "legacy",
+        "multisig": True,
+        "encoding": "base58",
         "description": "Legacy multisig wallet using pay-to-script-hash scripts",
         "key_path": ["m", "purpose'", "cosigner_index", "change", "address_index"],
     },
@@ -86,12 +116,12 @@ FW_INSTALL_DIR: Path = Path(__file__).parents[1]
 
 if os.name == "nt" and locale.getpreferredencoding() != "UTF-8":
     import _locale
+
     _locale._getdefaultlocale = lambda *args: ["en_US", "utf8"]
 elif locale.getpreferredencoding() != "UTF-8":
-    raise EnvironmentError(
-        "Locale is currently set to '%s'. "
+    raise OSError(
+        f"Locale is currently set to '{locale.getpreferredencoding()}'. "
         "This library needs the locale set to UTF-8 to function properly"
-        % locale.getpreferredencoding()
     )
 
 
@@ -164,7 +194,9 @@ def read_config() -> bool:
         if not _cfg.config_file.exists():
             _cfg.config_file = Path(FW_INSTALL_DIR, "data", config_file_name)
         if not _cfg.config_file.exists():
-            raise IOError("fluxwallet configuration file not found: %s" % str(_cfg.config_file))
+            raise OSError(
+                f"fluxwallet configuration file not found: {str(_cfg.config_file)}"
+            )
 
     data: list[str] = config.read(str(_cfg.config_file))
 
@@ -173,21 +205,27 @@ def read_config() -> bool:
     ).expanduser()
 
     _cfg.wallet_dir = Path(
-        _cfg.data_dir, str(_config_get(config, "locations", "wallet_dir", fallback="data"))
+        _cfg.data_dir,
+        str(_config_get(config, "locations", "wallet_dir", fallback="data")),
     )
     _cfg.wallet_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     _cfg.wallet_file = _cfg.wallet_dir / "fluxwallet.fxwl"
     _cfg.cache_dir = _cfg.wallet_dir / "cache"
 
-    _cfg.service_caching_enabled = bool(_config_get(
-        config, "common", "service_caching_enabled", fallback=True, is_boolean=True
-    ))
+    _cfg.service_caching_enabled = bool(
+        _config_get(
+            config, "common", "service_caching_enabled", fallback=True, is_boolean=True
+        )
+    )
 
-    _cfg.enable_logging = bool(_config_get(
-        config, "logs", "enable_fluxwallet_logging", fallback=True, is_boolean=True
-    ))
+    _cfg.enable_logging = bool(
+        _config_get(
+            config, "logs", "enable_fluxwallet_logging", fallback=True, is_boolean=True
+        )
+    )
     _cfg.log_file = Path(
-        _cfg.data_dir, str(_config_get(config, "logs", "log_file", fallback="fluxwallet.log"))
+        _cfg.data_dir,
+        str(_config_get(config, "logs", "log_file", fallback="fluxwallet.log")),
     )
     _cfg.log_file.parent.mkdir(parents=True, exist_ok=True)
     if _cfg.log_file.exists() and os.name != "nt":
@@ -195,27 +233,42 @@ def read_config() -> bool:
     _cfg.loglevel = str(_config_get(config, "logs", "loglevel", fallback="WARNING"))
 
     _cfg.timeout_requests = int(
-        _config_get(config, "common", "timeout_requests", fallback=_cfg.timeout_requests)
+        _config_get(
+            config, "common", "timeout_requests", fallback=_cfg.timeout_requests
+        )
     )
     _cfg.service_max_errors = int(
-        _config_get(config, "common", "service_max_errors", fallback=_cfg.service_max_errors)
+        _config_get(
+            config, "common", "service_max_errors", fallback=_cfg.service_max_errors
+        )
     )
     _cfg.max_transactions = int(
-        _config_get(config, "common", "max_transactions", fallback=_cfg.max_transactions)
+        _config_get(
+            config, "common", "max_transactions", fallback=_cfg.max_transactions
+        )
     )
     _cfg.block_count_cache_time = int(
-        _config_get(config, "common", "block_count_cache_time", fallback=_cfg.block_count_cache_time)
+        _config_get(
+            config,
+            "common",
+            "block_count_cache_time",
+            fallback=_cfg.block_count_cache_time,
+        )
     )
 
-    _cfg.default_language = str(_config_get(
-        config, "common", "default_language", fallback=_cfg.default_language
-    ))
-    _cfg.default_network = str(_config_get(
-        config, "common", "default_network", fallback=_cfg.default_network
-    ))
-    _cfg.default_witness_type = str(_config_get(
-        config, "common", "default_witness_type", fallback=_cfg.default_witness_type
-    ))
+    _cfg.default_language = str(
+        _config_get(
+            config, "common", "default_language", fallback=_cfg.default_language
+        )
+    )
+    _cfg.default_network = str(
+        _config_get(config, "common", "default_network", fallback=_cfg.default_network)
+    )
+    _cfg.default_witness_type = str(
+        _config_get(
+            config, "common", "default_witness_type", fallback=_cfg.default_witness_type
+        )
+    )
 
     full_db_test: str | None = os.environ.get("UNITTESTS_FULL_DATABASE_TEST")
     if full_db_test and full_db_test in [1, True, "True", "true", "TRUE"]:
@@ -240,12 +293,10 @@ def initialize_lib() -> None:
         f.write(
             "fluxwallet installed, check further logs in fluxwallet.log\n\n"
             "Installation parameters:\n"
-            "fluxwallet version: %s\n"
-            "Installation date : %s\n"
-            "Python            : %s\n"
-            "Platform          : %s\n"
-            % (_cfg.version, datetime.now().isoformat(),
-               platform.python_version(), platform.platform())
+            f"fluxwallet version: {_cfg.version}\n"
+            f"Installation date : {datetime.now().isoformat()}\n"
+            f"Python            : {platform.python_version()}\n"
+            f"Platform          : {platform.platform()}\n"
         )
 
     for file in Path(FW_INSTALL_DIR, "data").iterdir():
@@ -295,7 +346,7 @@ def __getattr__(name: str) -> Path | bool | str | int:
 # Initialize on import
 read_config()
 
-with open(Path(FW_INSTALL_DIR, "config/VERSION"), "r") as f:
+with open(Path(FW_INSTALL_DIR, "config/VERSION")) as f:
     _cfg.version = f.read().strip()
 
 initialize_lib()

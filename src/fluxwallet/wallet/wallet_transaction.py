@@ -8,13 +8,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from fluxwallet.wallet import Wallet
 
-from fluxwallet.wallet_store import (
-    StoredTransaction,
-    StoredTxInput,
-    StoredTxOutput,
-    WalletStore,
-)
-
 from fluxwallet.config import SIGHASH_ALL
 from fluxwallet.encoding import int_to_varbyteint, to_bytes, to_hexstring, varstr
 from fluxwallet.keys import HDKey
@@ -25,6 +18,12 @@ from fluxwallet.transactions import (
     Input,
     Output,
     TransactionMixin,
+)
+from fluxwallet.wallet_store import (
+    StoredTransaction,
+    StoredTxInput,
+    StoredTxOutput,
+    WalletStore,
 )
 
 _logger = logging.getLogger(__name__)
@@ -58,7 +57,9 @@ class WalletTransaction[T: TransactionMixin]:
         self.incoming_tx: bool | None = None
 
         self.account_id: int = (
-            (self.hdwallet.default_account_id or 0) if account_id is None else account_id
+            (self.hdwallet.default_account_id or 0)
+            if account_id is None
+            else account_id
         )
 
         if hdwallet.witness_type in ["segwit", "p2sh-segwit"]:
@@ -96,7 +97,9 @@ class WalletTransaction[T: TransactionMixin]:
             )
         )
 
-    def __deepcopy__(self, memo: dict[int, WalletTransaction[T]]) -> WalletTransaction[T]:
+    def __deepcopy__(
+        self, memo: dict[int, WalletTransaction[T]]
+    ) -> WalletTransaction[T]:
         cls = self.__class__
         result = cls.__new__(cls)
         memo[id(self)] = result
@@ -122,10 +125,9 @@ class WalletTransaction[T: TransactionMixin]:
             addresslist = await hdwallet.addresslist()
 
         from fluxwallet.wallet.core import _get_store
+
         store: WalletStore = await _get_store()
-        db_tx = store.get_transaction(
-            txid=to_bytes(txid), wallet_id=hdwallet.wallet_id
-        )
+        db_tx = store.get_transaction(txid=to_bytes(txid), wallet_id=hdwallet.wallet_id)
         if not db_tx:
             return None
 
@@ -249,7 +251,9 @@ class WalletTransaction[T: TransactionMixin]:
         """
         priv_key_list_arg: list[tuple[str | list[int] | None, HDKey]] = []
         if keys:
-            key_paths: list[str | list[int]] = [ti.key_path for ti in self.tx.inputs if ti.key_path[0] == "m"]
+            key_paths: list[str | list[int]] = [
+                ti.key_path for ti in self.tx.inputs if ti.key_path[0] == "m"
+            ]
 
             if isinstance(keys, HDKey):
                 key_list: list[HDKey | str] = [keys]
@@ -272,9 +276,17 @@ class WalletTransaction[T: TransactionMixin]:
 
                 priv_key_list_arg.append((None, resolved_key))
 
-                if key_paths and resolved_key.depth == 0 and resolved_key.key_type != "single":
+                if (
+                    key_paths
+                    and resolved_key.depth == 0
+                    and resolved_key.key_type != "single"
+                ):
                     for key_path in key_paths:
-                        kp: str | list[str] = key_path if isinstance(key_path, str) else [str(x) for x in key_path]
+                        kp: str | list[str] = (
+                            key_path
+                            if isinstance(key_path, str)
+                            else [str(x) for x in key_path]
+                        )
                         priv_key_list_arg.append(
                             (key_path, resolved_key.subkey_for_path(kp))
                         )
@@ -326,14 +338,14 @@ class WalletTransaction[T: TransactionMixin]:
         res = await srv.sendrawtransaction(self.tx.raw_hex())
 
         if not res:
-            self.error = "Cannot send transaction. %s" % srv.errors
+            self.error = f"Cannot send transaction. {srv.errors}"
             return
 
         if "txid" not in res:
             self.error = "Transaction not sent, unknown response from service providers"
             return
 
-        _logger.info("Successfully pushed transaction, result: %s" % res)
+        _logger.info(f"Successfully pushed transaction, result: {res}")
 
         self.tx.txid = res["txid"]
         self.status = "unconfirmed"
@@ -342,6 +354,7 @@ class WalletTransaction[T: TransactionMixin]:
         await self.store()
 
         from fluxwallet.wallet.core import _get_store
+
         store: WalletStore = await _get_store()
         txid_bytes = bytes.fromhex(self.tx.txid)
 
@@ -362,6 +375,7 @@ class WalletTransaction[T: TransactionMixin]:
     async def sync(self) -> None:
         """Sync this wallet transaction data with the store."""
         from fluxwallet.wallet.core import _get_store
+
         store: WalletStore = await _get_store()
         db_tx = store.get_transaction(
             txid=bytes.fromhex(self.tx.txid), wallet_id=self.hdwallet.wallet_id
@@ -385,6 +399,7 @@ class WalletTransaction[T: TransactionMixin]:
         :return int: Transaction index number
         """
         from fluxwallet.wallet.core import _get_store
+
         store: WalletStore = await _get_store()
         txid_bytes = bytes.fromhex(self.tx.txid)
 
@@ -570,13 +585,15 @@ class WalletTransaction[T: TransactionMixin]:
     def info(self) -> None:
         """Print Wallet transaction information to standard output."""
         self.tx.info()
-        print("Pushed to network: %s" % self.pushed)
-        print("Wallet: %s" % self.hdwallet.name)
+        print(f"Pushed to network: {self.pushed}")
+        print(f"Wallet: {self.hdwallet.name}")
         if self.error:
-            print("Errors: %s" % self.error)
+            print(f"Errors: {self.error}")
         print("\n")
 
-    async def export(self, skip_change: bool = True) -> list[tuple[str | None, str, str, list[str], str, int, int | float]]:
+    async def export(
+        self, skip_change: bool = True
+    ) -> list[tuple[str | None, str, str, list[str], str, int, int | float]]:
         """
         Export this transaction as list of tuples:
             (transaction_date, transaction_hash, in/out, addresses_in, addresses_out, value, fee)
@@ -596,7 +613,7 @@ class WalletTransaction[T: TransactionMixin]:
                 if o.address in wlt_addresslist:
                     if skip_change:
                         continue
-                    elif self.incoming_tx:
+                    if self.incoming_tx:
                         o_value = 0
                 mut_list.append(
                     (

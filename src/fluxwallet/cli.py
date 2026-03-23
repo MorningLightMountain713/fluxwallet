@@ -31,15 +31,14 @@ from fluxwallet.config import DEFAULT_WALLET_FILE
 from fluxwallet.type_guards import is_hdkey, is_wallet_key
 from fluxwallet.wallet import Wallet, WalletError
 from fluxwallet.wallet.core import _get_store
-from fluxwallet.wallet_file import change_password as _change_wallet_password, is_wallet_file
+from fluxwallet.wallet_file import change_password as _change_wallet_password
+from fluxwallet.wallet_file import is_wallet_file
 
 console = Console()
 
 # ---------------------------------------------------------------------------
 # Async bridge
 # ---------------------------------------------------------------------------
-
-
 
 
 _F = TypeVar("_F", bound=Callable[..., Awaitable[object]])
@@ -89,25 +88,37 @@ async def _ensure_encrypted() -> None:
 # App structure
 # ---------------------------------------------------------------------------
 
+
 class _CLIState:
     key_file: str | None = None
 
+
 _cli = _CLIState()
 
+
 def _global_options(
-    key_file: Annotated[str | None, typer.Option("--key-file", help="Path to encryption key file")] = None,
+    key_file: Annotated[
+        str | None, typer.Option("--key-file", help="Path to encryption key file")
+    ] = None,
 ) -> None:
     _cli.key_file = key_file
 
 
-app = typer.Typer(name="fluxwallet", help="Flux blockchain wallet CLI", no_args_is_help=True, callback=_global_options)
+app = typer.Typer(
+    name="fluxwallet",
+    help="Flux blockchain wallet CLI",
+    no_args_is_help=True,
+    callback=_global_options,
+)
 wallet_app = typer.Typer(help="Wallet management", no_args_is_help=True)
 key_app = typer.Typer(help="Key and address management", no_args_is_help=True)
 tx_app = typer.Typer(help="Transactions", no_args_is_help=True)
 ssp_app = typer.Typer(help="SSP 2-of-2 multisig co-signing", no_args_is_help=True)
 db_app = typer.Typer(help="Database operations", no_args_is_help=True)
 
-shielded_app = typer.Typer(help="Shielded (Sapling) transaction management", no_args_is_help=True)
+shielded_app = typer.Typer(
+    help="Shielded (Sapling) transaction management", no_args_is_help=True
+)
 
 app.add_typer(wallet_app, name="wallet")
 app.add_typer(key_app, name="key")
@@ -159,7 +170,9 @@ async def wallet_list() -> None:
 @async_command
 async def wallet_create(
     name: Annotated[str, typer.Argument(help="Wallet name")],
-    network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
+    network: Annotated[
+        str, typer.Option("--network", "-n", help="Network name")
+    ] = "flux",
 ) -> None:
     """Create a new wallet from a generated mnemonic."""
     from fluxwallet.mnemonic import Mnemonic
@@ -170,13 +183,15 @@ async def wallet_create(
         w = await Wallet.from_mnemonic(name, mnemonic, network=network)
         key = await w.new_key()
 
-        console.print(Panel(
-            f"[bold]Name:[/bold]     {w.name}\n"
-            f"[bold]Network:[/bold]  {w.network.name}\n"
-            f"[bold]Address:[/bold]  {key.address}\n"
-            f"[bold]Mnemonic:[/bold] {mnemonic}",
-            title="Wallet Created",
-        ))
+        console.print(
+            Panel(
+                f"[bold]Name:[/bold]     {w.name}\n"
+                f"[bold]Network:[/bold]  {w.network.name}\n"
+                f"[bold]Address:[/bold]  {key.address}\n"
+                f"[bold]Mnemonic:[/bold] {mnemonic}",
+                title="Wallet Created",
+            )
+        )
         console.print("[yellow]Write down your mnemonic and store it safely![/yellow]")
     except WalletError as e:
         _handle_error(e)
@@ -186,7 +201,9 @@ async def wallet_create(
 @async_command
 async def wallet_restore(
     name: Annotated[str, typer.Argument(help="Wallet name")],
-    network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
+    network: Annotated[
+        str, typer.Option("--network", "-n", help="Network name")
+    ] = "flux",
 ) -> None:
     """Restore a wallet from a mnemonic seed phrase."""
     try:
@@ -195,12 +212,14 @@ async def wallet_restore(
         w = await Wallet.from_mnemonic(name, mnemonic, network=network)
         key = await w.new_key()
 
-        console.print(Panel(
-            f"[bold]Name:[/bold]    {w.name}\n"
-            f"[bold]Network:[/bold] {w.network.name}\n"
-            f"[bold]Address:[/bold] {key.address}",
-            title="Wallet Restored",
-        ))
+        console.print(
+            Panel(
+                f"[bold]Name:[/bold]    {w.name}\n"
+                f"[bold]Network:[/bold] {w.network.name}\n"
+                f"[bold]Address:[/bold] {key.address}",
+                title="Wallet Restored",
+            )
+        )
     except WalletError as e:
         _handle_error(e)
 
@@ -253,7 +272,9 @@ async def wallet_rename(
 @async_command
 async def wallet_delete(
     name: Annotated[str, typer.Argument(help="Wallet name")],
-    force: Annotated[bool, typer.Option("--force", "-f", help="Skip confirmation")] = False,
+    force: Annotated[
+        bool, typer.Option("--force", "-f", help="Skip confirmation")
+    ] = False,
 ) -> None:
     """Delete a wallet."""
     from fluxwallet.wallets import wallet_delete as _wallet_delete
@@ -386,7 +407,9 @@ async def key_list(
 @async_command
 async def key_new(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    change: Annotated[bool, typer.Option("--change", help="Generate change address")] = False,
+    change: Annotated[
+        bool, typer.Option("--change", help="Generate change address")
+    ] = False,
     qr: Annotated[bool, typer.Option("--qr", help="Display QR code")] = False,
 ) -> None:
     """Generate a new receiving address."""
@@ -501,22 +524,25 @@ async def tx_update(
 async def tx_send(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     address: Annotated[str, typer.Argument(help="Destination address")],
-    amount: Annotated[str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")],
+    amount: Annotated[
+        str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")
+    ],
     sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
     fee: Annotated[int | None, typer.Option("--fee", help="Fee in satoshis")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
-    relay: Annotated[str, typer.Option("--relay", help="SSP relay server URL")] = "relay.sspwallet.io",
-    timeout: Annotated[int, typer.Option("--timeout", help="SSP Key approval timeout in seconds")] = 300,
+    relay: Annotated[
+        str, typer.Option("--relay", help="SSP relay server URL")
+    ] = "relay.sspwallet.io",
+    timeout: Annotated[
+        int, typer.Option("--timeout", help="SSP Key approval timeout in seconds")
+    ] = 300,
 ) -> None:
     """Send a transaction. Automatically uses SSP co-signing for multisig wallets."""
     from fluxwallet.values import Value, value_to_satoshi
 
     ssp = None
     try:
-        if sat:
-            amount_sat = int(amount)
-        else:
-            amount_sat = value_to_satoshi(amount)
+        amount_sat = int(amount) if sat else value_to_satoshi(amount)
 
         w = await Wallet.open(wallet)
         with console.status("Updating UTXOs..."):
@@ -530,20 +556,25 @@ async def tx_send(
         if w.multisig and w.ssp_peer_pubkey:
             # SSP multisig — co-sign via relay
             from fluxwallet.ssp import SSPWallet
+
             ssp = await SSPWallet.from_existing(w, relay)
             with console.status("Waiting for SSP Key approval..."):
                 txid = await ssp.send([(address, amount_sat)], fee=fee, timeout=timeout)
-            console.print(Panel(
-                f"[bold]TxID:[/bold] {txid}",
-                title="Transaction Sent",
-            ))
+            console.print(
+                Panel(
+                    f"[bold]TxID:[/bold] {txid}",
+                    title="Transaction Sent",
+                )
+            )
         else:
             # Standard single-sig send
             wt = await w.send([(address, amount_sat)], fee=fee, offline=False)
-            console.print(Panel(
-                f"[bold]TxID:[/bold] {wt.tx.txid}",
-                title="Transaction Sent",
-            ))
+            console.print(
+                Panel(
+                    f"[bold]TxID:[/bold] {wt.tx.txid}",
+                    title="Transaction Sent",
+                )
+            )
     except Exception as e:
         _handle_error(e)
     finally:
@@ -570,10 +601,12 @@ async def tx_sweep(
             typer.confirm(f"Sweep {balance} to {address}?", abort=True)
 
         wt = await w.sweep(address, fee=fee, offline=False)
-        console.print(Panel(
-            f"[bold]TxID:[/bold] {wt.tx.txid}",
-            title="Sweep Sent",
-        ))
+        console.print(
+            Panel(
+                f"[bold]TxID:[/bold] {wt.tx.txid}",
+                title="Sweep Sent",
+            )
+        )
     except (WalletError, Exception) as e:
         _handle_error(e)
 
@@ -586,10 +619,22 @@ async def tx_sweep(
 @ssp_app.command("pair")
 @async_command
 async def ssp_pair(
-    wallet: Annotated[str | None, typer.Argument(help="Existing multisig wallet to re-pair")] = None,
-    new: Annotated[str | None, typer.Option("--new", help="Create new multisig wallet with this name")] = None,
-    restore: Annotated[bool, typer.Option("--restore", "-r", help="Restore from existing mnemonic (prompted)")] = False,
-    relay: Annotated[str, typer.Option("--relay", help="Relay server URL")] = "relay.sspwallet.io",
+    wallet: Annotated[
+        str | None, typer.Argument(help="Existing multisig wallet to re-pair")
+    ] = None,
+    new: Annotated[
+        str | None,
+        typer.Option("--new", help="Create new multisig wallet with this name"),
+    ] = None,
+    restore: Annotated[
+        bool,
+        typer.Option(
+            "--restore", "-r", help="Restore from existing mnemonic (prompted)"
+        ),
+    ] = False,
+    relay: Annotated[
+        str, typer.Option("--relay", help="Relay server URL")
+    ] = "relay.sspwallet.io",
 ) -> None:
     """Pair or re-pair a wallet with SSP Key."""
     from fluxwallet.mnemonic import Mnemonic
@@ -597,7 +642,9 @@ async def ssp_pair(
     from fluxwallet.wallets import wallet_exists
 
     if not wallet and not new:
-        console.print("[bold red]Error:[/bold red] Provide a wallet name to re-pair, or --new NAME to create one.")
+        console.print(
+            "[bold red]Error:[/bold red] Provide a wallet name to re-pair, or --new NAME to create one."
+        )
         raise typer.Exit(1)
 
     ssp = None
@@ -611,11 +658,13 @@ async def ssp_pair(
             else:
                 m = Mnemonic()
                 seed_phrase = m.generate()
-                console.print(Panel(
-                    seed_phrase,
-                    title="Generated Mnemonic — SAVE THIS",
-                    border_style="red",
-                ))
+                console.print(
+                    Panel(
+                        seed_phrase,
+                        title="Generated Mnemonic — SAVE THIS",
+                        border_style="red",
+                    )
+                )
 
             await _ensure_encrypted()
             ssp = await SSPWallet.create_paired(new, seed_phrase, relay)
@@ -623,11 +672,17 @@ async def ssp_pair(
             name = new
         else:
             if wallet is None:
-                console.print("[bold red]Error:[/bold red] Provide a wallet name to re-pair.")
+                console.print(
+                    "[bold red]Error:[/bold red] Provide a wallet name to re-pair."
+                )
                 raise typer.Exit(1)
             w = await Wallet.open(wallet)
             if not w.multisig:
-                _handle_error(WalletError(f"'{wallet}' is not a multisig wallet. Use --new to create one."))
+                _handle_error(
+                    WalletError(
+                        f"'{wallet}' is not a multisig wallet. Use --new to create one."
+                    )
+                )
             ssp = await SSPWallet.repair(w, relay)
             is_repair = True
             name = wallet
@@ -663,11 +718,13 @@ async def ssp_pair(
         else:
             ms_wallet = await ssp.complete_pairing()
             key = await ms_wallet.new_key()
-            console.print(Panel(
-                f"[bold]Wallet:[/bold]  {ms_wallet.name}\n"
-                f"[bold]Address:[/bold] {key.address}",
-                title="Multisig Wallet Created",
-            ))
+            console.print(
+                Panel(
+                    f"[bold]Wallet:[/bold]  {ms_wallet.name}\n"
+                    f"[bold]Address:[/bold] {key.address}",
+                    title="Multisig Wallet Created",
+                )
+            )
 
     except KeyboardInterrupt:
         console.print("\nPairing cancelled.")
@@ -715,7 +772,8 @@ async def ssp_info(
                     master_key = None
                 if master_key is not None:
                     wk_identity, witness_script, our_pubkey = _derive_relay_auth(
-                        master_key, w.ssp_peer_pubkey,
+                        master_key,
+                        w.ssp_peer_pubkey,
                     )
                     info += (
                         f"\n[bold]Paired:[/bold]    yes"
@@ -776,8 +834,13 @@ async def db_change_password() -> None:
 @db_app.command("migrate")
 @async_command
 async def db_migrate(
-    source: Annotated[str, typer.Option("--from", help="Path to legacy SQLite database")],
-    password: Annotated[str | None, typer.Option("--password", "-p", help="Password for new wallet file")] = None,
+    source: Annotated[
+        str, typer.Option("--from", help="Path to legacy SQLite database")
+    ],
+    password: Annotated[
+        str | None,
+        typer.Option("--password", "-p", help="Password for new wallet file"),
+    ] = None,
 ) -> None:
     """Migrate a legacy SQLite wallet database to the new encrypted format."""
     from fluxwallet.migrate import migrate_sqlite_to_store
@@ -786,28 +849,37 @@ async def db_migrate(
         _handle_error(Exception(f"Source file not found: {source}"))
 
     if not password:
-        password = typer.prompt("Choose a password for the new wallet file", hide_input=True)
+        password = typer.prompt(
+            "Choose a password for the new wallet file", hide_input=True
+        )
         confirm = typer.prompt("Confirm password", hide_input=True)
         if password != confirm:
             _handle_error(Exception("Passwords do not match"))
 
     wallet_path = str(DEFAULT_WALLET_FILE)
     if Path(wallet_path).exists():
-        _handle_error(Exception(f"Wallet file already exists at {wallet_path}. Remove it first."))
+        _handle_error(
+            Exception(f"Wallet file already exists at {wallet_path}. Remove it first.")
+        )
 
     store = migrate_sqlite_to_store(source)
     mk = store.save(password, path=wallet_path)
 
     from fluxwallet.wallet_file import store_key_in_keyring
+
     stored = store_key_in_keyring(mk.hex())
 
-    console.print(f"[green]Migrated {len(store.wallets)} wallets, {len(store.keys)} keys, "
-                  f"{len(store.transactions)} transactions[/green]")
+    console.print(
+        f"[green]Migrated {len(store.wallets)} wallets, {len(store.keys)} keys, "
+        f"{len(store.transactions)} transactions[/green]"
+    )
     console.print(f"Saved to: {wallet_path}")
     if stored:
         console.print("[green]Master key stored in OS keychain.[/green]")
     else:
-        console.print("[yellow]No keychain available — you'll need your password to unlock.[/yellow]")
+        console.print(
+            "[yellow]No keychain available — you'll need your password to unlock.[/yellow]"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -849,7 +921,9 @@ async def shielded_address(
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
-        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        _handle_error(
+            Exception("Shielded support not installed. Install fluxwallet-sapling.")
+        )
         return
 
     try:
@@ -857,11 +931,13 @@ async def shielded_address(
         sk = await _load_sapling_key(wallet)
         z_address = sk.default_address()
 
-        console.print(Panel(
-            f"[bold]Wallet:[/bold]    {wallet}\n"
-            f"[bold]z-address:[/bold] {z_address}",
-            title="Shielded Address",
-        ))
+        console.print(
+            Panel(
+                f"[bold]Wallet:[/bold]    {wallet}\n"
+                f"[bold]z-address:[/bold] {z_address}",
+                title="Shielded Address",
+            )
+        )
     except Exception as e:
         _handle_error(e)
 
@@ -870,13 +946,17 @@ async def shielded_address(
 @async_command
 async def shielded_balance(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    explorer: Annotated[str, typer.Option("--explorer", help="Explorer API URL")] = FLUX_EXPLORER_URL,
+    explorer: Annotated[
+        str, typer.Option("--explorer", help="Explorer API URL")
+    ] = FLUX_EXPLORER_URL,
 ) -> None:
     """Show shielded balance for this wallet."""
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
-        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        _handle_error(
+            Exception("Shielded support not installed. Install fluxwallet-sapling.")
+        )
         return
 
     from fluxwallet.sapling.wallet import ShieldedWallet
@@ -890,13 +970,15 @@ async def shielded_balance(
         balance_sat = sw.balance()
         balance_str = Value.from_satoshi(balance_sat, network="flux").format_unit()
 
-        console.print(Panel(
-            f"[bold]Wallet:[/bold]  {wallet}\n"
-            f"[bold]Balance:[/bold] {balance_str}\n"
-            f"[bold]Notes:[/bold]   {len(sw.unspent_notes())} unspent\n"
-            f"[bold]Synced:[/bold]  block {sw.last_scanned_height}",
-            title="Shielded Balance",
-        ))
+        console.print(
+            Panel(
+                f"[bold]Wallet:[/bold]  {wallet}\n"
+                f"[bold]Balance:[/bold] {balance_str}\n"
+                f"[bold]Notes:[/bold]   {len(sw.unspent_notes())} unspent\n"
+                f"[bold]Synced:[/bold]  block {sw.last_scanned_height}",
+                title="Shielded Balance",
+            )
+        )
     except Exception as e:
         _handle_error(e)
 
@@ -906,13 +988,17 @@ async def shielded_balance(
 async def shielded_sync(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     up_to: Annotated[int, typer.Option("--up-to", help="Scan up to this block height")],
-    explorer: Annotated[str, typer.Option("--explorer", help="Explorer API URL")] = FLUX_EXPLORER_URL,
+    explorer: Annotated[
+        str, typer.Option("--explorer", help="Explorer API URL")
+    ] = FLUX_EXPLORER_URL,
 ) -> None:
     """Scan the blockchain for shielded notes belonging to this wallet."""
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
-        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        _handle_error(
+            Exception("Shielded support not installed. Install fluxwallet-sapling.")
+        )
         return
 
     from fluxwallet.sapling.wallet import ShieldedWallet
@@ -925,13 +1011,15 @@ async def shielded_sync(
         with console.status("Scanning shielded transactions..."):
             new_count = await sw.sync(up_to_height=up_to)
 
-        console.print(Panel(
-            f"[bold]Wallet:[/bold]     {wallet}\n"
-            f"[bold]New notes:[/bold]  {new_count}\n"
-            f"[bold]Total:[/bold]      {len(sw.unspent_notes())} unspent\n"
-            f"[bold]Scanned to:[/bold] block {sw.last_scanned_height}",
-            title="Shielded Sync Complete",
-        ))
+        console.print(
+            Panel(
+                f"[bold]Wallet:[/bold]     {wallet}\n"
+                f"[bold]New notes:[/bold]  {new_count}\n"
+                f"[bold]Total:[/bold]      {len(sw.unspent_notes())} unspent\n"
+                f"[bold]Scanned to:[/bold] block {sw.last_scanned_height}",
+                title="Shielded Sync Complete",
+            )
+        )
     except Exception as e:
         _handle_error(e)
 
@@ -942,13 +1030,17 @@ async def shielded_shield(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     amount: Annotated[int, typer.Argument(help="Amount in satoshis to shield")],
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
-    explorer: Annotated[str, typer.Option("--explorer", help="Explorer API URL")] = FLUX_EXPLORER_URL,
+    explorer: Annotated[
+        str, typer.Option("--explorer", help="Explorer API URL")
+    ] = FLUX_EXPLORER_URL,
 ) -> None:
     """Shield transparent funds (t->z transaction)."""
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
-        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        _handle_error(
+            Exception("Shielded support not installed. Install fluxwallet-sapling.")
+        )
         return
 
     from fluxwallet.encoding import addr_base58_to_pubkeyhash
@@ -993,13 +1085,15 @@ async def shielded_shield(
                 continue
 
             pkh = addr_base58_to_pubkeyhash(addr)
-            transparent_inputs.append({
-                "txid": bytes.fromhex(txid_hex),
-                "vout": output_n,
-                "address_hash": pkh,
-                "value": utxo_value,
-                "secret_key": k.private,
-            })
+            transparent_inputs.append(
+                {
+                    "txid": bytes.fromhex(txid_hex),
+                    "vout": output_n,
+                    "address_hash": pkh,
+                    "value": utxo_value,
+                    "secret_key": k.private,
+                }
+            )
             gathered += utxo_value
 
         if gathered < total_needed:
@@ -1012,10 +1106,12 @@ async def shielded_shield(
         with console.status("Building shielding transaction..."):
             raw_tx = await sw.shield(transparent_inputs, amount, fee=fee)
 
-        console.print(Panel(
-            f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
-            title="Shielding Transaction Created",
-        ))
+        console.print(
+            Panel(
+                f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
+                title="Shielding Transaction Created",
+            )
+        )
     except Exception as e:
         _handle_error(e)
 
@@ -1026,15 +1122,21 @@ async def shielded_send(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     address: Annotated[str, typer.Argument(help="Destination z-address")],
     amount: Annotated[int, typer.Argument(help="Amount in satoshis")],
-    memo: Annotated[str, typer.Option("--memo", help="Encrypted memo (max 512 bytes)")] = "",
+    memo: Annotated[
+        str, typer.Option("--memo", help="Encrypted memo (max 512 bytes)")
+    ] = "",
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
-    explorer: Annotated[str, typer.Option("--explorer", help="Explorer API URL")] = FLUX_EXPLORER_URL,
+    explorer: Annotated[
+        str, typer.Option("--explorer", help="Explorer API URL")
+    ] = FLUX_EXPLORER_URL,
 ) -> None:
     """Send shielded funds (z->z transaction)."""
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
-        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        _handle_error(
+            Exception("Shielded support not installed. Install fluxwallet-sapling.")
+        )
         return
 
     from fluxwallet.sapling.keys import SaplingPaymentAddress
@@ -1053,10 +1155,12 @@ async def shielded_send(
         with console.status("Building shielded transaction..."):
             raw_tx = await sw.send(dest, amount, fee=fee, memo=memo.encode())
 
-        console.print(Panel(
-            f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
-            title="Shielded Transaction Created",
-        ))
+        console.print(
+            Panel(
+                f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
+                title="Shielded Transaction Created",
+            )
+        )
     except Exception as e:
         _handle_error(e)
 
@@ -1068,13 +1172,17 @@ async def shielded_deshield(
     address: Annotated[str, typer.Argument(help="Destination t-address")],
     amount: Annotated[int, typer.Argument(help="Amount in satoshis")],
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
-    explorer: Annotated[str, typer.Option("--explorer", help="Explorer API URL")] = FLUX_EXPLORER_URL,
+    explorer: Annotated[
+        str, typer.Option("--explorer", help="Explorer API URL")
+    ] = FLUX_EXPLORER_URL,
 ) -> None:
     """Deshield funds to a transparent address (z->t transaction)."""
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
-        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        _handle_error(
+            Exception("Shielded support not installed. Install fluxwallet-sapling.")
+        )
         return
 
     from fluxwallet.sapling.wallet import ShieldedWallet
@@ -1091,10 +1199,12 @@ async def shielded_deshield(
         with console.status("Building deshielding transaction..."):
             raw_tx = await sw.deshield(address, amount, fee=fee)
 
-        console.print(Panel(
-            f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
-            title="Deshielding Transaction Created",
-        ))
+        console.print(
+            Panel(
+                f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
+                title="Deshielding Transaction Created",
+            )
+        )
     except Exception as e:
         _handle_error(e)
 
@@ -1106,7 +1216,9 @@ async def shielded_deshield(
 
 @app.command("mnemonic")
 def mnemonic_generate(
-    words: Annotated[int, typer.Option("--words", "-w", help="Number of words (12 or 24)")] = 24,
+    words: Annotated[
+        int, typer.Option("--words", "-w", help="Number of words (12 or 24)")
+    ] = 24,
 ) -> None:
     """Generate a new mnemonic seed phrase."""
     from fluxwallet.mnemonic import Mnemonic
@@ -1118,9 +1230,11 @@ def mnemonic_generate(
     m = Mnemonic()
     phrase = m.generate(strength=strength)
 
-    console.print(Panel(
-        phrase,
-        title=f"Mnemonic ({words} words)",
-        subtitle="SAVE THIS SECURELY",
-        border_style="yellow",
-    ))
+    console.print(
+        Panel(
+            phrase,
+            title=f"Mnemonic ({words} words)",
+            subtitle="SAVE THIS SECURELY",
+            border_style="yellow",
+        )
+    )

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - Python Cryptocurrency Library
 #    BLOCK parsing and construction
@@ -109,8 +108,20 @@ class Block:
         else:
             self.nonce = to_bytes(nonce)
             self.nonce_int = 0 if not self.nonce else int.from_bytes(self.nonce, "big")
-        self.transactions: list[FluxTransaction | str] = list(transactions) if transactions is not None else []
-        self.transactions_dict: list[dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]]] = []
+        self.transactions: list[FluxTransaction | str] = (
+            list(transactions) if transactions is not None else []
+        )
+        self.transactions_dict: list[
+            dict[
+                str,
+                bytes
+                | int
+                | bool
+                | str
+                | None
+                | list[dict[str, bytes | int | str | list[bytes]]],
+            ]
+        ] = []
         self.txs_data: BytesIO | None = None
         self.confirmations: int | None = confirmations
         if is_network(network):
@@ -160,16 +171,10 @@ class Block:
         """
         if not self.block_hash or not self.bits:
             return False
-        if int.from_bytes(self.block_hash, "big") < self.target:
-            return True
-        return False
+        return int.from_bytes(self.block_hash, "big") < self.target
 
     def __repr__(self) -> str:
-        return "<Block(%s, %s, transactions: %s)>" % (
-            self.block_hash.hex(),
-            self.height,
-            self.tx_count,
-        )
+        return f"<Block({self.block_hash.hex()}, {self.height}, transactions: {self.tx_count})>"
 
     @classmethod
     def parse(
@@ -214,10 +219,9 @@ class Block:
             )
             b.size = len(raw)
             return b
-        else:
-            return cls.parse_bytesio(
-                raw, block_hash, height, parse_transactions, limit, network
-            )
+        return cls.parse_bytesio(
+            raw, block_hash, height, parse_transactions, limit, network
+        )
 
     @classmethod
     def parse_bytes(
@@ -308,8 +312,7 @@ class Block:
             block_hash = block_hash_calc
         elif block_hash != block_hash_calc:
             raise ValueError(
-                "Provided block hash does not correspond to calculated block hash %s"
-                % block_hash_calc.hex()
+                f"Provided block hash does not correspond to calculated block hash {block_hash_calc.hex()}"
             )
 
         raw.seek(0)
@@ -378,7 +381,19 @@ class Block:
             self.transactions.append(t)
             n += 1
 
-    def parse_transactions_dict(self) -> list[dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]]]:
+    def parse_transactions_dict(
+        self,
+    ) -> list[
+        dict[
+            str,
+            bytes
+            | int
+            | bool
+            | str
+            | None
+            | list[dict[str, bytes | int | str | list[bytes]]],
+        ]
+    ]:
         """
         Parse raw transactions from Block, if transaction data is available in txs_data attribute. Returns a list of
         transactions dictionaries.
@@ -388,10 +403,31 @@ class Block:
 
         :return:
         """
-        transactions_dict: list[dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]]] = []
+        transactions_dict: list[
+            dict[
+                str,
+                bytes
+                | int
+                | bool
+                | str
+                | None
+                | list[dict[str, bytes | int | str | list[bytes]]],
+            ]
+        ] = []
         txs_data_orig: BytesIO | None = deepcopy(self.txs_data)
         while self.txs_data and len(self.transactions) < self.tx_count:
-            tx: dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]] | bool = self.parse_transaction_dict()
+            tx: (
+                dict[
+                    str,
+                    bytes
+                    | int
+                    | bool
+                    | str
+                    | None
+                    | list[dict[str, bytes | int | str | list[bytes]]],
+                ]
+                | bool
+            ) = self.parse_transaction_dict()
             if not tx or isinstance(tx, bool):
                 break
             transactions_dict.append(tx)
@@ -413,7 +449,20 @@ class Block:
             return t
         return None
 
-    def parse_transaction_dict(self) -> dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]] | bool:
+    def parse_transaction_dict(
+        self,
+    ) -> (
+        dict[
+            str,
+            bytes
+            | int
+            | bool
+            | str
+            | None
+            | list[dict[str, bytes | int | str | list[bytes]]],
+        ]
+        | bool
+    ):
         """
         Parse a single transaction from Block, if transaction data is available in txs_data attribute. Add
         FluxTransaction object in Block and return the transaction
@@ -421,7 +470,15 @@ class Block:
         :return FluxTransaction:
         """
         if self.txs_data and len(self.transactions) < self.tx_count:
-            tx: dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]] = {
+            tx: dict[
+                str,
+                bytes
+                | int
+                | bool
+                | str
+                | None
+                | list[dict[str, bytes | int | str | list[bytes]]],
+            ] = {
                 "height": self.height,
                 "coinbase": False,
                 "flag": None,
@@ -446,7 +503,9 @@ class Block:
             inputs: list[dict[str, bytes | int | str | list[bytes]]] = []
             inputs_raw: bytes = b""
             for n in range(0, n_inputs):
-                inp: dict[str, bytes | int | str | list[bytes]] = {"prev_txid": self.txs_data.read(32)[::-1]}
+                inp: dict[str, bytes | int | str | list[bytes]] = {
+                    "prev_txid": self.txs_data.read(32)[::-1]
+                }
                 if len(inp["prev_txid"]) != 32:
                     raise Exception(
                         "Input transaction hash not found. Probably malformed self.txs_data transaction"
@@ -512,7 +571,7 @@ class Block:
                     # script = Script()
                     witness_list: list[bytes] = []
                     inputs[n]["witnesses"] = witness_list
-                    for m in range(0, n_items):
+                    for _m in range(0, n_items):
                         item_size: int
                         raw_item_size: bytes
                         item_size, raw_item_size = read_varbyteint_return(self.txs_data)
@@ -546,7 +605,9 @@ class Block:
             return tx
         return False
 
-    def as_dict(self) -> dict[str, str | int | float | None | list[FluxTransaction | str]]:
+    def as_dict(
+        self,
+    ) -> dict[str, str | int | float | None | list[FluxTransaction | str]]:
         """
         Get representation of current Block as dictionary.
 
@@ -688,7 +749,11 @@ class Block:
         :return list of str:
         """
         bips: list[str] = []
-        if self.version_int >> 29 == 0b001 and self.height is not None and self.height >= 407021:
+        if (
+            self.version_int >> 29 == 0b001
+            and self.height is not None
+            and self.height >= 407021
+        ):
             bips.append("BIP9")
             if self.version_int >> 0 & 1 == 1:
                 bips.append(
@@ -701,7 +766,11 @@ class Block:
             if self.version_int == 0x30000000:
                 bips.append("BIP109")  # Increase block size 2MB (rejected)
             mask: int = 0x1FFFE000
-            if self.version_int & mask and self.height is not None and self.height >= 500000:
+            if (
+                self.version_int & mask
+                and self.height is not None
+                and self.height >= 500000
+            ):
                 bips.append("BIP310")  # version-rolling
         elif self.height is not None and self.height < 500000:
             if self.version_int == 2:

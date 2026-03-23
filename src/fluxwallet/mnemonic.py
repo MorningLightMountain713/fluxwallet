@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - Python Cryptocurrency Library
 #    MNEMONIC class for BIP0039 Mnemonic Key management
@@ -20,17 +19,17 @@
 
 from __future__ import annotations
 
-from fluxwallet.config.secp256k1 import secp256k1_n
 import hashlib
 import os
 import secrets
 from pathlib import Path
 
 from fluxwallet.config import DEFAULT_LANGUAGE, FW_INSTALL_DIR, TYPE_TEXT
+from fluxwallet.config.secp256k1 import secp256k1_n
 from fluxwallet.encoding import change_base, normalize_string, to_bytes
 
 
-class Mnemonic(object):
+class Mnemonic:
     """
     Class to convert, generate and parse Mnemonic sentences
 
@@ -72,10 +71,19 @@ class Mnemonic(object):
             result = str(result)
         return result[: len(data) * 8 // 32]
 
-    _VALID_LANGUAGES: frozenset[str] = frozenset({
-        "english", "chinese_simplified", "chinese_traditional",
-        "dutch", "french", "italian", "japanese", "korean", "spanish",
-    })
+    _VALID_LANGUAGES: frozenset[str] = frozenset(
+        {
+            "english",
+            "chinese_simplified",
+            "chinese_traditional",
+            "dutch",
+            "french",
+            "italian",
+            "japanese",
+            "korean",
+            "spanish",
+        }
+    )
 
     def change_language(self, language: str) -> None:
         if language not in self._VALID_LANGUAGES or "/" in language or "\\" in language:
@@ -156,7 +164,9 @@ class Mnemonic(object):
         data = secrets.token_bytes(strength // 8)
         return self.to_mnemonic(data, add_checksum=add_checksum)
 
-    def to_mnemonic(self, data: bytes | str, add_checksum: bool = True, check_on_curve: bool = True) -> str:
+    def to_mnemonic(
+        self, data: bytes | str, add_checksum: bool = True, check_on_curve: bool = True
+    ) -> str:
         """
         Convert key data entropy to Mnemonic sentence
 
@@ -201,7 +211,9 @@ class Mnemonic(object):
                 wi = [int(x) for x in str(wi_raw)]
         return normalize_string(" ".join([self._wordlist[i] for i in wi]))
 
-    def to_entropy(self, words: str | list[str], includes_checksum: bool = True) -> bytes:
+    def to_entropy(
+        self, words: str | list[str], includes_checksum: bool = True
+    ) -> bytes:
         """
         Convert Mnemonic words back to key data entropy
 
@@ -236,7 +248,9 @@ class Mnemonic(object):
         if includes_checksum:
             binresult_raw = change_base(ent_bytes, 256, 2, len(ent_bytes) * 4)
             binresult = str(binresult_raw)
-            ent_raw2 = change_base(binresult[: -len(binresult) // 33], 2, 256, ent_length)
+            ent_raw2 = change_base(
+                binresult[: -len(binresult) // 33], 2, 256, ent_length
+            )
             if isinstance(ent_raw2, int):
                 ent_bytes = ent_raw2.to_bytes(ent_length, "big")
             elif isinstance(ent_raw2, str):
@@ -285,7 +299,9 @@ class Mnemonic(object):
                             wlcount[language] += 1
         detlang = max(wlcount.keys(), key=(lambda key: wlcount[key]))
         if not wlcount[detlang]:
-            raise ValueError("Could not detect language of Mnemonic sentence %s" % words_list)
+            raise ValueError(
+                f"Could not detect language of Mnemonic sentence {words_list}"
+            )
         return detlang
 
     def sanitize_mnemonic(self, words: str | list[str]) -> str:
@@ -304,12 +320,11 @@ class Mnemonic(object):
         words_str: str = normalize_string(words)
         language = self.detect_language(words_str)
         words_list: list[str] = words_str.split(" ")
-        with Path(FW_INSTALL_DIR, "wordlist", "%s.txt" % language).open() as f:
+        with Path(FW_INSTALL_DIR, "wordlist", f"{language}.txt").open() as f:
             wordlist: list[str] = [w.strip() for w in f.readlines()]
             for word in words_list:
                 if word not in wordlist:
                     raise ValueError(
-                        "Unrecognised word %s in mnemonic sentence"
-                        % word.encode("utf8")
+                        "Unrecognised word {} in mnemonic sentence".format(word.encode("utf8"))
                     )
         return " ".join(words_list)
