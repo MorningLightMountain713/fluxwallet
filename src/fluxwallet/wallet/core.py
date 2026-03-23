@@ -34,7 +34,7 @@ from fluxwallet.main import get_encoding_from_witness, script_type_default
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import Network, network_defined
 from fluxwallet.scripts import Script
-from fluxwallet.services.services import Service
+from fluxwallet.services.core import Service
 from fluxwallet.transactions import (
     FluxTransaction,
     Input,

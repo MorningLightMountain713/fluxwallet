@@ -136,7 +136,7 @@ async def test_partial_signing():
     await ms.utxo_add(key.address, 100000, fake_txid, 0)
 
     dest = await ms.new_key()
-    with patch("fluxwallet.services.services.Service.blockcount",
+    with patch("fluxwallet.services.core.Service.blockcount",
                new_callable=AsyncMock, return_value=2500000):
         wt = await ms.transaction_create([(dest.address, 50000)], fee=10000)
 
@@ -149,7 +149,7 @@ async def test_partial_signing():
     assert len(raw) > 100
 
     # Full sign SHOULD raise (missing key #2)
-    with patch("fluxwallet.services.services.Service.blockcount",
+    with patch("fluxwallet.services.core.Service.blockcount",
                new_callable=AsyncMock, return_value=2500000):
         wt2 = await ms.transaction_create([(dest.address, 50000)], fee=10000)
 

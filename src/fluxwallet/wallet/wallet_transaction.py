@@ -12,7 +12,7 @@ from fluxwallet.config import SIGHASH_ALL
 from fluxwallet.encoding import int_to_varbyteint, to_bytes, to_hexstring, varstr
 from fluxwallet.keys import HDKey
 from fluxwallet.networks import Network
-from fluxwallet.services.services import Service
+from fluxwallet.services.core import Service
 from fluxwallet.transactions import (
     FluxTransaction,
     Input,

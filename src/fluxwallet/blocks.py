@@ -191,7 +191,7 @@ class Block:
 
         Get genesis block:
 
-        >>> from fluxwallet.services.services import Service
+        >>> from fluxwallet.services.core import Service
         >>> srv = Service()
         >>> b = srv.getblock(0)
         >>> b.block_hash.hex()
@@ -238,7 +238,7 @@ class Block:
 
         Get genesis block:
 
-        >>> from fluxwallet.services.services import Service
+        >>> from fluxwallet.services.core import Service
         >>> srv = Service()
         >>> b = srv.getblock(0)
         >>> b.block_hash.hex()
@@ -282,7 +282,7 @@ class Block:
 
         Get genesis block:
 
-        >>> from fluxwallet.services.services import Service
+        >>> from fluxwallet.services.core import Service
         >>> srv = Service()
         >>> b = srv.getblock(0)
         >>> b.block_hash.hex()
@@ -661,7 +661,7 @@ class Block:
 
         Genesis block has difficulty of 1.0
 
-        >>> from fluxwallet.services.services import Service
+        >>> from fluxwallet.services.core import Service
         >>> srv = Service()
         >>> b = srv.getblock(0)
         >>> b.difficulty
@@ -719,7 +719,7 @@ class Block:
         Get the block version as binary string. Since BIP9 protocol changes are signaled by changing one of the 29
         last bits of the version number.
 
-        >>> from fluxwallet.services.services import Service
+        >>> from fluxwallet.services.core import Service
         >>> srv = Service()
         >>> b = srv.getblock(450001)
         >>> print(b.version_bin)
@@ -740,7 +740,7 @@ class Block:
         This method returns a list of BIP version number as string.
 
         Example: This block uses the BIP9 versioning system and signals BIP141 (segwit)
-        >>> from fluxwallet.services.services import Service
+        >>> from fluxwallet.services.core import Service
         >>> srv = Service()
         >>> b = srv.getblock(450001)
         >>> print(b.version_bips())

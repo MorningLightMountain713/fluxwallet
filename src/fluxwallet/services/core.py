@@ -776,7 +776,7 @@ class Service(metaclass=SingletonNetwork):
         If you only use a local bcoin or bitcoind provider, make sure you set the limit to maximum (i.e. 9999)
         because all transactions are already downloaded when fetching the block.
 
-        >>> from fluxwallet.services.services import Service
+        >>> from fluxwallet.services.core import Service
         >>> srv = Service()
         >>> b = srv.getblock(0)
         >>> b

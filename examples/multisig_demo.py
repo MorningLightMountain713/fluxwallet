@@ -110,7 +110,7 @@ async def demo_partial_sign():
     dest = await w.new_key()
 
     with patch(
-        "fluxwallet.services.services.Service.blockcount",
+        "fluxwallet.services.core.Service.blockcount",
         new_callable=AsyncMock,
         return_value=2500000,
     ):
