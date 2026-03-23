@@ -47,8 +47,10 @@ class TestKeyBoundaries(unittest.TestCase):
     def test_ec_point_decompression(self):
         k = Key(compressed=True)
         compressed_hex = k.public_compressed_hex
+        assert compressed_hex is not None
         self.assertTrue(compressed_hex.startswith("02") or compressed_hex.startswith("03"))
         uncompressed_hex = k.public_uncompressed_hex
+        assert uncompressed_hex is not None
         self.assertTrue(uncompressed_hex.startswith("04"))
         self.assertEqual(len(uncompressed_hex), 130)
         # x coordinate must match between compressed and uncompressed forms

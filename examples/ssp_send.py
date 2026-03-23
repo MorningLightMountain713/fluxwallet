@@ -12,7 +12,6 @@ Amount is in satoshis (100000 = 0.001 FLUX).
 import argparse
 import asyncio
 
-from fluxwallet.db import Db
 from fluxwallet.ssp import SSPWallet
 from fluxwallet.wallet import Wallet
 
@@ -27,8 +26,6 @@ async def main():
     parser.add_argument("--relay", default=DEFAULT_RELAY, help=f"Relay server (default: {DEFAULT_RELAY})")
     args = parser.parse_args()
 
-    db = await Db.start()
-
     w = await Wallet.open(args.wallet)
     bal = await w.balance()
     key = await w.get_key()
@@ -42,12 +39,10 @@ async def main():
 
     if not args.to:
         print("\nNo --to address provided. Use --to ADDRESS to send.")
-        await db.close()
         return
 
     if not w.multisig:
         print("\nError: This is not a multisig wallet. Pair first with ssp_pair.py.")
-        await db.close()
         return
 
     print(f"\nSending {args.amount} sat ({args.amount / 100_000_000:.8f} FLUX)")

@@ -16,7 +16,6 @@ import io
 
 import qrcode
 
-from fluxwallet.db import Db
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.ssp import SSPWallet
 from fluxwallet.wallet import Wallet
@@ -50,8 +49,6 @@ async def main():
 
     if not args.wallet and not args.new:
         parser.error("Provide a wallet name to re-pair, or --new NAME to create one")
-
-    await Db.start()
 
     if args.new:
         # --- New wallet ---
@@ -128,9 +125,17 @@ async def main():
     if is_repair:
         await ssp.complete_repair()
         ms_wallet = ssp.wallet
+        if ms_wallet is None:
+            print("\nError: repair did not produce a wallet.")
+            await ssp.close()
+            return
         print(f"\nRe-pairing complete for: {ms_wallet.name}")
     else:
         ms_wallet = await ssp.complete_pairing()
+        if ms_wallet is None:
+            print("\nError: pairing did not produce a wallet.")
+            await ssp.close()
+            return
         key = await ms_wallet.new_key()
         print(f"\nMultisig wallet created: {ms_wallet.name}")
         print(f"First address: {key.address}")

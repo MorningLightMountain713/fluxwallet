@@ -9,7 +9,6 @@ Usage:
 import asyncio
 from unittest.mock import AsyncMock, patch
 
-from fluxwallet.db import Db
 from fluxwallet.keys import HDKey
 from fluxwallet.wallet import Wallet
 from fluxwallet.wallets import wallet_delete_if_exists
@@ -132,8 +131,6 @@ async def demo_partial_sign():
 
 
 async def main():
-    await Db.start()
-
     await demo_2of2()
     await demo_2of3()
     await demo_partial_sign()

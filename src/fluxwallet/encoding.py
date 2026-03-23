@@ -179,7 +179,7 @@ def pubkeyhash_to_addr_bech32(pubkeyhash: str | bytes, prefix: str = "bc", witve
     )
 
 
-def normalize_var(var: str | bytes | int | list[int], base: int = 256) -> bytes | int | list[int]:
+def normalize_var(var: str | bytes | int | list[int] | list[bytes], base: int = 256) -> bytes | int | list[int] | list[bytes]:
     """
     For Python 2 convert variable to string
 
@@ -217,16 +217,16 @@ def normalize_var(var: str | bytes | int | list[int], base: int = 256) -> bytes 
 
 
 @overload
-def change_base(chars: str | bytes | int | list[int], base_from: int, base_to: Literal[16], min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> str: ...
+def change_base(chars: str | bytes | int | list[int] | list[bytes], base_from: int, base_to: Literal[16], min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> str: ...
 @overload
-def change_base(chars: str | bytes | int | list[int], base_from: int, base_to: Literal[256], min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> bytes: ...
+def change_base(chars: str | bytes | int | list[int] | list[bytes], base_from: int, base_to: Literal[256], min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> bytes: ...
 @overload
-def change_base(chars: str | bytes | int | list[int], base_from: int, base_to: Literal[10], min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> int: ...
+def change_base(chars: str | bytes | int | list[int] | list[bytes], base_from: int, base_to: Literal[10], min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> int: ...
 @overload
-def change_base(chars: str | bytes | int | list[int], base_from: int, base_to: int, min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> str | bytes | int | list[int]: ...
+def change_base(chars: str | bytes | int | list[int] | list[bytes], base_from: int, base_to: int, min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> str | bytes | int | list[int] | list[bytes]: ...
 def change_base(
-    chars: str | bytes | int | list[int], base_from: int, base_to: int, min_length: int = 0, output_even: bool | None = None, output_as_list: bool | None = None
-) -> str | bytes | int | list[int]:
+    chars: str | bytes | int | list[int] | list[bytes], base_from: int, base_to: int, min_length: int = 0, output_even: bool | None = None, output_as_list: bool | None = None
+) -> str | bytes | int | list[int] | list[bytes]:
     """
     Convert input chars from one numeric base to another. For instance from hexadecimal (base-16) to decimal (base-10)
 
@@ -283,7 +283,7 @@ def change_base(
     output: list[int] = []
     input_dec: int = 0
     addzeros: int = 0
-    inp: bytes | int | list[int] = normalize_var(chars, base_from)
+    inp: bytes | int | list[int] | list[bytes] = normalize_var(chars, base_from)
 
     # Use bytes and int's methods for standard conversions to speedup things
     if not min_length:
@@ -737,7 +737,12 @@ def varstr(string: bytes | str) -> bytes:
         s_raw = normalize_var(string)
     else:
         s_raw = bytes(string)
-    s: bytes = s_raw if isinstance(s_raw, bytes) else bytes(s_raw) if isinstance(s_raw, list) else s_raw.to_bytes((s_raw.bit_length() + 7) // 8 or 1, "big")
+    if isinstance(s_raw, bytes):
+        s = s_raw
+    elif isinstance(s_raw, int):
+        s = s_raw.to_bytes((s_raw.bit_length() + 7) // 8 or 1, "big")
+    else:
+        s = bytes(int(b) if isinstance(b, bytes) else b for b in s_raw)
     if s == b"\0":
         return s
     return int_to_varbyteint(len(s)) + s

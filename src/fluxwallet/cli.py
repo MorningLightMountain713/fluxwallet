@@ -104,11 +104,14 @@ tx_app = typer.Typer(help="Transactions", no_args_is_help=True)
 ssp_app = typer.Typer(help="SSP 2-of-2 multisig co-signing", no_args_is_help=True)
 db_app = typer.Typer(help="Database operations", no_args_is_help=True)
 
+shielded_app = typer.Typer(help="Shielded (Sapling) transaction management", no_args_is_help=True)
+
 app.add_typer(wallet_app, name="wallet")
 app.add_typer(key_app, name="key")
 app.add_typer(tx_app, name="tx")
 app.add_typer(ssp_app, name="ssp")
 app.add_typer(db_app, name="db")
+app.add_typer(shielded_app, name="shielded")
 
 
 # ---------------------------------------------------------------------------
@@ -797,6 +800,111 @@ async def db_migrate(
         console.print("[green]Master key stored in OS keychain.[/green]")
     else:
         console.print("[yellow]No keychain available — you'll need your password to unlock.[/yellow]")
+
+
+# ---------------------------------------------------------------------------
+# shielded commands
+# ---------------------------------------------------------------------------
+
+
+@shielded_app.command("address")
+@async_command
+async def shielded_address(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+) -> None:
+    """Show the default Sapling z-address for this wallet."""
+    from fluxwallet.sapling import SHIELDED_AVAILABLE
+
+    if not SHIELDED_AVAILABLE:
+        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+
+    from fluxwallet.sapling.keys import SaplingSpendingKey
+    from fluxwallet.wallet import Wallet
+
+    w = await Wallet.open(wallet)
+    # Derive Sapling key from the wallet's master seed
+    # For now, use a placeholder — real impl needs the seed from the wallet
+    console.print("[yellow]Shielded address derivation requires wallet seed access (not yet integrated)[/yellow]")
+
+
+@shielded_app.command("balance")
+@async_command
+async def shielded_balance(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+) -> None:
+    """Show shielded balance for this wallet."""
+    from fluxwallet.sapling import SHIELDED_AVAILABLE
+
+    if not SHIELDED_AVAILABLE:
+        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+
+    console.print("[yellow]Shielded balance not yet available (requires sync)[/yellow]")
+
+
+@shielded_app.command("sync")
+@async_command
+async def shielded_sync(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    from_height: Annotated[int | None, typer.Option("--from", help="Start scanning from this block height")] = None,
+) -> None:
+    """Scan the blockchain for shielded notes belonging to this wallet."""
+    from fluxwallet.sapling import SHIELDED_AVAILABLE
+
+    if not SHIELDED_AVAILABLE:
+        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+
+    console.print("[yellow]Shielded sync not yet available[/yellow]")
+
+
+@shielded_app.command("shield")
+@async_command
+async def shielded_shield(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    amount: Annotated[int, typer.Argument(help="Amount in satoshis to shield")],
+    fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
+) -> None:
+    """Shield transparent funds (t->z transaction)."""
+    from fluxwallet.sapling import SHIELDED_AVAILABLE
+
+    if not SHIELDED_AVAILABLE:
+        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+
+    console.print("[yellow]Shielding not yet available (requires proof generation params)[/yellow]")
+
+
+@shielded_app.command("send")
+@async_command
+async def shielded_send(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    address: Annotated[str, typer.Argument(help="Destination z-address")],
+    amount: Annotated[int, typer.Argument(help="Amount in satoshis")],
+    memo: Annotated[str, typer.Option("--memo", help="Encrypted memo (max 512 bytes)")] = "",
+    fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
+) -> None:
+    """Send shielded funds (z->z transaction)."""
+    from fluxwallet.sapling import SHIELDED_AVAILABLE
+
+    if not SHIELDED_AVAILABLE:
+        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+
+    console.print("[yellow]Shielded send not yet available (requires proof generation params)[/yellow]")
+
+
+@shielded_app.command("deshield")
+@async_command
+async def shielded_deshield(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    address: Annotated[str, typer.Argument(help="Destination t-address")],
+    amount: Annotated[int, typer.Argument(help="Amount in satoshis")],
+    fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
+) -> None:
+    """Deshield funds to a transparent address (z->t transaction)."""
+    from fluxwallet.sapling import SHIELDED_AVAILABLE
+
+    if not SHIELDED_AVAILABLE:
+        _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+
+    console.print("[yellow]Deshielding not yet available (requires proof generation params)[/yellow]")
 
 
 # ---------------------------------------------------------------------------

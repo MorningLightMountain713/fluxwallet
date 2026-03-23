@@ -30,6 +30,9 @@ dependencies = [
 [project.scripts]
 fluxwallet = "fluxwallet.cli:app"
 
+[project.optional-dependencies]
+shielded = ["fluxwallet-sapling>=0.1.0"]
+
 [dependency-groups]
 dev = [
     "parameterized>=0.9.0",
@@ -39,6 +42,13 @@ dev = [
     "ruff>=0.15.7",
     "ty>=0.0.24",
 ]
+
+[tool.uv]
+
+[tool.uv.sources]
+# fluxwallet-sapling is built separately; point to the sibling directory so
+# uv can resolve the optional extra without requiring a PyPI publish.
+fluxwallet-sapling = { path = "../fluxwallet-sapling", editable = true }
 
 [tool.uv.build-backend]
 module-root = "src"

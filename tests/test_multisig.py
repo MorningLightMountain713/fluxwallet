@@ -79,6 +79,7 @@ class TestMultisigAddress(unittest.TestCase):
     def test_multisig_with_random_keys(self):
         k1 = HDKey(network="flux")
         k2 = HDKey(network="flux")
+        assert k1.public_byte is not None and k2.public_byte is not None
         addr, rs = create_multisig_address(
             [k1.public_byte, k2.public_byte], 2, "flux"
         )

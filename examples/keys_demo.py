@@ -45,6 +45,9 @@ def main():
     k1 = HDKey(network="flux")
     k2 = HDKey(network="flux")
 
+    assert k1.public_byte is not None, "Key 1 must have public bytes"
+    assert k2.public_byte is not None, "Key 2 must have public bytes"
+
     address, redeem_script = create_multisig_address(
         [k1.public_byte, k2.public_byte], n_required=2, network="flux"
     )

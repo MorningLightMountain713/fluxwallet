@@ -9,7 +9,6 @@ Usage:
 import asyncio
 import sys
 
-from fluxwallet.db import Db
 from fluxwallet.wallet import Wallet
 
 
@@ -20,7 +19,6 @@ async def main():
 
     wallet_name = sys.argv[1]
 
-    await Db.start()
     w = await Wallet.open(wallet_name)
 
     print(f"Wallet: {w.name}")
@@ -51,7 +49,9 @@ async def main():
     if utxos:
         print(f"UTXOs ({len(utxos)}):")
         for u in utxos:
-            print(f"  {u['txid'][:16]}... idx={u['output_n']} value={u['value']}")
+            txid = u["txid"]
+            assert isinstance(txid, str), "txid must be a string"
+            print(f"  {txid[:16]}... idx={u['output_n']} value={u['value']}")
     else:
         print("No UTXOs found.")
 

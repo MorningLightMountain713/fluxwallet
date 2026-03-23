@@ -201,7 +201,7 @@ def test_secure_wipe():
 
 def test_secure_wipe_rejects_immutable():
     with pytest.raises(TypeError):
-        secure_wipe(b"immutable bytes")
+        secure_wipe(b"immutable bytes")  # type: ignore[invalid-argument-type]
 
 
 # ---------------------------------------------------------------------------

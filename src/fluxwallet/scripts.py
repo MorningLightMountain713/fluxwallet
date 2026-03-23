@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from io import BytesIO
 
 import hashlib
@@ -665,7 +666,7 @@ class Stack(list):
     """
 
     @classmethod
-    def from_ints(cls, list_ints: list[int]) -> Stack:
+    def from_ints(cls, list_ints: Sequence[int]) -> Stack:
         """
         Create a Stack item with a list of integers.
 
@@ -676,6 +677,13 @@ class Stack(list):
         :return:
         """
         return Stack([encode_num(n) for n in list_ints])
+
+    def __add__(self, other: list[bytes]) -> Stack:
+        return Stack(list.__add__(self, other))
+
+    def __iadd__(self, other: Iterable[bytes]) -> Stack:
+        list.__iadd__(self, other)
+        return self
 
     def as_ints(self) -> Stack:
         """

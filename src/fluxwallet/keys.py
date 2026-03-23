@@ -84,13 +84,13 @@ class RFC6979:
     coincurve handles RFC 6979 internally.
     """
 
-    def __init__(self, msg: str | bytes, x: int, order: int, hash_func: type) -> None:
+    def __init__(self, msg: str | bytes, x: int, order: int, hash_func: str) -> None:
         self.x = x
         self.order = order
         self.hash_func = hash_func
         if isinstance(msg, str):
             msg = msg.encode("utf-8")
-        self.msg_hash = hash_func(msg).digest()
+        self.msg_hash = hashlib.new(hash_func, msg).digest()
 
     def gen_nonce(self) -> int:
         """Generate a deterministic nonce k per RFC 6979."""
@@ -1156,11 +1156,13 @@ class Key(object):
     def __bytes__(self) -> bytes:
         return self.public_byte or b""
 
-    def __add__(self, other: bytes) -> bytes:
-        return (self.public_byte or b"") + other
+    def __add__(self, other: Key | bytes) -> bytes:
+        other_bytes = bytes(other) if isinstance(other, Key) else other
+        return (self.public_byte or b"") + other_bytes
 
-    def __radd__(self, other: bytes) -> bytes:
-        return other + (self.public_byte or b"")
+    def __radd__(self, other: Key | bytes) -> bytes:
+        other_bytes = bytes(other) if isinstance(other, Key) else other
+        return other_bytes + (self.public_byte or b"")
 
     def __len__(self) -> int:
         return len(self.public_byte or b"")
@@ -2518,7 +2520,7 @@ class Signature(object):
         )
 
     @staticmethod
-    def create(txid: bytes | str, private: HDKey | Key | str | bytes, use_rfc6979: bool = True) -> Signature:
+    def create(txid: bytes | str, private: HDKey | Key | int | str | bytes, use_rfc6979: bool = True) -> Signature:
         """
         Sign a transaction hash and create a signature with provided private key.
 
@@ -2662,11 +2664,13 @@ class Signature(object):
             return result
         return bytes.fromhex(result)
 
-    def __add__(self, other: bytes) -> bytes:
-        return bytes(self) + other
+    def __add__(self, other: Signature | bytes) -> bytes:
+        other_bytes = bytes(other) if isinstance(other, Signature) else other
+        return bytes(self) + other_bytes
 
-    def __radd__(self, other: bytes) -> bytes:
-        return other + bytes(self)
+    def __radd__(self, other: Signature | bytes) -> bytes:
+        other_bytes = bytes(other) if isinstance(other, Signature) else other
+        return other_bytes + bytes(self)
 
     def __len__(self) -> int:
         return len(bytes(self))
@@ -2813,7 +2817,7 @@ class Signature(object):
             return False
 
 
-def sign(txid: bytes | str, private: HDKey | Key | str | bytes, use_rfc6979: bool = True) -> Signature:
+def sign(txid: bytes | str, private: HDKey | Key | int | str | bytes, use_rfc6979: bool = True) -> Signature:
     """
     Sign transaction hash or message with secret private key. Creates a signature object.
 

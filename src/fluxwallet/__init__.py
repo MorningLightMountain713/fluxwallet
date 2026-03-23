@@ -19,3 +19,8 @@ __all__ = [
     "values",
     "wallet",
 ]
+
+try:
+    import fluxwallet.sapling as sapling  # noqa: F401
+except ImportError:
+    pass

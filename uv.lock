@@ -343,6 +343,11 @@ dependencies = [
     { name = "yarl" },
 ]
 
+[package.optional-dependencies]
+shielded = [
+    { name = "fluxwallet-sapling" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "parameterized" },
@@ -360,6 +365,7 @@ requires-dist = [
     { name = "certifi", specifier = ">=2024.0.0" },
     { name = "coincurve", specifier = ">=21.0.0,<23" },
     { name = "cryptography", specifier = ">=46.0.0,<48" },
+    { name = "fluxwallet-sapling", marker = "extra == 'shielded'", editable = "../fluxwallet-sapling" },
     { name = "httpx", specifier = ">=0.24.1,<1" },
     { name = "keyring", specifier = ">=25.7.0" },
     { name = "lmdb", specifier = ">=2.1.1" },
@@ -369,6 +375,7 @@ requires-dist = [
     { name = "typer", specifier = ">=0.24.1" },
     { name = "yarl", specifier = ">=1.0.0" },
 ]
+provides-extras = ["shielded"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -379,6 +386,11 @@ dev = [
     { name = "ruff", specifier = ">=0.15.7" },
     { name = "ty", specifier = ">=0.0.24" },
 ]
+
+[[package]]
+name = "fluxwallet-sapling"
+version = "0.1.0"
+source = { editable = "../fluxwallet-sapling" }
 
 [[package]]
 name = "frozenlist"

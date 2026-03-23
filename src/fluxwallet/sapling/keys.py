@@ -3,7 +3,7 @@ from __future__ import annotations
 from fluxwallet.sapling import SHIELDED_AVAILABLE
 
 if SHIELDED_AVAILABLE:
-    import fluxwallet_sapling as _sapling
+    import fluxwallet_sapling as _sapling  # type: ignore[unresolved-import]
 
 
 def _require_sapling() -> None:

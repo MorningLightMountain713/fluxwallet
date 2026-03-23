@@ -35,14 +35,55 @@ _TXID_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _MAX_MONEY = 440_000_000 * 100_000_000
 
 
+def _to_dict(raw: object) -> dict[str, object]:
+    """Narrow an unknown dict to dict[str, object] by rebuilding with str keys."""
+    if isinstance(raw, dict):
+        return {str(k): v for k, v in raw.items()}
+    return {}
+
+
+def _str_val(d: dict[str, object], key: str, default: str = "") -> str:
+    """Extract a string value from a dict, coercing if needed."""
+    v = d.get(key, default)
+    return str(v) if v is not None else default
+
+
+def _int_val(d: dict[str, object], key: str, default: int = 0) -> int:
+    """Extract an int value from a dict, coercing if needed."""
+    v = d.get(key, default)
+    if isinstance(v, int):
+        return v
+    if isinstance(v, str):
+        try:
+            return int(v)
+        except (ValueError, TypeError):
+            return default
+    return default
+
+
+def _int_or_none(d: dict[str, object], key: str) -> int | None:
+    """Extract an int value or None from a dict."""
+    v = d.get(key)
+    if v is None:
+        return None
+    if isinstance(v, int):
+        return v
+    if isinstance(v, str):
+        try:
+            return int(v)
+        except (ValueError, TypeError):
+            return None
+    return None
+
+
 def _validate_address(address: str) -> None:
     if not _BASE58_RE.match(address):
         raise ValueError(f"Invalid address format: {address!r}")
 
 
-def _validate_utxo(u: dict[str, str | int]) -> bool:
-    txid = u.get("txid", "")
-    if not _TXID_RE.match(str(txid)):
+def _validate_utxo(u: dict[str, object]) -> bool:
+    txid = _str_val(u, "txid")
+    if not _TXID_RE.match(txid):
         _logger.warning("Skipping UTXO with invalid txid: %s", txid)
         return False
     vout = u.get("vout")
@@ -169,13 +210,15 @@ class FluxExplorerClient:
         result = await self._get("/status")
         if not isinstance(result, dict):
             raise ClientError("Unexpected /api/v1/status response type")
-        indexer = result.get("indexer")
-        if not isinstance(indexer, dict):
+        data: dict[str, object] = {str(k): v for k, v in result.items()}
+        indexer_raw = data.get("indexer")
+        indexer = _to_dict(indexer_raw)
+        if not indexer:
             raise ClientError("No indexer data in /api/v1/status response")
-        height = indexer.get("currentHeight")
+        height = _int_or_none(indexer, "currentHeight")
         if height is None:
             raise ClientError("No currentHeight in /api/v1/status response")
-        return int(height)
+        return height
 
     async def getblock(
         self, blockid: str | int, parse_transactions: bool = True, page: int = 1, limit: int = 0
@@ -191,7 +234,8 @@ class FluxExplorerClient:
         result = await self._get(f"/blocks/{blockid}")
         if not isinstance(result, dict):
             raise ClientError(f"Unexpected block response type: {type(result)}")
-        return result
+        data: dict[str, object] = {str(k): v for k, v in result.items()}
+        return data
 
     # --- Address queries ---
 
@@ -210,8 +254,8 @@ class FluxExplorerClient:
         result = await self._get(f"/addresses/{addresslist}")
         if not isinstance(result, dict):
             raise ClientError(f"Unexpected address response type: {type(result)}")
-        balance = result.get("balance", "0")
-        return int(balance)
+        data: dict[str, object] = {str(k): v for k, v in result.items()}
+        return _int_val(data, "balance", 0)
 
     async def getutxos(
         self,
@@ -230,24 +274,26 @@ class FluxExplorerClient:
         raw = await self._get(f"/addresses/{address}/utxos")
         if not isinstance(raw, dict):
             raise ClientError(f"Unexpected UTXO response type: {type(raw)}")
-        raw_utxos = raw.get("utxos", [])
+        data: dict[str, object] = {str(k): v for k, v in raw.items()}
+        raw_utxos = data.get("utxos", [])
         if not isinstance(raw_utxos, list):
             raise ClientError(f"Unexpected utxos field type: {type(raw_utxos)}")
 
         utxos: list[dict[str, str | int | None]] = []
-        for u in raw_utxos:
-            if not isinstance(u, dict):
+        for u_raw in raw_utxos:
+            u = _to_dict(u_raw)
+            if not u:
                 continue
             if not _validate_utxo(u):
                 continue
-            sats = int(u["valueSat"])
+            sats = _int_val(u, "valueSat", 0)
             utxos.append({
                 "address": address,
-                "txid": str(u["txid"]),
-                "output_n": int(u["vout"]),
+                "txid": _str_val(u, "txid"),
+                "output_n": _int_val(u, "vout", 0),
                 "value": sats,
                 "script": "",
-                "confirmations": int(u.get("blockHeight", 0)),
+                "confirmations": _int_val(u, "blockHeight", 0),
             })
             if limit and len(utxos) >= limit:
                 break
@@ -307,21 +353,24 @@ class FluxExplorerClient:
         :param txid: Transaction ID
         :returns: Parsed FluxTransaction
         """
-        tx_data = await self._get(f"/transactions/{txid}")
-        if not isinstance(tx_data, dict):
-            raise ClientError(f"Unexpected tx response type: {type(tx_data)}")
+        tx_result = await self._get(f"/transactions/{txid}")
+        if not isinstance(tx_result, dict):
+            raise ClientError(f"Unexpected tx response type: {type(tx_result)}")
+        tx_data: dict[str, object] = {str(k): v for k, v in tx_result.items()}
 
         # Try to get raw hex for proper parsing
         raw_hex = ""
         if tx_data.get("hex"):
-            raw_hex = str(tx_data["hex"])
+            raw_hex = _str_val(tx_data, "hex")
         else:
             # Request with includeHex=true
-            tx_hex_data = await self._get(f"/transactions/{txid}?includeHex=true")
-            if isinstance(tx_hex_data, dict) and tx_hex_data.get("hex"):
-                raw_hex = str(tx_hex_data["hex"])
-                # Merge any additional data
-                tx_data = tx_hex_data
+            tx_hex_result = await self._get(f"/transactions/{txid}?includeHex=true")
+            if isinstance(tx_hex_result, dict):
+                tx_hex_data: dict[str, object] = {str(k): v for k, v in tx_hex_result.items()}
+                if tx_hex_data.get("hex"):
+                    raw_hex = _str_val(tx_hex_data, "hex")
+                    # Merge any additional data
+                    tx_data = tx_hex_data
 
         if raw_hex:
             t = FluxTransaction.parse_hex(
@@ -332,13 +381,13 @@ class FluxExplorerClient:
             # Fallback: construct from decoded JSON data
             t = self._build_transaction_from_explorer(tx_data)
 
-        t.txid = str(tx_data.get("txid", txid))
+        t.txid = _str_val(tx_data, "txid", txid)
         t.date = None
-        t.confirmations = int(tx_data.get("confirmations", 0))
+        t.confirmations = _int_val(tx_data, "confirmations", 0)
         t.status = "confirmed" if t.confirmations else "unconfirmed"
-        t.block_height = tx_data.get("blockHeight")
-        fees_raw = tx_data.get("fees", "0")
-        t.fee = int(Decimal(str(fees_raw)) * self.units)
+        t.block_height = _int_or_none(tx_data, "blockHeight")
+        fees_raw = _str_val(tx_data, "fees", "0")
+        t.fee = int(Decimal(fees_raw) * self.units)
 
         return t
 
@@ -369,31 +418,35 @@ class FluxExplorerClient:
             result = await self._get(url)
             if not isinstance(result, dict):
                 break
+            data: dict[str, object] = {str(k): v for k, v in result.items()}
 
-            txs = result.get("transactions", [])
+            txs = data.get("transactions", [])
             if not isinstance(txs, list) or not txs:
                 break
 
-            for tx_data in txs:
-                if not isinstance(tx_data, dict):
+            for tx_raw in txs:
+                td = _to_dict(tx_raw)
+                if not td:
                     continue
-                txid = str(tx_data.get("txid", ""))
+                tx_id = _str_val(td, "txid")
                 if not found_after:
-                    if txid == after_txid:
+                    if tx_id == after_txid:
                         found_after = True
                     continue
 
-                transactions.append(self._parse_address_tx(tx_data, address))
+                transactions.append(self._parse_address_tx(td, address))
 
                 if len(transactions) >= limit:
                     return transactions
 
             # Check for next cursor
-            next_cursor = result.get("nextCursor")
-            if not isinstance(next_cursor, dict):
+            next_cursor_raw = data.get("nextCursor")
+            next_cursor = _to_dict(next_cursor_raw)
+            if not next_cursor:
                 break
-            cursor_height = next_cursor.get("height")
-            cursor_txid = next_cursor.get("txid")
+            cursor_height = _int_or_none(next_cursor, "height")
+            cursor_txid_val = next_cursor.get("txid")
+            cursor_txid = str(cursor_txid_val) if cursor_txid_val is not None else None
             if cursor_height is None or cursor_txid is None:
                 break
 
@@ -420,7 +473,8 @@ class FluxExplorerClient:
         addr_result = await self._get(f"/addresses/{address}")
         if not isinstance(addr_result, dict):
             return
-        total_txs = int(addr_result.get("txs", 0))
+        addr_data: dict[str, object] = {str(k): v for k, v in addr_result.items()}
+        total_txs = _int_val(addr_data, "txs", 0)
 
         new_txs = total_txs - after_tx_index
         if new_txs <= 0:
@@ -455,16 +509,18 @@ class FluxExplorerClient:
 
             if not isinstance(result, dict):
                 break
+            page_data: dict[str, object] = {str(k): v for k, v in result.items()}
 
-            txs = result.get("transactions", [])
+            txs = page_data.get("transactions", [])
             if not isinstance(txs, list) or not txs:
                 break
 
             batch: list[FluxTransaction] = []
-            for tx_data in txs:
-                if not isinstance(tx_data, dict):
+            for tx_raw in txs:
+                td = _to_dict(tx_raw)
+                if not td:
                     continue
-                batch.append(self._parse_address_tx(tx_data, address))
+                batch.append(self._parse_address_tx(td, address))
 
             total_yielded += len(batch)
 
@@ -475,11 +531,13 @@ class FluxExplorerClient:
                 return
 
             # Advance cursor
-            next_cursor = result.get("nextCursor")
-            if not isinstance(next_cursor, dict):
+            next_cursor_raw = page_data.get("nextCursor")
+            next_cursor = _to_dict(next_cursor_raw)
+            if not next_cursor:
                 break
-            cursor_height = next_cursor.get("height")
-            cursor_txid = next_cursor.get("txid")
+            cursor_height = _int_or_none(next_cursor, "height")
+            cursor_txid_val = next_cursor.get("txid")
+            cursor_txid = str(cursor_txid_val) if cursor_txid_val is not None else None
             if cursor_height is None or cursor_txid is None:
                 break
 
@@ -504,37 +562,39 @@ class FluxExplorerClient:
                 result = await self._post(
                     "/transactions/batch", {"txids": batch_txids}
                 )
-                if not isinstance(result, dict):
-                    failed.extend(batch_txids)
-                    continue
+                batch_data: dict[str, object] = result
 
-                batch_txs = result.get("transactions", [])
+                batch_txs = batch_data.get("transactions", [])
                 if not isinstance(batch_txs, list):
                     failed.extend(batch_txids)
                     continue
 
-                for tx_data in batch_txs:
-                    if not isinstance(tx_data, dict):
+                for tx_raw in batch_txs:
+                    td = _to_dict(tx_raw)
+                    if not td:
                         continue
-                    if tx_data.get("error"):
-                        failed.append(str(tx_data.get("txid", "")))
+                    if td.get("error"):
+                        failed.append(_str_val(td, "txid"))
                         continue
                     try:
-                        t = self._build_transaction_from_explorer(tx_data)
-                        t.txid = str(tx_data.get("txid", ""))
-                        t.confirmations = int(tx_data.get("confirmations", 0))
+                        t = self._build_transaction_from_explorer(td)
+                        t.txid = _str_val(td, "txid")
+                        t.confirmations = _int_val(td, "confirmations", 0)
                         t.status = "confirmed" if t.confirmations else "unconfirmed"
-                        t.block_height = tx_data.get("blockHeight", tx_data.get("block_height"))
-                        fees_raw = tx_data.get("fees", "0")
-                        t.fee = int(Decimal(str(fees_raw)) * self.units)
+                        bh = _int_or_none(td, "blockHeight")
+                        if bh is None:
+                            bh = _int_or_none(td, "block_height")
+                        t.block_height = bh
+                        fees_raw = _str_val(td, "fees", "0")
+                        t.fee = int(Decimal(fees_raw) * self.units)
                         succeeded.append(t)
                     except Exception as e:
                         _logger.warning(
                             "Failed to parse tx %s: %s",
-                            tx_data.get("txid", ""),
+                            _str_val(td, "txid"),
                             e,
                         )
-                        failed.append(str(tx_data.get("txid", "")))
+                        failed.append(_str_val(td, "txid"))
 
             except Exception as e:
                 _logger.warning("Batch tx fetch failed: %s", e)
@@ -553,7 +613,8 @@ class FluxExplorerClient:
         try:
             result = await self._get(f"/transactions/{txid}?includeHex=true")
             if isinstance(result, dict):
-                return str(result.get("hex", ""))
+                data: dict[str, object] = {str(k): v for k, v in result.items()}
+                return _str_val(data, "hex")
         except ClientError:
             pass
         return ""
@@ -574,12 +635,12 @@ class FluxExplorerClient:
             outputs=[],
             network=self.network.name,
         )
-        t.txid = str(tx_data.get("txid", ""))
-        t.confirmations = int(tx_data.get("confirmations", 0))
+        t.txid = _str_val(tx_data, "txid")
+        t.confirmations = _int_val(tx_data, "confirmations", 0)
         t.status = "confirmed" if t.confirmations else "unconfirmed"
-        t.block_height = tx_data.get("blockHeight")
-        fees_raw = tx_data.get("feeValue", "0")
-        t.fee = int(Decimal(str(fees_raw)))
+        t.block_height = _int_or_none(tx_data, "blockHeight")
+        fees_raw = _str_val(tx_data, "feeValue", "0")
+        t.fee = int(Decimal(fees_raw))
         return t
 
     def _build_transaction_from_explorer(
@@ -593,23 +654,24 @@ class FluxExplorerClient:
         inputs: list[Input] = []
         vin_list = tx_data.get("vin", [])
         if isinstance(vin_list, list):
-            for vin in vin_list:
-                if not isinstance(vin, dict):
+            for vin_raw in vin_list:
+                vin = _to_dict(vin_raw)
+                if not vin:
                     continue
                 # Skip coinbase inputs
                 if vin.get("coinbase"):
                     continue
-                addresses = vin.get("addresses", [])
+                addresses_raw = vin.get("addresses", [])
                 addr = ""
-                if isinstance(addresses, list) and addresses:
-                    addr = str(addresses[0])
+                if isinstance(addresses_raw, list) and addresses_raw:
+                    addr = str(addresses_raw[0])
                 elif vin.get("addr"):
-                    addr = str(vin["addr"])
-                value_raw = vin.get("value", "0")
-                value = int(Decimal(str(value_raw)) * self.units)
+                    addr = _str_val(vin, "addr")
+                value_raw = _str_val(vin, "value", "0")
+                value = int(Decimal(value_raw) * self.units)
                 inp = Input(
-                    prev_txid=str(vin.get("txid", "")),
-                    output_n=int(vin.get("vout", 0)),
+                    prev_txid=_str_val(vin, "txid"),
+                    output_n=_int_val(vin, "vout", 0),
                     value=value,
                     address=addr,
                     witness_type="legacy",
@@ -619,30 +681,32 @@ class FluxExplorerClient:
         outputs: list[Output] = []
         vout_list = tx_data.get("vout", [])
         if isinstance(vout_list, list):
-            for vout in vout_list:
-                if not isinstance(vout, dict):
+            for vout_raw in vout_list:
+                vout = _to_dict(vout_raw)
+                if not vout:
                     continue
-                script_pub_key = vout.get("scriptPubKey", {})
-                if not isinstance(script_pub_key, dict):
-                    script_pub_key = {}
-                addresses = script_pub_key.get("addresses", [])
-                addr = addresses[0] if isinstance(addresses, list) and addresses else ""
-                value_raw = vout.get("value", "0")
-                value = int(Decimal(str(value_raw)) * self.units)
+                script_pub_key = _to_dict(vout.get("scriptPubKey"))
+                addresses_raw = script_pub_key.get("addresses", [])
+                addr = str(addresses_raw[0]) if isinstance(addresses_raw, list) and addresses_raw else ""
+                value_raw = _str_val(vout, "value", "0")
+                value = int(Decimal(value_raw) * self.units)
                 if value < 0 or value > _MAX_MONEY:
                     raise ValueError(f"API returned invalid output value: {value}")
-                lock_script_hex = str(script_pub_key.get("hex", ""))
+                lock_script_hex = _str_val(script_pub_key, "hex")
                 out = Output(
                     value=value,
                     address=str(addr),
                     lock_script=bytes.fromhex(lock_script_hex) if lock_script_hex else b"",
                     network=self.network.name,
-                    output_n=int(vout.get("n", 0)),
+                    output_n=_int_val(vout, "n", 0),
                 )
                 outputs.append(out)
 
-        version = int(tx_data.get("version", 4))
-        locktime = int(tx_data.get("lockTime", tx_data.get("locktime", 0)))
+        version = _int_val(tx_data, "version", 4)
+        locktime_val = _int_or_none(tx_data, "lockTime")
+        if locktime_val is None:
+            locktime_val = _int_val(tx_data, "locktime", 0)
+        locktime = locktime_val
 
         return FluxTransaction(
             inputs=inputs,
@@ -683,7 +747,7 @@ class FluxExplorerClient:
 
     async def get_sapling_commitments(
         self, from_height: int, to_height: int, limit: int = 10000
-    ) -> list[dict[str, str | int]]:
+    ) -> list[dict[str, object]]:
         """Get Sapling note commitments for a height range.
 
         :param from_height: Start block height (inclusive)
@@ -697,14 +761,18 @@ class FluxExplorerClient:
         )
         if not isinstance(result, dict):
             raise ClientError(f"Unexpected commitments response type: {type(result)}")
-        commitments = result.get("commitments", [])
+        data: dict[str, object] = {str(k): v for k, v in result.items()}
+        commitments = data.get("commitments", [])
         if not isinstance(commitments, list):
             raise ClientError(f"Unexpected commitments field type: {type(commitments)}")
-        return commitments
+        typed: list[dict[str, object]] = []
+        for item in commitments:
+            typed.append(_to_dict(item))
+        return typed
 
     async def get_sapling_nullifiers(
         self, from_height: int, to_height: int, limit: int = 10000
-    ) -> list[dict[str, str | int]]:
+    ) -> list[dict[str, object]]:
         """Get Sapling nullifiers for a height range.
 
         :param from_height: Start block height (inclusive)
@@ -718,12 +786,16 @@ class FluxExplorerClient:
         )
         if not isinstance(result, dict):
             raise ClientError(f"Unexpected nullifiers response type: {type(result)}")
-        nullifiers = result.get("nullifiers", [])
+        data: dict[str, object] = {str(k): v for k, v in result.items()}
+        nullifiers = data.get("nullifiers", [])
         if not isinstance(nullifiers, list):
             raise ClientError(f"Unexpected nullifiers field type: {type(nullifiers)}")
-        return nullifiers
+        typed: list[dict[str, object]] = []
+        for item in nullifiers:
+            typed.append(_to_dict(item))
+        return typed
 
-    async def get_sapling_tree_state(self, height: int) -> dict[str, str | int]:
+    async def get_sapling_tree_state(self, height: int) -> dict[str, object]:
         """Get Sapling tree root at a given block height.
 
         :param height: Block height
@@ -732,7 +804,8 @@ class FluxExplorerClient:
         result = await self._get(f"/sapling/tree-state/{height}")
         if not isinstance(result, dict):
             raise ClientError(f"Unexpected tree-state response type: {type(result)}")
-        return result
+        data: dict[str, object] = {str(k): v for k, v in result.items()}
+        return data
 
     # --- Cleanup ---
 

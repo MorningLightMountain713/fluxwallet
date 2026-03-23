@@ -16,7 +16,6 @@ Usage:
 
 import asyncio
 
-from fluxwallet.db import Db
 from fluxwallet.wallet import Wallet
 from fluxwallet.wallets import wallet_delete_if_exists
 
@@ -27,8 +26,6 @@ MNEMONIC = (
 
 
 async def main():
-    db = await Db.start()
-
     wallet_name = "tx_demo"
     await wallet_delete_if_exists(wallet_name, force=True)
 

@@ -76,6 +76,7 @@ class TestKeyClasses(unittest.TestCase):
             b"\x84\xf2\xb4\x00k\x03\xdc\x86qk+\xe2z\x05uU\x8b\xacs'\x92\x90\xac\""
             b"\xc3\xea\x02@\xe4*!R\xd5\x84\xf2\xb4\x00k",
         )
+        assert k.public_byte is not None and k2.public_byte is not None
         self.assertEqual(k + k2, k.public_byte + k2.public_byte)
 
     def test_dict_and_json_outputs(self):
@@ -840,7 +841,7 @@ class TestKeysSignatures(unittest.TestCase):
         for vector in test_vectors:
             msg = to_bytes(vector[1])
             x = int(vector[0])
-            rfc6979 = RFC6979(msg, x, secp256k1_n, hashlib.sha256)
+            rfc6979 = RFC6979(msg, x, secp256k1_n, "sha256")
             k = rfc6979.gen_nonce()
             expected = vector[2]
             if expected is not None:

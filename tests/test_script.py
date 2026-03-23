@@ -11,6 +11,7 @@ from fluxwallet.scripts import (
     Key,
     Script,
     ScriptError,
+    Signature,
     Stack,
     data_pack,
     decode_num,
@@ -445,7 +446,7 @@ class TestStack(unittest.TestCase):
         sig = '70b55404702ffa86ecfa4e88e0f354004a0965a5eea5fbbd297436001ae920df5da0917d7bd645c2a09671894375e3d353' \
               '3138e8de09bc89cb251cbfae4cc523'
         st = Stack([bytes.fromhex(sig), bytes.fromhex(key)])
-        self.assertTrue(st.op_checksigverify(txid))
+        self.assertTrue(st.op_checksigverify(bytes.fromhex(txid)))
 
     def test_op_stack_op_checkmultisig(self):
         sig1 = b'0E\x02!\x00\xa7]\n\xf9\xf7f\xaa\xc1\xdc\xd2&e[\x089\x81\x02e\xff\x1b\xb34\xb00\xa3_\xa0Q\xd2s`\x92' \
@@ -536,8 +537,10 @@ class TestScriptTypes(unittest.TestCase):
     def test_script_type_nulldata(self):
         s = Script.parse_bytes(bytes.fromhex('6a20985f23805edd2938e5bd9f744d36ccb8be643de00b369b901ae0b3fea911a1dd'))
         self.assertEqual(['nulldata'], s.script_types)
+        cmd1 = s.commands[1]
+        assert isinstance(cmd1, bytes)
         self.assertEqual('985f23805edd2938e5bd9f744d36ccb8be643de00b369b901ae0b3fea911a1dd',
-                         s.commands[1].hex())
+                         cmd1.hex())
 
     def test_script_type_nulldata_2(self):
         s = Script.parse_bytes(bytes.fromhex('6a'))
@@ -584,11 +587,15 @@ class TestScriptTypes(unittest.TestCase):
               '7550d4820c09db988fe9997d049d687292f815ccd6e7fb5c1b1a91137999818d17c73d0f80aef9'
         s = Script.parse_hex(scr)
         self.assertEqual(['sig_pubkey'], s.script_types)
-        self.assertEqual(s.signatures[0].as_der_encoded(),
+        sig0 = s.signatures[0]
+        assert isinstance(sig0, Signature)
+        self.assertEqual(sig0.as_der_encoded(),
                          bytearray(b"0F\x02!\x00\xcfMuq\xddG\xa4\xd4\x7f\\\xb7g\xd5Mg\x02S\n5Urk\'\xb6\xacV"
                                    b"\x11\x7f^x\x08\xfe\x02!\x00\x8c\xbbB#;\xb0M\x7f(\xa7\x15\xcf|\x93\x8e#"
                                    b"\x8a\xfd\xe9\x02\x07\xe9\xd1\x03\xdd\x90\x18\xe1,\xb7\x18\x0e\x01"))
-        self.assertEqual(s.keys[0].public_byte,
+        key0 = s.keys[0]
+        assert isinstance(key0, Key)
+        self.assertEqual(key0.public_byte,
                          bytearray(b'\x04-\xaa\x931^\xeb\xbe,\xb9\xb5\xc3P]\xf4\xc6\xfbl\xac\xa8\xb7Vx`\x98'
                                    b'VuP\xd4\x82\x0c\t\xdb\x98\x8f\xe9\x99}\x04\x9dhr\x92\xf8\x15\xcc\xd6'
                                    b'\xe7\xfb\\\x1b\x1a\x91\x13y\x99\x81\x8d\x17\xc7=\x0f\x80\xae\xf9'))
@@ -597,10 +604,12 @@ class TestScriptTypes(unittest.TestCase):
         scr = '493046022100cf4d7571dd47a4d47f5cb767d54d6702530a3555726b27b6ac56117f5e7808fe0221008cbb42233bb04d7f28a' \
               '715cf7c938e238afde90207e9d103dd9018e12cb7180e03'
         s = Script.parse_hex(scr)
-        self.assertEqual(3, s.signatures[0].hash_type)
+        sig0 = s.signatures[0]
+        assert isinstance(sig0, Signature)
+        self.assertEqual(3, sig0.hash_type)
         self.assertEqual(3, s.hash_type)
         self.assertEqual(s.keys, [])
-        self.assertEqual(s.signatures[0].as_der_encoded(),
+        self.assertEqual(sig0.as_der_encoded(),
                          b"0F\x02!\x00\xcfMuq\xddG\xa4\xd4\x7f\\\xb7g\xd5Mg\x02S\n5Urk'\xb6\xacV\x11\x7f^x\x08\xfe"
                          b"\x02!\x00\x8c\xbbB#;\xb0M\x7f(\xa7\x15\xcf|\x93\x8e#"
                          b'\x8a\xfd\xe9\x02\x07\xe9\xd1\x03\xdd\x90\x18\xe1,\xb7\x18\x0e\x03')
@@ -733,7 +742,7 @@ class TestScript(unittest.TestCase, CustomAssertions):
         self.assertEqual(s.script_types, ['unknown'])
         self.assertEqual(str(s), "signature signature OP_2 key key key OP_3 OP_CHECKMULTISIG OP_SHA256 data-32 OP_EQUAL")
         transaction_hash = bytes.fromhex('43f0f6dfb58acc8ed05f5afc224c2f6c50523230bfcba5e5fd91d345e8a159ab')
-        data = {'redeemscript': redeemscript}
+        data: dict[str, bytes | int] = {'redeemscript': redeemscript}
         self.assertTrue(s.evaluate(message=transaction_hash, tx_data=data))
 
     def test_script_verify_transaction_input_p2pk(self):
@@ -803,8 +812,10 @@ class TestScript(unittest.TestCase, CustomAssertions):
               '1385aa7446'
         s = Script.parse(spk)
         self.assertEqual(s.script_types, ['sig_pubkey'])
+        sig0 = s.signatures[0]
+        assert isinstance(sig0, Signature)
         self.assertEqual(
-            s.signatures[0].as_der_encoded().hex(),
+            sig0.as_der_encoded().hex(),
             '3044022034519a85fb5299e180865dda936c5d53edabaaf6d15cd1740aac9878b76238e00220'
             '7345fcb5a62deeb8d9d80e5b412bd24d09151c2008b7fef10eb5f13e484d1e0d01')
         self.assertEqual(
@@ -831,7 +842,7 @@ class TestScript(unittest.TestCase, CustomAssertions):
         key1 = '5JruagvxNLXTnkksyLMfgFgf3CagJ3Ekxu5oGxpTm5mPfTAPez3'
         key2 = '5JX3qAwDEEaapvLXRfbXRMSiyRgRSW9WjgxeyJQWwBugbudCwsk'
         key3 = '5JjHVMwJdjPEPQhq34WMUhzLcEd4SD7HgZktEh8WHstWcCLRceV'
-        keylist = [Key(k) for k in [key1, key2, key3]]
+        keylist: list[Key | bytes] = [Key(k) for k in [key1, key2, key3]]
         redeemscript = Script(keys=keylist, sigs_required=2, script_types=['multisig'])
         # BIP67: keys are now sorted lexicographically by public key bytes
         expected_redeemscript = \
@@ -842,8 +853,11 @@ class TestScript(unittest.TestCase, CustomAssertions):
                        'd4df849323dac06cf3bd6458cd53ae'
         self.assertEqual(expected_redeemscript, redeemscript.serialize().hex())
 
-        sorted_keylist = sorted(keylist, key=lambda k: k.public_byte)
-        redeemscript3 = b'\x52' + b''.join([varstr(k) for k in sorted_keylist]) + b'\x53\xae'
+        sorted_keys = sorted(
+            [k for k in keylist if isinstance(k, Key)],
+            key=lambda k: k.public_byte,
+        )
+        redeemscript3 = b'\x52' + b''.join([varstr(bytes(k)) for k in sorted_keys]) + b'\x53\xae'
         self.assertEqual(redeemscript3, redeemscript.serialize())
 
     def test_script_create_redeemscript_2(self):
@@ -856,7 +870,9 @@ class TestScript(unittest.TestCase, CustomAssertions):
         scr = '493046022100cf4d7571dd47a4d47f5cb767d54d6702530a3555726b27b6ac56117f5e7808fe0221008cbb42233bb04d7f28a' \
               '715cf7c938e238afde90207e9d103dd9018e12cb7180e03'
         s = Script.parse(scr)
-        self.assertEqual(s.signatures[0].hash_type, 3)
+        sig0 = s.signatures[0]
+        assert isinstance(sig0, Signature)
+        self.assertEqual(sig0.hash_type, 3)
 
     def test_script_large_redeemscript_packing(self):
         redeemscript_str = 'OP_15 key key key key key key key key key key key key key key key OP_15 OP_CHECKMULTISIG'

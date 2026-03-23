@@ -21,8 +21,12 @@ class TestWalletStore:
     def test_add_and_get_wallet(self):
         store = WalletStore()
         wid = store.add_wallet(StoredWallet(id=0, name="test", network_name="flux"))
-        assert store.get_wallet(name="test").id == wid
-        assert store.get_wallet(wallet_id=wid).name == "test"
+        w_by_name = store.get_wallet(name="test")
+        assert w_by_name is not None
+        assert w_by_name.id == wid
+        w_by_id = store.get_wallet(wallet_id=wid)
+        assert w_by_id is not None
+        assert w_by_id.name == "test"
         assert store.wallet_exists("test")
 
     def test_duplicate_wallet_rejected(self):
@@ -52,9 +56,15 @@ class TestWalletStore:
         store = WalletStore()
         wid = store.add_wallet(StoredWallet(id=0, name="w"))
         kid = store.add_key(StoredKey(id=0, wallet_id=wid, address="t1x", wif="L1x", balance=100))
-        assert store.get_key(address="t1x").id == kid
-        assert store.get_key(wif="L1x").id == kid
-        assert store.get_key(key_id=kid).balance == 100
+        k_by_addr = store.get_key(address="t1x")
+        assert k_by_addr is not None
+        assert k_by_addr.id == kid
+        k_by_wif = store.get_key(wif="L1x")
+        assert k_by_wif is not None
+        assert k_by_wif.id == kid
+        k_by_id = store.get_key(key_id=kid)
+        assert k_by_id is not None
+        assert k_by_id.balance == 100
 
     def test_key_filters(self):
         store = WalletStore()
@@ -127,7 +137,9 @@ class TestWalletFilePersistence:
         store2 = WalletStore()
         store2.load(path, "password123")
         assert store2.wallet_exists("test")
-        assert store2.get_key(address="t1abc").private == b"\xaa" * 32
+        loaded_key = store2.get_key(address="t1abc")
+        assert loaded_key is not None
+        assert loaded_key.private == b"\xaa" * 32
 
     def test_wrong_password_rejected(self, tmp_path):
         path = str(tmp_path / "test.fxwl")
@@ -150,6 +162,7 @@ class TestCacheStore:
             txid = b"\x01" * 32
             cache.put_transaction(txid, {"fee": 5000, "confirmations": 10})
             tx = cache.get_transaction(txid)
+            assert tx is not None
             assert tx["fee"] == 5000
 
     def test_encrypted_values(self, tmp_path):
@@ -213,7 +226,7 @@ class TestSecureMemory:
 
     def test_wipe_rejects_bytes(self):
         with pytest.raises(TypeError):
-            secure_wipe(b"immutable")
+            secure_wipe(b"immutable")  # type: ignore[invalid-argument-type]
 
 
 class TestMigration:

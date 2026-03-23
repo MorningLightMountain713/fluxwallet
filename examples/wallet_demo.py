@@ -10,7 +10,6 @@ import asyncio
 import os
 import sys
 
-from fluxwallet.db import Db
 from fluxwallet.keys import HDKey, create_multisig_address
 from fluxwallet.wallet import Wallet
 from fluxwallet.wallets import wallet_delete_if_exists
@@ -79,6 +78,9 @@ async def demo_multisig_address():
     print(f"Key 2 (public): {k2.public_hex}")
     print()
 
+    assert k1.public_byte is not None, "Key 1 must have public bytes"
+    assert k2.public_byte is not None, "Key 2 must have public bytes"
+
     # Create a 2-of-2 multisig address
     address, redeem_script = create_multisig_address(
         [k1.public_byte, k2.public_byte], n_required=2, network="flux"
@@ -89,7 +91,7 @@ async def demo_multisig_address():
     print(f"Starts with t3: {address.startswith('t3')}")
     print()
 
-    # Also show 1-of-2
+    # Also show 1-of-2 (assertions above already narrowed public_byte to bytes)
     address_1of2, _ = create_multisig_address(
         [k1.public_byte, k2.public_byte], n_required=1, network="flux"
     )
@@ -129,9 +131,6 @@ async def demo_wallet_info():
 
 
 async def main():
-    # Initialize the database
-    db = await Db.start()
-
     await demo_single_sig()
     await demo_from_mnemonic()
     await demo_multisig_address()

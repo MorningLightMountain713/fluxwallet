@@ -1,82 +1,99 @@
 #!/usr/bin/env python3
 """
-Encryption demo — encrypt, unlock, and change password on a database.
+Encryption demo — save, unlock, and change password on a wallet file.
 
-This uses an in-memory database so it won't affect your real wallet.
+Uses a temporary file so it won't affect your real wallet.
 
 Usage:
     uv run python examples/encryption_demo.py
 """
 
 import asyncio
+import os
+import tempfile
 
-from fluxwallet.db import Db, _encryption
 from fluxwallet.wallet import Wallet
-
-
-def _reset_encryption():
-    _encryption.reset()
+from fluxwallet.wallet.core import _mgr
+from fluxwallet.wallet_file import (
+    change_password,
+    is_wallet_file,
+    load_wallet,
+    unwrap_master_key,
+)
 
 
 async def main():
-    # Use in-memory database for demo
-    db_uri = "sqlite+aiosqlite://"
-    db = await Db.start(db_uri=db_uri)
+    # Use a temporary file for the demo
+    fd, tmp_path = tempfile.mkstemp(suffix=".fxwl")
+    os.close(fd)
+    os.unlink(tmp_path)
 
-    # Create a wallet (unencrypted)
-    w = await Wallet.create("encrypt_demo", network="flux", db_uri=db_uri)
-    key = await w.get_key()
-    print(f"Created wallet: {w.name}")
-    print(f"Address: {key.address}")
-    print()
+    password = "my_secure_password_123"
 
-    # Encrypt the database
-    print("Encrypting database...")
-    derived_key = await db.encrypt_with_password("my_secure_password_123")
-    print(f"Derived key (hex): {derived_key[:16]}...")
-    print(f"Key length: {len(derived_key)} chars (32 bytes)")
-    print()
+    try:
+        # Point the store manager at our temp file
+        _mgr.configure(path=tmp_path, password=password)
 
-    # Simulate restart — reset encryption state
-    _reset_encryption()
+        # Create a wallet (triggers first save with encryption)
+        w = await Wallet.create("encrypt_demo", network="flux")
+        key = await w.get_key()
+        print(f"Created wallet: {w.name}")
+        print(f"Address: {key.address}")
+        print()
 
-    # Try to read without unlocking — would fail
-    print("After 'restart' — encryption state reset.")
-    print("Database is encrypted, must unlock before reading keys.")
-    print()
+        # Force a save so the file exists on disk
+        await _mgr.save()
+        print(f"Wallet file saved: {is_wallet_file(tmp_path)}")
+        print()
 
-    # Unlock with password
-    print("Unlocking with password...")
-    success = await db.unlock_with_password("my_secure_password_123")
-    print(f"Unlock success: {success}")
-    print()
+        # Simulate restart — reset in-memory state
+        _mgr.reset()
 
-    # Read the wallet — works now
-    w2 = await Wallet.open("encrypt_demo", db_uri=db_uri)
-    key2 = await w2.get_key()
-    print(f"Reopened wallet: {w2.name}")
-    print(f"Same address: {key.address == key2.address}")
-    print()
+        print("After 'restart' — encryption state reset.")
+        print("Wallet file is encrypted, must unlock before reading keys.")
+        print()
 
-    # Change password
-    print("Changing password...")
-    new_key = await db.change_password("my_secure_password_123", "new_password_456!")
-    print(f"New derived key: {new_key[:16]}...")
-    print()
+        # Unlock with password (unwrap master key via Argon2id)
+        print("Unlocking with password...")
+        mk = unwrap_master_key(tmp_path, password)
+        print(f"Master key (hex): {mk.hex()[:16]}...")
+        print(f"Key length: {len(mk)} bytes")
+        print()
 
-    # Verify new password works
-    _reset_encryption()
-    success = await db.unlock_with_password("new_password_456!")
-    print(f"Unlock with new password: {success}")
+        # Re-open the store with the master key
+        _mgr.configure(path=tmp_path, password=password)
+        w2 = await Wallet.open("encrypt_demo")
+        key2 = await w2.get_key()
+        print(f"Reopened wallet: {w2.name}")
+        print(f"Same address: {key.address == key2.address}")
+        print()
 
-    # Verify old password fails
-    _reset_encryption()
-    success = await db.unlock_with_password("my_secure_password_123")
-    print(f"Unlock with old password: {success}")
-    print()
+        # Change password (only rewrites the header, payload untouched)
+        print("Changing password...")
+        new_password = "new_password_456!"
+        change_password(tmp_path, password, new_password)
+        print("Password changed successfully.")
+        print()
 
-    print("Done!")
-    await Db.close_all()
+        # Verify new password works
+        _mgr.reset()
+        new_mk = unwrap_master_key(tmp_path, new_password)
+        data = load_wallet(tmp_path, master_key=new_mk)
+        print(f"Unlock with new password: True (loaded {len(data.get('wallets', []))} wallet(s))")
+
+        # Verify old password fails
+        try:
+            unwrap_master_key(tmp_path, password)
+            print("Unlock with old password: True (unexpected!)")
+        except Exception:
+            print("Unlock with old password: False (expected)")
+        print()
+
+        print("Done!")
+    finally:
+        _mgr.reset()
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
 
 
 if __name__ == "__main__":

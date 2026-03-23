@@ -184,21 +184,21 @@ class Mnemonic(object):
             binresult = str(binresult_raw) + self.checksum(data)
             wi_raw = change_base(binresult, 2, 2048)
             if isinstance(wi_raw, list):
-                wi = wi_raw
+                wi: list[int] = [int(x) for x in wi_raw]
             elif isinstance(wi_raw, int):
                 wi = [wi_raw]
             else:
-                wi = [int(x) for x in wi_raw]
+                wi = [int(x) for x in str(wi_raw)]
         else:
             wi_raw = change_base(
                 data_int, 10, 2048, len(data) // 1.375 + len(data) % 1.375 > 0
             )
             if isinstance(wi_raw, list):
-                wi = wi_raw
+                wi = [int(x) for x in wi_raw]
             elif isinstance(wi_raw, int):
                 wi = [wi_raw]
             else:
-                wi = [int(x) for x in wi_raw]
+                wi = [int(x) for x in str(wi_raw)]
         return normalize_string(" ".join([self._wordlist[i] for i in wi]))
 
     def to_entropy(self, words: str | list[str], includes_checksum: bool = True) -> bytes:
