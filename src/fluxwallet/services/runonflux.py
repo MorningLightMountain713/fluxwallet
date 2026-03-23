@@ -536,6 +536,33 @@ class FluxClient:
             locktime=int(tx_data.get("locktime", 0)),
         )
 
+    async def getrawtransaction(self, txid: str) -> str:
+        """Get raw transaction hex by txid."""
+        raw_data = await self._get(f"/rawtx/{txid}")
+        if isinstance(raw_data, dict):
+            return str(raw_data.get("rawtx", ""))
+        return ""
+
+    async def gettransactions_by_txids(self, txids: list[str]) -> tuple[list[FluxTransaction], list[str]]:
+        """Fetch multiple transactions concurrently.
+
+        Returns (successful_transactions, failed_txids) so callers can
+        retry or log failures without losing the successful results.
+        """
+        results = await asyncio.gather(
+            *[self.gettransaction(txid) for txid in txids],
+            return_exceptions=True,
+        )
+        succeeded: list[FluxTransaction] = []
+        failed: list[str] = []
+        for txid, result in zip(txids, results):
+            if isinstance(result, BaseException):
+                _logger.warning("Failed to fetch tx %s: %s", txid, result)
+                failed.append(txid)
+            else:
+                succeeded.append(result)
+        return succeeded, failed
+
     # --- Broadcasting ---
 
     async def sendrawtransaction(self, rawtx: str) -> dict[str, str]:

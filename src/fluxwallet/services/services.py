@@ -19,8 +19,8 @@
 #
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypeVar
-from collections.abc import Callable, Coroutine
+from typing import TYPE_CHECKING, Protocol, TypeVar, runtime_checkable
+from collections.abc import AsyncGenerator, Callable, Coroutine
 
 if TYPE_CHECKING:
     pass
@@ -30,7 +30,6 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
@@ -63,11 +62,30 @@ from fluxwallet.transactions import (
 _logger = logging.getLogger(__name__)
 
 
-_T = TypeVar("_T")
+@runtime_checkable
+class ProviderProtocol(Protocol):
+    """Structural interface that all blockchain service providers must satisfy."""
+    async def blockcount(self) -> int: ...
+    async def getbalance(self, addresslist: str | list[str]) -> int: ...
+    async def getutxos(self, address: str, after_txid: str = "", limit: int = 0) -> list[dict[str, str | int | None]]: ...
+    async def getutxos_multi(self, addresslist: list[str], limit: int = 0) -> list[dict[str, str | int | None]]: ...
+    async def gettransaction(self, txid: str) -> FluxTransaction: ...
+    async def gettransactions(self, address: str, after_txid: str = "", limit: int = 50) -> list[FluxTransaction]: ...
+    async def gettransactions_by_txids(self, txids: list[str]) -> tuple[list[FluxTransaction], list[str]]: ...
+    async def get_transactions_by_address(self, address: str, after_tx_index: int = 0, limit: int = 0) -> AsyncGenerator[list[FluxTransaction], None]: ...
+    async def getrawtransaction(self, txid: str) -> str: ...
+    async def sendrawtransaction(self, rawtx: str) -> dict[str, str]: ...
+    async def estimatefee(self, blocks: int = 1) -> int: ...
+    async def getblock(self, blockid: str | int, parse_transactions: bool = True, page: int = 1, limit: int = 0) -> dict[str, object]: ...
+    async def close(self) -> None: ...
 
-def test_cache(f: Callable[..., Coroutine[object, object, _T | None]]) -> Callable[..., Coroutine[object, object, _T | None]]:
+
+T = TypeVar("T")
+R = TypeVar("R")
+
+def test_cache(f: Callable[..., Coroutine[object, object, T | None]]) -> Callable[..., Coroutine[object, object, T | None]]:
     @wraps(f)
-    async def inner(ref: Cache, *args: str | int | bytes | bool | None, **kwargs: str | int | bytes | bool | None) -> _T | None:
+    async def inner(ref: Cache, *args: str | int | bytes | bool | None, **kwargs: str | int | bytes | bool | None) -> T | None:
         if await ref.cache_enabled():
             return await f(ref, *args, **kwargs)
         return None
@@ -241,9 +259,7 @@ class Service(metaclass=SingletonNetwork):
         self.complete = None
         self.resultcount = 0
 
-    async def _provider_execute(self, method: str, *arguments: str | int | bool | list[str]) -> object:
-        self._reset_results()
-
+    def _provider_order(self) -> list[str]:
         provider_lst = [
             p[0]
             for p in sorted(
@@ -252,75 +268,62 @@ class Service(metaclass=SingletonNetwork):
                 reverse=True,
             )
         ]
-
         if self.ignore_priority:
             secrets.SystemRandom().shuffle(provider_lst)
+        return provider_lst
 
-        for sp in provider_lst:
+    def _get_provider(self, sp: str) -> ProviderProtocol:
+        client_module = getattr(services, self.providers[sp]["provider"])
+        client_class = getattr(client_module, self.providers[sp]["client_class"])
+        return client_class(
+            self.network,
+            self.providers[sp]["url"],
+            self.providers[sp]["denominator"],
+            self.providers[sp]["api_key"],
+            self.providers[sp]["provider_coin_id"],
+            self.providers[sp]["network_overrides"],
+            self.timeout,
+            self._blockcount,
+            self.strict,
+        )
+
+    def _should_skip(self, sp: str) -> bool:
+        if (
+            sp not in ["bitcoind", "litecoind", "dashd", "dogecoind", "caching"]
+            and not self.providers[sp]["url"]
+            and self.network.name != "fluxwallet_test"
+        ):
+            return True
+        if self.providers[sp]["api_key"] == "api-key-needed":
+            return True
+        return False
+
+    async def _execute(self, caller: Callable[[ProviderProtocol], Coroutine[object, object, R]]) -> R:
+        """Execute a typed provider method with failover across providers."""
+        self._reset_results()
+
+        for sp in self._provider_order():
             if self.resultcount >= self.max_providers:
                 break
+            if self._should_skip(sp):
+                continue
             try:
-                if (
-                    sp not in ["bitcoind", "litecoind", "dashd", "dogecoind", "caching"]
-                    and not self.providers[sp]["url"]
-                    and self.network.name != "fluxwallet_test"
-                ):
+                provider = self._get_provider(sp)
+                res = await caller(provider)
+                if res is False:
+                    self.errors[sp] = "Received empty response"
                     continue
-                client = getattr(services, self.providers[sp]["provider"])
-                providerclient = getattr(client, self.providers[sp]["client_class"])
-                pc_instance = providerclient(
-                    self.network,
-                    self.providers[sp]["url"],
-                    self.providers[sp]["denominator"],
-                    self.providers[sp]["api_key"],
-                    self.providers[sp]["provider_coin_id"],
-                    self.providers[sp]["network_overrides"],
-                    self.timeout,
-                    self._blockcount,
-                    self.strict,
-                )
-                if not hasattr(pc_instance, method):
-                    _logger.debug("Method %s not found for provider %s" % (method, sp))
-                    continue
-                if self.providers[sp]["api_key"] == "api-key-needed":
-                    _logger.debug("API key needed for provider %s" % sp)
-                    continue
-                providermethod = getattr(pc_instance, method)
-
-                if asyncio.iscoroutinefunction(providermethod):
-                    res = await providermethod(*arguments)
-                else:
-                    # this can be an Iterator
-                    res = providermethod(*arguments)
-
-                if res is False:  # pragma: no cover
-                    self.errors.update({sp: "Received empty response"})
-                    _logger.info(
-                        "Empty response from %s when calling %s" % (sp, method)
-                    )
-                    continue
-                self.results.update({sp: res})
-                _logger.debug("Executed method %s from provider %s" % (method, sp))
+                self.results[sp] = res
                 self.resultcount += 1
             except Exception as e:
-                if isinstance(e, ServiceError):
-                    err = e.msg
-                else:
-                    err = str(e)
+                err = e.msg if isinstance(e, ServiceError) else str(e)
                 self.errors[sp] = err
                 _logger.warning("Error from provider %s: %s" % (sp, err))
-
                 if len(self.errors) >= self.max_errors:
-                    _logger.warning(
-                        "Aborting, max errors exceeded: %s" % list(self.errors.keys())
-                    )
+                    _logger.warning("Aborting, max errors exceeded: %s" % list(self.errors.keys()))
                     if self.results:
                         return list(self.results.values())[0]
-                    else:
-                        return False
-
-            if self.resultcount >= self.max_providers:
-                break
+                    raise ServiceError("Max errors exceeded: %s" % list(self.errors.keys()))
 
         if not self.resultcount:
             raise ServiceError(
@@ -328,7 +331,6 @@ class Service(metaclass=SingletonNetwork):
                 % list(self.providers.keys())
             )
 
-        # ok
         return list(self.results.values())[0]
 
     async def getbalance(
@@ -365,9 +367,8 @@ class Service(metaclass=SingletonNetwork):
                         tot_balance += balance_val
                         addresslist.remove(address)
 
-            balance: int = await self._provider_execute(
-                "getbalance", addresslist[:addresses_per_request]
-            )
+            al = addresslist[:addresses_per_request]
+            balance = await self._execute(lambda p: p.getbalance(al))
             if balance:
                 tot_balance += balance
 
@@ -414,9 +415,7 @@ class Service(metaclass=SingletonNetwork):
             if isinstance(last_txid, str):
                 after_txid = last_txid
 
-        utxos: list[dict[str, str | int | None]] = await self._provider_execute(
-            "getutxos", address, after_txid, limit
-        )
+        utxos = await self._execute(lambda p: p.getutxos(address, after_txid, limit))
 
         # Update cache_transactions_node
         tasks = []
@@ -444,7 +443,7 @@ class Service(metaclass=SingletonNetwork):
         """
         if not addresslist:
             return []
-        return await self._provider_execute("getutxos_multi", addresslist, limit)
+        return await self._execute(lambda p: p.getutxos_multi(addresslist, limit))
 
     async def get_transaction(self, txid: str) -> TransactionProtocol:
         """
@@ -466,9 +465,7 @@ class Service(metaclass=SingletonNetwork):
                 self.results_cache_n = 1
 
         if not tx:
-            tx = await self._provider_execute(
-                "get_transaction", txid
-            )
+            tx = await self._execute(lambda p: p.gettransaction(txid))
 
             if tx and tx.txid != txid:
                 _logger.warning("Incorrect txid after parsing")
@@ -506,9 +503,12 @@ class Service(metaclass=SingletonNetwork):
                 else:
                     cache_misses.append(txid)
 
-            txs: list[TransactionProtocol] = await self._provider_execute(
-                "get_transactions", cache_misses
+            txs_result, failed_txids = await self._execute(
+                lambda p: p.gettransactions_by_txids(cache_misses)
             )
+            txs: list[TransactionProtocol] = list(txs_result)
+            if failed_txids:
+                _logger.warning("Failed to fetch %d transactions: %s", len(failed_txids), failed_txids[:5])
 
             for tx in txs:
                 if tx and tx.txid not in cache_misses:
@@ -577,8 +577,8 @@ class Service(metaclass=SingletonNetwork):
 
         # if our cache isn't up to date with the latest block, go out to service provider and get more
         if not cache_up_to_date or not caching_enabled:
-            tx_generator = await self._provider_execute(
-                "get_transactions_by_address", address, after_tx_index, limit
+            tx_generator = await self._execute(
+                lambda p: p.get_transactions_by_address(address, after_tx_index, limit)
             )
 
         if not tx_generator:
@@ -623,7 +623,7 @@ class Service(metaclass=SingletonNetwork):
             self.results_cache_n = 1
             return rawtx_result
 
-        return await self._provider_execute("getrawtransaction", txid)
+        return await self._execute(lambda p: p.getrawtransaction(txid))
 
     async def sendrawtransaction(self, rawtx: str) -> dict[str, str]:
         """
@@ -634,7 +634,7 @@ class Service(metaclass=SingletonNetwork):
 
         :return dict: Send transaction result
         """
-        return await self._provider_execute("sendrawtransaction", rawtx)
+        return await self._execute(lambda p: p.sendrawtransaction(rawtx))
 
     async def estimatefee(self, blocks: int = 3, priority: str = "") -> int:
         """
@@ -663,7 +663,7 @@ class Service(metaclass=SingletonNetwork):
                 self.results_cache_n = 1
                 return cached_fee
 
-        fee: int = await self._provider_execute("estimatefee", blocks)
+        fee = await self._execute(lambda p: p.estimatefee(blocks))
         if not fee:  # pragma: no cover
             if self.network.fee_default:
                 fee = self.network.fee_default
@@ -711,7 +711,7 @@ class Service(metaclass=SingletonNetwork):
                 if self.wihin_blockcount_cache_time():
                     return self._blockcount
 
-                self._blockcount = await self._provider_execute("blockcount")
+                self._blockcount = await self._execute(lambda p: p.blockcount())
                 self._blockcount_update = time.monotonic()
 
                 assert self.cache is not None
@@ -786,8 +786,8 @@ class Service(metaclass=SingletonNetwork):
             )
         ):
             self.results_cache_n = 0
-            bd: dict[str, object] = await self._provider_execute(
-                "getblock", blockid, parse_transactions, page, limit
+            bd = await self._execute(
+                lambda p: p.getblock(blockid, parse_transactions, page, limit)
             )
             if not bd:
                 return None
@@ -817,34 +817,6 @@ class Service(metaclass=SingletonNetwork):
             self.complete = True if len(block.transactions) == block.tx_count else False
             await self.cache.store_block(block)
         return block
-
-    async def getrawblock(self, blockid: str | int) -> str:
-        """
-        Get raw block as hexadecimal string for block with specified hash or block height.
-
-        Not many providers offer this option, and it can be slow, so it is advised to use a local client such
-        as bitcoind.
-
-        :param blockid: Block hash or block height
-        :type blockid: str, int
-
-        :return str:
-        """
-        return await self._provider_execute("getrawblock", blockid)
-
-    async def mempool(self, txid: str = "") -> list[str]:
-        """
-        Get list of all transaction IDs in the current mempool
-
-        A full list of transactions ID's will only be returned if a bcoin or bitcoind client is available. Otherwise
-        specify the txid option to verify if a transaction is added to the mempool.
-
-        :param txid: Check if transaction with this hash exists in memory pool
-        :type txid: str
-
-        :return list:
-        """
-        return await self._provider_execute("mempool", txid)
 
     async def getcacheaddressinfo(self, address: str) -> dict[str, str | int | None]:
         """
@@ -884,16 +856,7 @@ class Service(metaclass=SingletonNetwork):
         cache_result = await self.cache.get_transaction(bytes.fromhex(txid))
         if isinstance(cache_result, FluxTransaction) and len(cache_result.outputs) > output_n and cache_result.outputs[output_n].spent is not None:
             return cache_result.outputs[output_n].spent
-        else:
-            return bool(await self._provider_execute("isspent", txid, output_n))
-
-    async def getinfo(self) -> dict[str, str | int | float | bool | None]:
-        """
-        Returns info about current network. Such as difficulty, latest block, mempool size and network hashrate.
-
-        :return dict:
-        """
-        return await self._provider_execute("getinfo")
+        return False
 
     async def getinputvalues(self, t: TransactionProtocol) -> TransactionProtocol:
         """
