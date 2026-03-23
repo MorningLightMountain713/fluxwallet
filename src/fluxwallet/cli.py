@@ -942,11 +942,13 @@ async def shielded_shield(
         _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
         return
 
+    from fluxwallet.encoding import addr_base58_to_pubkeyhash
     from fluxwallet.sapling.wallet import ShieldedWallet
     from fluxwallet.values import Value
+    from fluxwallet.wallet.core import _get_store
 
     try:
-        await Wallet.open(wallet)
+        w = await Wallet.open(wallet)
         mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
         sk = _derive_sapling_key(mnemonic)
         sw = ShieldedWallet(sk, explorer)
@@ -954,8 +956,53 @@ async def shielded_shield(
         amt_str = Value.from_satoshi(amount, network="flux").format_unit()
         typer.confirm(f"Shield {amt_str} (fee: {fee} sat)?", abort=True)
 
+        store = await _get_store()
+        utxo_list = await w.utxos()
+
+        total_needed = amount + fee
+        transparent_inputs: list[dict[str, bytes | int]] = []
+        gathered = 0
+        for utxo in utxo_list:
+            if gathered >= total_needed:
+                break
+            key_id = utxo["key_id"]
+            if not isinstance(key_id, int):
+                continue
+            k = store.get_key(key_id=key_id)
+            if k is None or k.private is None:
+                continue
+            addr = utxo["address"]
+            if not isinstance(addr, str):
+                continue
+            txid_hex = utxo["txid"]
+            if not isinstance(txid_hex, str):
+                continue
+            output_n = utxo["output_n"]
+            if not isinstance(output_n, int):
+                continue
+            utxo_value = utxo["value"]
+            if not isinstance(utxo_value, int):
+                continue
+
+            pkh = addr_base58_to_pubkeyhash(addr)
+            transparent_inputs.append({
+                "txid": bytes.fromhex(txid_hex),
+                "vout": output_n,
+                "address_hash": pkh,
+                "value": utxo_value,
+                "secret_key": k.private,
+            })
+            gathered += utxo_value
+
+        if gathered < total_needed:
+            console.print(
+                f"[red]Insufficient transparent balance: "
+                f"need {total_needed}, have {gathered}[/red]"
+            )
+            raise typer.Exit(1)
+
         with console.status("Building shielding transaction..."):
-            raw_tx = await sw.shield(amount, fee=fee)
+            raw_tx = await sw.shield(transparent_inputs, amount, fee=fee)
 
         console.print(Panel(
             f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",

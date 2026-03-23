@@ -14,30 +14,3 @@ def require_sapling() -> None:
             "fluxwallet-sapling is not installed. "
             "Install with: pip install fluxwallet[shielded]"
         )
-
-from fluxwallet.sapling.keys import (
-    SaplingSpendingKey,
-    SaplingFullViewingKey,
-    SaplingIncomingViewingKey,
-    SaplingPaymentAddress,
-)
-
-if SHIELDED_AVAILABLE:
-    from fluxwallet.sapling.scanner import SaplingScanner
-    from fluxwallet.sapling.tree import SaplingTree
-    from fluxwallet.sapling.wallet import ShieldedWallet
-
-__all__ = [
-    "SHIELDED_AVAILABLE",
-    "SaplingSpendingKey",
-    "SaplingFullViewingKey",
-    "SaplingIncomingViewingKey",
-    "SaplingPaymentAddress",
-]
-
-if SHIELDED_AVAILABLE:
-    __all__ += [
-        "SaplingScanner",
-        "SaplingTree",
-        "ShieldedWallet",
-    ]

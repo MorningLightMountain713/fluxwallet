@@ -127,20 +127,48 @@ class ShieldedWallet:
 
     async def shield(
         self,
+        transparent_inputs: list[dict[str, bytes | int]],
         value: int,
         fee: int = 10000,
     ) -> bytes:
         """Create t->z shielding transaction.
 
-        Returns raw transaction bytes.
+        transparent_inputs: list of dicts, each with:
+            txid: bytes (32-byte txid, internal byte order)
+            vout: int
+            address_hash: bytes (20-byte pubkeyhash)
+            value: int (satoshis)
+            secret_key: bytes (32-byte raw private key)
+
+        The Rust builder handles the transparent input signing and
+        creates the shielded output to our default z-address.
         """
-        # Shielding moves transparent funds into a shielded note.
-        # That requires a transparent input (UTXO), which this wallet
-        # does not manage yet.
-        raise NotImplementedError(
-            "Shielding (t->z) requires transparent UTXO selection and "
-            "signing, which is not yet wired into ShieldedWallet."
+        _ensure_params_loaded()
+
+        # Shielded output goes to our own default address
+        default_addr = self._spending_key.default_address()
+        outputs: list[dict[str, bytes | int]] = [
+            {
+                "address_bytes": default_addr.to_bytes(),
+                "value": value,
+                "memo": b"",
+            },
+        ]
+
+        # No sapling spends, no anchor needed for output-only
+        # but builder requires one — use the current tree root
+        anchor = self._tree.root()
+
+        result = fluxwallet_sapling.build_shielded_transaction(
+            spending_key_bytes=self._spending_key.raw_bytes(),
+            spends=[],
+            outputs=outputs,
+            anchor_bytes=anchor,
+            fee=fee,
+            transparent_inputs=transparent_inputs,
         )
+
+        return bytes(result["raw_tx"])
 
     async def send(
         self,
@@ -199,12 +227,49 @@ class ShieldedWallet:
     ) -> bytes:
         """Create z->t deshielding transaction.
 
-        Returns raw transaction bytes.
+        Spends shielded notes and sends to a transparent address.
         """
-        # Deshielding moves shielded funds to a transparent address.
-        # The Rust builder currently only handles Sapling-to-Sapling;
-        # transparent outputs need additional wiring.
-        raise NotImplementedError(
-            "Deshielding (z->t) requires transparent output support "
-            "in the Rust transaction builder, which is not yet wired."
+        from fluxwallet.encoding import addr_base58_to_pubkeyhash
+
+        _ensure_params_loaded()
+
+        total_needed = value + fee
+        selected = self._select_notes(total_needed)
+
+        anchor = self._tree.root()
+        spend_dicts = self._build_spend_dicts(selected)
+
+        # Decode the transparent destination address
+        pkh = addr_base58_to_pubkeyhash(to_address)
+        # Flux uses t1 (p2pkh) and t3 (p2sh) prefixes
+        address_type = "p2sh" if to_address.startswith("t3") else "p2pkh"
+
+        transparent_outputs: list[dict[str, bytes | int | str]] = [
+            {
+                "address_hash": pkh,
+                "address_type": address_type,
+                "value": value,
+            },
+        ]
+
+        # Shielded change output for surplus
+        sapling_outputs: list[dict[str, bytes | int]] = []
+        input_total = sum(n.value for n in selected)
+        change = input_total - total_needed
+        if change > 0:
+            sapling_outputs.append({
+                "address_bytes": self._spending_key.default_address().to_bytes(),
+                "value": change,
+                "memo": b"",
+            })
+
+        result = fluxwallet_sapling.build_shielded_transaction(
+            spending_key_bytes=self._spending_key.raw_bytes(),
+            spends=spend_dicts,
+            outputs=sapling_outputs,
+            anchor_bytes=anchor,
+            fee=fee,
+            transparent_outputs=transparent_outputs,
         )
+
+        return bytes(result["raw_tx"])
