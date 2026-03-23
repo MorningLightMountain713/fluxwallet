@@ -59,14 +59,14 @@ class SaplingFullViewingKey:
     def incoming_viewing_key(self) -> SaplingIncomingViewingKey:
         """Derive the incoming viewing key."""
         require_sapling()
-        ivk_bytes = fluxwallet_sapling.derive_ivk(self._fvk)
+        ivk_bytes = fluxwallet_sapling.sapling_incoming_viewing_key(self._fvk)
         return SaplingIncomingViewingKey(ivk_bytes)
 
     def derive_address(self, diversifier_index: int = 0) -> SaplingPaymentAddress:
         """Derive a payment address at the given diversifier index."""
         require_sapling()
-        addr_bytes = fluxwallet_sapling.derive_address(self._fvk, diversifier_index)
-        return SaplingPaymentAddress(addr_bytes)
+        result = fluxwallet_sapling.sapling_derive_address(self._fvk, diversifier_index)
+        return SaplingPaymentAddress(result["payment_address"])
 
     def raw_bytes(self) -> bytes:
         """Return the raw full viewing key bytes."""

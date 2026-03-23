@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Annotated, TypeVar
 
 if TYPE_CHECKING:
     from fluxwallet.sapling.keys import SaplingSpendingKey
+    from fluxwallet.wallet_store import StoredKey
 
 import qrcode
 import typer
@@ -185,10 +186,11 @@ async def wallet_create(
 
         console.print(
             Panel(
-                f"[bold]Name:[/bold]     {w.name}\n"
-                f"[bold]Network:[/bold]  {w.network.name}\n"
-                f"[bold]Address:[/bold]  {key.address}\n"
-                f"[bold]Mnemonic:[/bold] {mnemonic}",
+                f"[bold]Name:[/bold]      {w.name}\n"
+                f"[bold]Network:[/bold]   {w.network.name}\n"
+                f"[bold]Address:[/bold]   {key.address}\n"
+                f"[bold]z-address:[/bold] {await _get_z_address(w.name)}\n"
+                f"[bold]Mnemonic:[/bold]  {mnemonic}",
                 title="Wallet Created",
             )
         )
@@ -237,6 +239,14 @@ async def wallet_info(
         balance = await w.balance(as_string=True)
         key = await w.get_key()
 
+        # Check for stored Sapling key
+        z_addr_line = ""
+        try:
+            z_addr = await _get_z_address(w.name)
+            z_addr_line = f"\n[bold]z-address:[/bold] {z_addr}"
+        except ValueError:
+            pass
+
         info = (
             f"[bold]Name:[/bold]      {w.name}\n"
             f"[bold]Network:[/bold]   {w.network.name}\n"
@@ -244,6 +254,7 @@ async def wallet_info(
             f"[bold]Multisig:[/bold]  {w.multisig}\n"
             f"[bold]Balance:[/bold]   {balance}\n"
             f"[bold]Receive:[/bold]   {key.address}"
+            f"{z_addr_line}"
         )
         if w.ssp_peer_pubkey:
             info += "\n[bold]SSP:[/bold]       paired"
@@ -385,6 +396,8 @@ async def key_list(
         for k in keys:
             if k.network_name in AUTH_ONLY_NETWORKS:
                 continue
+            if k.key_type == "sapling":
+                continue
             if limit and shown >= limit:
                 break
             key_type = "change" if k.change else "receive"
@@ -397,6 +410,19 @@ async def key_list(
                 key_type,
             )
             shown += 1
+
+        # Show Sapling key if present
+        try:
+            sk = await _find_sapling_stored_key(wallet)
+            z_addr = await _get_z_address(wallet)
+            table.add_row(
+                sk.path or "m/32'/19167'/0'",
+                z_addr,
+                "",
+                "shielded",
+            )
+        except ValueError:
+            pass
 
         console.print(table)
     except WalletError as e:
@@ -891,25 +917,68 @@ FLUX_EXPLORER_URL = "http://178.79.183.164:42067"
 FLUX_COIN_TYPE = 19167
 
 
-async def _load_sapling_key(wallet_name: str) -> SaplingSpendingKey:
-    """Load the stored Sapling spending key for a wallet."""
-    from fluxwallet.sapling.keys import SaplingSpendingKey
+async def _find_sapling_stored_key(wallet_name: str) -> StoredKey:
+    """Find the stored Sapling key for a wallet."""
     from fluxwallet.wallet.core import _get_store
 
     store = await _get_store()
     for k in store.keys.values():
-        if k.key_type == "sapling" and k.private is not None:
-            # Match by wallet name prefix
-            if k.name == f"{wallet_name}_sapling":
-                return SaplingSpendingKey(
-                    k.private,
-                    k.public or b"",
-                    bytes.fromhex(k.address) if k.address else b"",
-                )
+        if k.key_type == "sapling" and k.name == f"{wallet_name}_sapling":
+            return k
     raise ValueError(
         f"No Sapling key found for wallet '{wallet_name}'. "
         "Recreate the wallet from its mnemonic to enable shielded support."
     )
+
+
+async def _load_sapling_key(wallet_name: str) -> SaplingSpendingKey:
+    """Load the stored Sapling spending key for a wallet."""
+    from fluxwallet.sapling.keys import SaplingSpendingKey
+
+    k = await _find_sapling_stored_key(wallet_name)
+    if k.private is None:
+        raise ValueError(f"Sapling key for '{wallet_name}' has no private key")
+    return SaplingSpendingKey(
+        k.private,
+        k.public or b"",
+        bytes.fromhex(k.address) if k.address else b"",
+    )
+
+
+async def _get_z_address(wallet_name: str) -> str:
+    """Get the current default z-address for a wallet."""
+    from fluxwallet.encoding import bech32_encode
+
+    k = await _find_sapling_stored_key(wallet_name)
+    return bech32_encode("za", bytes.fromhex(k.address))
+
+
+async def _new_z_address(wallet_name: str) -> str:
+    """Generate the next diversified z-address and persist the index."""
+    from fluxwallet.encoding import bech32_encode
+    from fluxwallet.wallet.core import _get_store, _save_store
+
+    k = await _find_sapling_stored_key(wallet_name)
+    if k.public is None:
+        raise ValueError("Sapling key has no public (viewing) key")
+
+    # Request the next diversifier after the current one.
+    # The Rust function finds the next *valid* diversifier >= the requested index.
+    next_index = k.address_index + 1
+    import fluxwallet_sapling
+
+    result = fluxwallet_sapling.sapling_derive_address(k.public, next_index)
+    addr_bytes: bytes = result["payment_address"]
+    # Store the actual found diversifier so we skip past it next time
+    found_div = int.from_bytes(result["diversifier"][:8], "little")
+
+    k.address = addr_bytes.hex()
+    k.address_index = found_div
+    store = await _get_store()
+    store.update_key(k)
+    await _save_store()
+
+    return bech32_encode("za", addr_bytes)
 
 
 @shielded_app.command("address")
@@ -917,7 +986,7 @@ async def _load_sapling_key(wallet_name: str) -> SaplingSpendingKey:
 async def shielded_address(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
 ) -> None:
-    """Show the default Sapling z-address for this wallet."""
+    """Show the current Sapling z-address for this wallet."""
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
@@ -928,14 +997,46 @@ async def shielded_address(
 
     try:
         await Wallet.open(wallet)
-        sk = await _load_sapling_key(wallet)
-        z_address = sk.default_address()
+        z_address = await _get_z_address(wallet)
+        k = await _find_sapling_stored_key(wallet)
 
         console.print(
             Panel(
-                f"[bold]Wallet:[/bold]    {wallet}\n"
-                f"[bold]z-address:[/bold] {z_address}",
+                f"[bold]Wallet:[/bold]       {wallet}\n"
+                f"[bold]z-address:[/bold]    {z_address}\n"
+                f"[bold]Diversifier:[/bold]  {k.address_index}",
                 title="Shielded Address",
+            )
+        )
+    except Exception as e:
+        _handle_error(e)
+
+
+@shielded_app.command("new-address")
+@async_command
+async def shielded_new_address(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+) -> None:
+    """Generate a new diversified Sapling z-address."""
+    from fluxwallet.sapling import SHIELDED_AVAILABLE
+
+    if not SHIELDED_AVAILABLE:
+        _handle_error(
+            Exception("Shielded support not installed. Install fluxwallet-sapling.")
+        )
+        return
+
+    try:
+        await Wallet.open(wallet)
+        z_address = await _new_z_address(wallet)
+        k = await _find_sapling_stored_key(wallet)
+
+        console.print(
+            Panel(
+                f"[bold]Wallet:[/bold]       {wallet}\n"
+                f"[bold]z-address:[/bold]    {z_address}\n"
+                f"[bold]Diversifier:[/bold]  {k.address_index}",
+                title="New Shielded Address",
             )
         )
     except Exception as e:

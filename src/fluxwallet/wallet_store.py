@@ -654,6 +654,25 @@ class WalletStore:
         self._dirty = True
         return key.id
 
+    def update_key(self, key: StoredKey) -> None:
+        """Replace a key in the store and rebuild its indexes."""
+        if key.id not in self.keys:
+            raise ValueError(f"Key {key.id} not found in store")
+        old = self.keys[key.id]
+        # Remove old index entries
+        if old.address and old.address in self._keys_by_address:
+            self._keys_by_address.pop(old.address, None)
+        if old.wif and old.wif in self._keys_by_wif:
+            self._keys_by_wif.pop(old.wif, None)
+        # Store updated key
+        self.keys[key.id] = key
+        # Rebuild index entries
+        if key.address:
+            self._keys_by_address[key.address] = key.id
+        if key.wif:
+            self._keys_by_wif[key.wif] = key.id
+        self._dirty = True
+
     def get_key(
         self,
         key_id: int | None = None,
@@ -903,3 +922,4 @@ class WalletStore:
     @property
     def dirty(self) -> bool:
         return self._dirty
+
