@@ -45,7 +45,6 @@ from fluxwallet.transactions import (
     Input,
     Output,
     TransactionMixin,
-    TransactionProtocol,
     get_unlocking_script_type,
 )
 from fluxwallet.type_guards import is_hdkey, is_network, is_transaction_mixin, is_wallet_key
@@ -191,11 +190,16 @@ def _resolve_key_list(
     password: str = "",
     network: str | None = None,
     encoding: str | None = None,
-) -> list[HDKey | Address]:
-    """Convert a list of any key inputs to list[HDKey | Address]."""
-    result: list[HDKey | Address] = []
+) -> list[HDKey]:
+    """Convert a list of any key inputs to list[HDKey].
+
+    Addresses are not valid for multisig — all keys must be HDKeys.
+    """
+    result: list[HDKey] = []
     for k in keys:
         resolved = _resolve_single_key(k, password=password, network=network, encoding=encoding)
+        if isinstance(resolved, Address):
+            raise WalletError("Addresses cannot be used in multisig wallets — provide HDKey or WIF")
         result.append(resolved)
     return result
 
@@ -520,7 +524,7 @@ class Wallet:
     async def from_multisig(
         cls,
         name: str,
-        keys: list[HDKey | Address],
+        keys: list[HDKey],
         sigs_required: int,
         *,
         owner: str = "",
@@ -614,7 +618,7 @@ class Wallet:
         if sort_keys:
             hdkey_list.sort(key=lambda x: x.public_byte)
 
-        cos_prv_lst = [hdkey_list.index(cw) for cw in hdkey_list if is_hdkey(cw) and cw.is_private]
+        cos_prv_lst = [hdkey_list.index(cw) for cw in hdkey_list if cw.is_private]
         if cosigner_id is None:
             if not cos_prv_lst:
                 raise WalletError(
@@ -630,7 +634,7 @@ class Wallet:
 
         cos_key = hdkey_list[cosigner_id]
         main_key_path = key_path
-        if is_hdkey(cos_key) and cos_key.key_type == "single":
+        if cos_key.key_type == "single":
             main_key_path = "m"
 
         # Create the parent multisig wallet (no key material, just the shell)
@@ -657,7 +661,7 @@ class Wallet:
         wlt_cos_id = 0
         for cokey in hdkey_list:
             if hdpm.network.name != cokey.network.name:
-                cokey_label = cokey.wif(is_private=False) if is_hdkey(cokey) else str(cokey)
+                cokey_label = cokey.wif(is_private=False)
                 raise WalletError(
                     "Network for key %s (%s) is different then network specified: %s/%s"
                     % (
@@ -670,7 +674,7 @@ class Wallet:
             co_scheme = "bip32"
             wn = name + "-cosigner-%d" % wlt_cos_id
             c_key_path = key_path
-            if is_hdkey(cokey) and cokey.key_type == "single":
+            if cokey.key_type == "single":
                 co_scheme = "single"
                 c_key_path = ["m"]
             w = await cls._create(
@@ -1276,7 +1280,7 @@ class Wallet:
                 return await self.import_master_key(hdkey, name)
 
             if key_type is None:
-                if is_hdkey(hdkey):
+                if isinstance(hdkey, HDKey):
                     hdkey.key_type = "single"
                 key_type = "single"
 
@@ -1289,8 +1293,9 @@ class Wallet:
                     account_id=account_id,
                     network_name=network,
                 )
+                private_to_check = hdkey.private_byte if isinstance(hdkey, HDKey) else None
                 key_exists = any(
-                    k.private == (hdkey.private_byte if is_hdkey(hdkey) else None)
+                    k.private == private_to_check
                     for k in existing_keys if k.private
                 )
 
@@ -1298,7 +1303,8 @@ class Wallet:
                     return None
 
                 # Create path for unrelated import keys
-                hdkey.depth = self.key_depth
+                if isinstance(hdkey, HDKey):
+                    hdkey.depth = self.key_depth
                 all_keys = [k for k in store.keys.values() if k.path and k.path.startswith("import_key_")]
                 all_keys.sort(key=lambda k: k.path, reverse=True)
 
@@ -3462,7 +3468,7 @@ class Wallet:
 
             if t.outgoing_tx:
                 tx_obj = t.tx
-                tx_fee = tx_obj.fee if is_transaction_mixin(tx_obj) else 0
+                tx_fee = tx_obj.fee if isinstance(tx_obj, TransactionMixin) else 0
                 cumulative_value -= (tx_fee or 0)
 
             for tei in te:
@@ -4021,10 +4027,10 @@ class Wallet:
         return wallet_tx
 
     async def transaction_import(
-        self, t: TransactionProtocol | TransactionMixin | dict[str, object]
+        self, t: TransactionMixin | dict[str, object]
     ) -> WalletTransaction:
         """Import a Transaction into this wallet."""
-        if is_transaction_mixin(t):
+        if isinstance(t, TransactionMixin):
             rt = await self.transaction_create(
                 t.outputs,
                 t.inputs,

@@ -1303,11 +1303,8 @@ class TransactionMixin:
 
         :return bool:
         """
-        from fluxwallet.type_guards import is_transaction_mixin
-        if not is_transaction_mixin(other):
-            raise TransactionError(
-                "Can only compare with other TransactionMixin object"
-            )
+        if not isinstance(other, TransactionMixin):
+            return NotImplemented
         return self.txid == other.txid
 
     @classmethod
