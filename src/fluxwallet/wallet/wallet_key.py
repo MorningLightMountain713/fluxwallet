@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Literal, overload
 
 from fluxwallet.config import DEFAULT_NETWORK, DEFAULT_WITNESS_TYPE
 from fluxwallet.keys import Address, HDKey
@@ -179,7 +180,7 @@ class WalletKey:
 
     def __init__(self, stored_key: StoredKey, hdkey: HDKey | None = None) -> None:
         self._stored_key: StoredKey = stored_key
-        self.hdkey: HDKey | list[HDKey] | None = hdkey
+        self.hdkey: HDKey | None = hdkey
 
         if hdkey and is_hdkey(hdkey):
             if self._stored_key.public and self._stored_key.public != hdkey.public_byte:
@@ -228,40 +229,54 @@ class WalletKey:
         """Access the underlying StoredKey dataclass."""
         return self._stored_key
 
-    def key(self) -> HDKey | list[HDKey] | None:
-        """Get HDKey object for current WalletKey."""
-        self.hdkey = None
+    def key(self) -> HDKey | None:
+        """Get single HDKey for this wallet key."""
         if self.key_type == "multisig":
-            self.hdkey = []
-            for child_key_id, _order in self._stored_key.multisig_children:
-                pass
-        if self.hdkey is None and self.wif:
+            raise WalletError("Use multisig_keys() for multisig wallet keys")
+        if self.wif:
             self.hdkey = HDKey.from_wif(
                 self.wif, network=self.network_name, compressed=self.compressed
             )
-        return self.hdkey
+            return self.hdkey
+        return None
 
-    def key_from_store(self, store: WalletStore) -> HDKey | list[HDKey] | None:
-        """Get HDKey, resolving multisig children from the store."""
-        self.hdkey = None
+    def multisig_keys(self) -> list[HDKey]:
+        """Get child HDKeys for multisig key. Returns empty list if none found."""
+        keys: list[HDKey] = []
+        for child_key_id, _order in self._stored_key.multisig_children:
+            pass  # placeholder -- actual resolution needs store
+        return keys
+
+    def key_from_store(self, store: WalletStore) -> HDKey | None:
+        """Get single HDKey, resolving from store if needed."""
         if self.key_type == "multisig":
-            self.hdkey = []
-            for child_key_id, _order in self._stored_key.multisig_children:
-                child: StoredKey | None = store.get_key(key_id=child_key_id)
-                if child and child.wif:
-                    self.hdkey.append(
-                        HDKey.from_wif(
-                            child.wif,
-                            network=child.network_name,
-                            compressed=self.compressed,
-                        )
+            raise WalletError("Use multisig_keys_from_store() for multisig wallet keys")
+        if self.wif:
+            self.hdkey = HDKey.from_wif(
+                self.wif, network=self.network_name, compressed=self.compressed
+            )
+            return self.hdkey
+        return None
+
+    def multisig_keys_from_store(self, store: WalletStore) -> list[HDKey]:
+        """Get child HDKeys for multisig, resolving from store."""
+        keys: list[HDKey] = []
+        for child_key_id, _order in self._stored_key.multisig_children:
+            child: StoredKey | None = store.get_key(key_id=child_key_id)
+            if child and child.wif:
+                keys.append(
+                    HDKey.from_wif(
+                        child.wif,
+                        network=child.network_name,
+                        compressed=self.compressed,
                     )
-        if self.hdkey is None and self.wif:
-            self.hdkey = HDKey.from_wif(
-                self.wif, network=self.network_name, compressed=self.compressed
-            )
-        return self.hdkey
+                )
+        return keys
 
+    @overload
+    def balance(self, as_string: Literal[True]) -> str: ...
+    @overload
+    def balance(self, as_string: Literal[False] = ...) -> int: ...
     def balance(self, as_string: bool = False) -> int | str:
         """
         Get total value of unspent outputs.

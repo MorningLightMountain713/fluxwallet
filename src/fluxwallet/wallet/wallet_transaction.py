@@ -153,7 +153,7 @@ class WalletTransaction[T: TransactionMixin]:
                                 inp_keys.append(child_key.public.hex())
                 else:
                     k = key.key()
-                    inp_keys = k if k is not None else []
+                    inp_keys = [k] if k is not None else []
 
             inputs.append(
                 Input(
@@ -184,7 +184,7 @@ class WalletTransaction[T: TransactionMixin]:
 
                 if key.key_type != "multisig":
                     k_out = key.key()
-                    if is_hdkey(k_out) and k_out.public_hex is not None:
+                    if k_out is not None and k_out.public_hex is not None:
                         public_key = k_out.public_hex
 
             outputs.append(

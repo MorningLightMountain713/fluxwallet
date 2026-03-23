@@ -398,12 +398,12 @@ class Block:
         self.txs_data = txs_data_orig
         return transactions_dict
 
-    def parse_transaction(self) -> FluxTransaction | bool:
+    def parse_transaction(self) -> FluxTransaction | None:
         """
         Parse a single transaction from Block, if transaction data is available in txs_data attribute. Add
         FluxTransaction object in Block and return the transaction
 
-        :return Tranasaction:
+        :return FluxTransaction | None:
         """
         if self.txs_data and len(self.transactions) < self.tx_count:
             t: FluxTransaction = FluxTransaction.parse_bytesio(
@@ -411,7 +411,7 @@ class Block:
             )  # , check_size=False
             self.transactions.append(t)
             return t
-        return False
+        return None
 
     def parse_transaction_dict(self) -> dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]] | bool:
         """

@@ -28,7 +28,7 @@ import json
 import numbers
 import secrets
 from copy import deepcopy
-from typing import Self
+from typing import Literal, Self, overload
 
 import logging
 from fluxwallet.config import (
@@ -2737,6 +2737,10 @@ class Signature(object):
     # Keep bytes() as an alias for backward compatibility
     bytes = as_bytes
 
+    @overload
+    def as_der_encoded(self, as_hex: Literal[True], include_hash_type: bool = ...) -> str: ...
+    @overload
+    def as_der_encoded(self, as_hex: Literal[False] = ..., include_hash_type: bool = ...) -> builtins.bytes: ...
     def as_der_encoded(self, as_hex: bool = False, include_hash_type: bool = True) -> builtins.bytes | str:
         """
         Get DER encoded signature

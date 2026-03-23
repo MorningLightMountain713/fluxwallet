@@ -698,10 +698,13 @@ async def ssp_info(
                 mk = private_cosigner.main_key
                 if is_wallet_key(mk):
                     mk_result = mk.key()
+                    if mk_result is not None:
+                        master_key = mk_result
+                elif is_hdkey(mk):
+                    master_key = mk
                 else:
-                    mk_result = mk
-                if is_hdkey(mk_result):
-                    master_key = mk_result
+                    master_key = None
+                if master_key is not None:
                     wk_identity, witness_script, our_pubkey = _derive_relay_auth(
                         master_key, w.ssp_peer_pubkey,
                     )

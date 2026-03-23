@@ -26,6 +26,7 @@ import numbers
 import unicodedata
 from copy import deepcopy
 from io import BytesIO
+from typing import Literal, overload
 
 import logging
 import secrets as _secrets
@@ -215,6 +216,14 @@ def normalize_var(var: str | bytes | int | list[int], base: int = 256) -> bytes 
         return var
 
 
+@overload
+def change_base(chars: str | bytes | int | list[int], base_from: int, base_to: Literal[16], min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> str: ...
+@overload
+def change_base(chars: str | bytes | int | list[int], base_from: int, base_to: Literal[256], min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> bytes: ...
+@overload
+def change_base(chars: str | bytes | int | list[int], base_from: int, base_to: Literal[10], min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> int: ...
+@overload
+def change_base(chars: str | bytes | int | list[int], base_from: int, base_to: int, min_length: int = ..., output_even: bool | None = ..., output_as_list: bool | None = ...) -> str | bytes | int | list[int]: ...
 def change_base(
     chars: str | bytes | int | list[int], base_from: int, base_to: int, min_length: int = 0, output_even: bool | None = None, output_as_list: bool | None = None
 ) -> str | bytes | int | list[int]:
@@ -565,6 +574,10 @@ def _der_encode_signature(r: int, s: int) -> bytes:
     return b"\x30" + bytes([len(content)]) + content
 
 
+@overload
+def convert_der_sig(signature: bytes, as_hex: Literal[True] = ...) -> str: ...
+@overload
+def convert_der_sig(signature: bytes, as_hex: Literal[False]) -> bytes: ...
 def convert_der_sig(signature: bytes, as_hex: bool = True) -> str | bytes:
     """
     Extract content from DER encoded string: Convert DER encoded signature to signature string.
@@ -603,6 +616,10 @@ def der_encode_sig(r: int, s: int) -> bytes:
     return _der_encode_signature(r, s)
 
 
+@overload
+def addr_to_pubkeyhash(address: str, as_hex: Literal[True], encoding: str | None = ...) -> str: ...
+@overload
+def addr_to_pubkeyhash(address: str, as_hex: Literal[False] = ..., encoding: str | None = ...) -> bytes: ...
 def addr_to_pubkeyhash(address: str, as_hex: bool = False, encoding: str | None = None) -> bytes | str:
     """
     Convert base58 address to public key hash
@@ -620,6 +637,10 @@ def addr_to_pubkeyhash(address: str, as_hex: bool = False, encoding: str | None 
     return addr_base58_to_pubkeyhash(address, as_hex)
 
 
+@overload
+def addr_base58_to_pubkeyhash(address: str | bytes, as_hex: Literal[True]) -> str: ...
+@overload
+def addr_base58_to_pubkeyhash(address: str | bytes, as_hex: Literal[False] = ...) -> bytes: ...
 def addr_base58_to_pubkeyhash(address: str | bytes, as_hex: bool = False) -> bytes | str:
     """
     Convert Base58 encoded address to public key hash
@@ -792,6 +813,10 @@ def normalize_string(string: str | bytes) -> str:
     return unicodedata.normalize("NFKD", utxt)
 
 
+@overload
+def double_sha256(string: bytes, as_hex: Literal[True]) -> str: ...
+@overload
+def double_sha256(string: bytes, as_hex: Literal[False] = ...) -> bytes: ...
 def double_sha256(string: bytes, as_hex: bool = False) -> bytes | str:
     """
     Get double SHA256 hash of string

@@ -138,7 +138,7 @@ class SSPWallet:
         mk = private_cosigner.main_key
         if is_wallet_key(mk):
             mk_result = mk.key()
-            if not is_hdkey(mk_result):
+            if mk_result is None:
                 raise WalletError("Expected HDKey from main_key.key()")
             master_key = mk_result
         elif is_hdkey(mk):
@@ -178,7 +178,7 @@ class SSPWallet:
         mk = private_cosigner.main_key
         if is_wallet_key(mk):
             mk_result = mk.key()
-            if not is_hdkey(mk_result):
+            if mk_result is None:
                 raise WalletError("Expected HDKey from main_key.key()")
             master_key = mk_result
         elif is_hdkey(mk):

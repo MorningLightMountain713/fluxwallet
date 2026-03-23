@@ -9,6 +9,7 @@ from itertools import groupby
 from operator import itemgetter
 
 from enum import Enum
+from typing import Literal, overload
 
 
 from pathlib import Path
@@ -455,7 +456,7 @@ class Wallet:
                     try:
                         if is_wallet_key(key):
                             k_result = key.key()
-                            key = k_result if is_hdkey(k_result) else HDKey(key.wif) if key.wif else None
+                            key = k_result if k_result is not None else HDKey(key.wif) if key.wif else None
                         else:
                             key = HDKey(key, password=password, network=network)
                     except BKeyError:
@@ -1066,7 +1067,7 @@ class Wallet:
             ).wif()
             for w in self.cosigner:
                 mk_r = w.main_key.key() if is_wallet_key(w.main_key) else None
-                if is_hdkey(mk_r) and mk_r.wif_public() == account_key:
+                if mk_r is not None and mk_r.wif_public() == account_key:
                     _logger.debug(
                         "Import new private cosigner key in this multisig wallet: %s"
                         % account_key
@@ -1911,7 +1912,7 @@ class Wallet:
             nk = None
             parent_id = topkey.key_id
             ck_result = topkey.key()
-            if not is_hdkey(ck_result):
+            if ck_result is None:
                 raise WalletError("Cannot derive child keys from non-HDKey")
             ck: HDKey = ck_result
             newpath = topkey.path
@@ -2349,7 +2350,11 @@ class Wallet:
                 self._balances.append(new_balance)
         return balance
 
-    async def balance(self, account_id: int | None = None, network: str | None = None, as_string: bool = False) -> float | str:
+    @overload
+    async def balance(self, account_id: int | None = None, network: str | None = None, *, as_string: Literal[True]) -> str: ...
+    @overload
+    async def balance(self, account_id: int | None = None, network: str | None = None, as_string: Literal[False] = ...) -> int: ...
+    async def balance(self, account_id: int | None = None, network: str | None = None, as_string: bool = False) -> int | str:
         """Get total of unspent outputs."""
         await self._balance_update(account_id, network)
         network, account_id, _ = await self._get_account_defaults(network, account_id)
@@ -2365,7 +2370,7 @@ class Wallet:
         if as_string:
             return Value.from_satoshi(balance, network=network).format_unit()
         else:
-            return float(Value.from_satoshi(balance, network=network))
+            return balance
 
     async def _balance_update(
         self, account_id: int | None = None, network: str | None = None, key_id: int | None = None, min_confirms: int = 0
@@ -3014,6 +3019,10 @@ class Wallet:
 
         return new_txids
 
+    @overload
+    async def transaction_last(self, address: str, by_index: Literal[True]) -> int: ...
+    @overload
+    async def transaction_last(self, address: str, by_index: Literal[False] = ...) -> str: ...
     async def transaction_last(self, address: str, by_index: bool = False) -> str | int:
         """Get transaction ID or index for latest transaction for given address."""
         store = await _get_store()
@@ -4057,29 +4066,35 @@ class Wallet:
             offline=offline,
         )
 
-    def wif(self, is_private: bool = False, account_id: int = 0) -> str | list[str] | None:
-        """Return Wallet Import Format string for master key."""
-        if not self.multisig or not self.cosigner:
-            if is_private and self.main_key:
-                if is_wallet_key(self.main_key):
-                    return self.main_key.wif
-                return None
-            else:
-                # For non-multisig, use main_key directly
-                if is_wallet_key(self.main_key):
-                    k = self.main_key.key()
-                    if is_hdkey(k):
-                        return k.wif(
-                            is_private=is_private,
-                            witness_type=self.witness_type,
-                            multisig=self.multisig,
-                        )
-                return None
+    def wif(self, is_private: bool = False, account_id: int = 0) -> str | None:
+        """Return Wallet Import Format string for master key.
+
+        For multisig wallets, use :meth:`wif_multisig` instead.
+        """
+        if is_private and self.main_key:
+            if is_wallet_key(self.main_key):
+                return self.main_key.wif
+            return None
         else:
-            wiflist = []
-            for cs in self.cosigner:
-                wiflist.append(cs.wif(is_private=is_private))
-            return wiflist
+            # For non-multisig, use main_key directly
+            if is_wallet_key(self.main_key):
+                k = self.main_key.key()
+                if k is not None:
+                    return k.wif(
+                        is_private=is_private,
+                        witness_type=self.witness_type,
+                        multisig=self.multisig,
+                    )
+            return None
+
+    def wif_multisig(self, is_private: bool = False) -> list[str]:
+        """Return WIF strings for all cosigners of a multisig wallet."""
+        wiflist: list[str] = []
+        for cs in self.cosigner:
+            w = cs.wif(is_private=is_private)
+            if w is not None:
+                wiflist.append(w)
+        return wiflist
 
     async def public_master(
         self, account_id: int | None = None, name: str | None = None, as_private: bool = False, network: str | None = None
