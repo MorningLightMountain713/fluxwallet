@@ -29,6 +29,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from fluxwallet.config import DEFAULT_WALLET_FILE
+from fluxwallet.services import Service
 from fluxwallet.type_guards import is_hdkey, is_wallet_key
 from fluxwallet.wallet import Wallet, WalletError
 from fluxwallet.wallet.core import _get_store
@@ -991,6 +992,13 @@ async def _get_z_address(wallet_name: str) -> str:
     return addrs[0].address
 
 
+async def _broadcast_raw_tx(raw_tx: bytes) -> str:
+    """Broadcast a raw transaction and return the txid."""
+    srv = Service(network="flux")
+    result = await srv.sendrawtransaction(raw_tx.hex())
+    return result.get("txid", raw_tx.hex()[:64])
+
+
 async def _new_z_address(wallet_name: str) -> tuple[str, int]:
     """Generate the next diversified receive z-address."""
     w = await Wallet.open(wallet_name)
@@ -1220,11 +1228,7 @@ async def shielded_shield(
             raw_tx = await sw.shield(transparent_inputs, amount, fee=fee)
 
         with console.status("Broadcasting..."):
-            from fluxwallet.services import Service
-
-            srv = Service(network="flux")
-            result = await srv.sendrawtransaction(raw_tx.hex())
-            txid = result.get("txid", raw_tx.hex()[:64])
+            txid = await _broadcast_raw_tx(raw_tx)
 
         console.print(
             Panel(
@@ -1279,11 +1283,7 @@ async def shielded_send(
             raw_tx = await sw.send(dest, amount, fee=fee, memo=memo.encode())
 
         with console.status("Broadcasting..."):
-            from fluxwallet.services import Service
-
-            srv = Service(network="flux")
-            result = await srv.sendrawtransaction(raw_tx.hex())
-            txid = result.get("txid", raw_tx.hex()[:64])
+            txid = await _broadcast_raw_tx(raw_tx)
 
         console.print(
             Panel(
@@ -1330,11 +1330,7 @@ async def shielded_deshield(
             raw_tx = await sw.deshield(address, amount, fee=fee)
 
         with console.status("Broadcasting..."):
-            from fluxwallet.services import Service
-
-            srv = Service(network="flux")
-            result = await srv.sendrawtransaction(raw_tx.hex())
-            txid = result.get("txid", raw_tx.hex()[:64])
+            txid = await _broadcast_raw_tx(raw_tx)
 
         console.print(
             Panel(
