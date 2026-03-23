@@ -410,7 +410,7 @@ async def key_list(
                 shown += 1
                 continue
             key_type = "change" if k.change else "receive"
-            if k.depth and k.depth < 4:
+            if k.depth is not None and k.depth < 4:
                 key_type = "master" if k.depth == 0 else "account"
             table.add_row(
                 str(k.path) if k.path else "",
