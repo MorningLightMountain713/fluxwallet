@@ -2,24 +2,16 @@ from __future__ import annotations
 
 import httpx
 
-from fluxwallet.sapling import SHIELDED_AVAILABLE
+from fluxwallet.sapling import require_sapling
 from fluxwallet.sapling.keys import SaplingIncomingViewingKey
 from fluxwallet.sapling.notes import SaplingNote
-
-
-def _require_sapling() -> None:
-    if not SHIELDED_AVAILABLE:
-        raise RuntimeError(
-            "fluxwallet_sapling is not installed. "
-            "Install it with: pip install fluxwallet-sapling"
-        )
 
 
 class SaplingScanner:
     """Fetches Sapling data from the explorer and trial-decrypts locally."""
 
     def __init__(self, explorer_url: str, ivk: SaplingIncomingViewingKey) -> None:
-        _require_sapling()
+        require_sapling()
         self._explorer_url = explorer_url.rstrip("/")
         self._ivk = ivk
 

@@ -1,18 +1,6 @@
 from __future__ import annotations
 
-from fluxwallet.sapling import SHIELDED_AVAILABLE
-
-if SHIELDED_AVAILABLE:
-    import fluxwallet_sapling as _sapling  # type: ignore[unresolved-import]
-
-
-def _require_sapling() -> None:
-    """Raise if the Rust extension is not installed."""
-    if not SHIELDED_AVAILABLE:
-        raise RuntimeError(
-            "fluxwallet_sapling is not installed. "
-            "Install it with: pip install fluxwallet-sapling"
-        )
+from fluxwallet.sapling import fluxwallet_sapling, require_sapling
 
 
 class SaplingSpendingKey:
@@ -26,8 +14,8 @@ class SaplingSpendingKey:
         account: int = 0,
     ) -> SaplingSpendingKey:
         """Derive from BIP39 seed bytes."""
-        _require_sapling()
-        result = _sapling.sapling_key_from_seed(seed, coin_type, account)
+        require_sapling()
+        result = fluxwallet_sapling.sapling_key_from_seed(seed, coin_type, account)
         return cls(
             result["spending_key"],
             result["full_viewing_key"],
@@ -68,14 +56,14 @@ class SaplingFullViewingKey:
 
     def incoming_viewing_key(self) -> SaplingIncomingViewingKey:
         """Derive the incoming viewing key."""
-        _require_sapling()
-        ivk_bytes = _sapling.derive_ivk(self._fvk)
+        require_sapling()
+        ivk_bytes = fluxwallet_sapling.derive_ivk(self._fvk)
         return SaplingIncomingViewingKey(ivk_bytes)
 
     def derive_address(self, diversifier_index: int = 0) -> SaplingPaymentAddress:
         """Derive a payment address at the given diversifier index."""
-        _require_sapling()
-        addr_bytes = _sapling.derive_address(self._fvk, diversifier_index)
+        require_sapling()
+        addr_bytes = fluxwallet_sapling.derive_address(self._fvk, diversifier_index)
         return SaplingPaymentAddress(addr_bytes)
 
     def raw_bytes(self) -> bytes:
@@ -104,8 +92,8 @@ class SaplingIncomingViewingKey:
         Returns a dict with note fields (value, rcm, address, nullifier)
         on success, or None if the note is not ours.
         """
-        _require_sapling()
-        return _sapling.try_sapling_note_decryption(
+        require_sapling()
+        return fluxwallet_sapling.try_sapling_note_decryption(
             self._ivk, cmu, epk, enc_ciphertext, height
         )
 

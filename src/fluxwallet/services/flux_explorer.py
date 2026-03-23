@@ -136,8 +136,9 @@ class FluxExplorerClient:
             self.network = network
         self.base_url = base_url.rstrip("/")
         parsed = yarl.URL(self.base_url)
-        if parsed.scheme != "https":
-            raise ValueError(f"FluxExplorerClient requires HTTPS, got: {self.base_url}")
+        # Private/dev deployments (e.g. squidward) may use plain HTTP on a LAN.
+        if parsed.scheme not in ("http", "https"):
+            raise ValueError(f"FluxExplorerClient requires HTTP(S), got: {self.base_url}")
         self.provider = PROVIDERNAME
         self.units = denominator
         self.timeout = timeout

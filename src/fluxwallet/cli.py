@@ -16,7 +16,10 @@ import io
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from pathlib import Path
-from typing import Annotated, TypeVar
+from typing import TYPE_CHECKING, Annotated, TypeVar
+
+if TYPE_CHECKING:
+    from fluxwallet.sapling.keys import SaplingSpendingKey
 
 import qrcode
 import typer
@@ -807,6 +810,24 @@ async def db_migrate(
 # ---------------------------------------------------------------------------
 
 
+FLUX_EXPLORER_URL = "http://178.79.183.164:42067"
+FLUX_COIN_TYPE = 19167
+
+
+def _derive_sapling_key(mnemonic: str) -> SaplingSpendingKey:
+    """Derive a Sapling spending key from a BIP39 mnemonic.
+
+    Sapling uses its own derivation path from the BIP39 seed,
+    separate from the HD wallet key tree. The wallet doesn't
+    store the raw seed, so the mnemonic must be provided.
+    """
+    from fluxwallet.mnemonic import Mnemonic
+    from fluxwallet.sapling.keys import SaplingSpendingKey
+
+    seed = Mnemonic().to_seed(mnemonic)
+    return SaplingSpendingKey.from_seed(seed, coin_type=FLUX_COIN_TYPE)
+
+
 @shielded_app.command("address")
 @async_command
 async def shielded_address(
@@ -817,43 +838,93 @@ async def shielded_address(
 
     if not SHIELDED_AVAILABLE:
         _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        return
 
-    from fluxwallet.sapling.keys import SaplingSpendingKey
-    from fluxwallet.wallet import Wallet
+    try:
+        await Wallet.open(wallet)
+        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
+        sk = _derive_sapling_key(mnemonic)
+        z_address = sk.default_address()
 
-    w = await Wallet.open(wallet)
-    # Derive Sapling key from the wallet's master seed
-    # For now, use a placeholder — real impl needs the seed from the wallet
-    console.print("[yellow]Shielded address derivation requires wallet seed access (not yet integrated)[/yellow]")
+        console.print(Panel(
+            f"[bold]Wallet:[/bold]    {wallet}\n"
+            f"[bold]z-address:[/bold] {z_address}",
+            title="Shielded Address",
+        ))
+    except Exception as e:
+        _handle_error(e)
 
 
 @shielded_app.command("balance")
 @async_command
 async def shielded_balance(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    explorer: Annotated[str, typer.Option("--explorer", help="Explorer API URL")] = FLUX_EXPLORER_URL,
 ) -> None:
     """Show shielded balance for this wallet."""
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
         _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        return
 
-    console.print("[yellow]Shielded balance not yet available (requires sync)[/yellow]")
+    from fluxwallet.sapling.wallet import ShieldedWallet
+    from fluxwallet.values import Value
+
+    try:
+        await Wallet.open(wallet)
+        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
+        sk = _derive_sapling_key(mnemonic)
+        sw = ShieldedWallet(sk, explorer)
+
+        balance_sat = sw.balance()
+        balance_str = Value.from_satoshi(balance_sat, network="flux").format_unit()
+
+        console.print(Panel(
+            f"[bold]Wallet:[/bold]  {wallet}\n"
+            f"[bold]Balance:[/bold] {balance_str}\n"
+            f"[bold]Notes:[/bold]   {len(sw.unspent_notes())} unspent\n"
+            f"[bold]Synced:[/bold]  block {sw.last_scanned_height}",
+            title="Shielded Balance",
+        ))
+    except Exception as e:
+        _handle_error(e)
 
 
 @shielded_app.command("sync")
 @async_command
 async def shielded_sync(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    from_height: Annotated[int | None, typer.Option("--from", help="Start scanning from this block height")] = None,
+    up_to: Annotated[int, typer.Option("--up-to", help="Scan up to this block height")],
+    explorer: Annotated[str, typer.Option("--explorer", help="Explorer API URL")] = FLUX_EXPLORER_URL,
 ) -> None:
     """Scan the blockchain for shielded notes belonging to this wallet."""
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
         _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        return
 
-    console.print("[yellow]Shielded sync not yet available[/yellow]")
+    from fluxwallet.sapling.wallet import ShieldedWallet
+
+    try:
+        await Wallet.open(wallet)
+        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
+        sk = _derive_sapling_key(mnemonic)
+        sw = ShieldedWallet(sk, explorer)
+
+        with console.status("Scanning shielded transactions..."):
+            new_count = await sw.sync(up_to_height=up_to)
+
+        console.print(Panel(
+            f"[bold]Wallet:[/bold]     {wallet}\n"
+            f"[bold]New notes:[/bold]  {new_count}\n"
+            f"[bold]Total:[/bold]      {len(sw.unspent_notes())} unspent\n"
+            f"[bold]Scanned to:[/bold] block {sw.last_scanned_height}",
+            title="Shielded Sync Complete",
+        ))
+    except Exception as e:
+        _handle_error(e)
 
 
 @shielded_app.command("shield")
@@ -862,14 +933,36 @@ async def shielded_shield(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     amount: Annotated[int, typer.Argument(help="Amount in satoshis to shield")],
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
+    explorer: Annotated[str, typer.Option("--explorer", help="Explorer API URL")] = FLUX_EXPLORER_URL,
 ) -> None:
     """Shield transparent funds (t->z transaction)."""
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
         _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        return
 
-    console.print("[yellow]Shielding not yet available (requires proof generation params)[/yellow]")
+    from fluxwallet.sapling.wallet import ShieldedWallet
+    from fluxwallet.values import Value
+
+    try:
+        await Wallet.open(wallet)
+        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
+        sk = _derive_sapling_key(mnemonic)
+        sw = ShieldedWallet(sk, explorer)
+
+        amt_str = Value.from_satoshi(amount, network="flux").format_unit()
+        typer.confirm(f"Shield {amt_str} (fee: {fee} sat)?", abort=True)
+
+        with console.status("Building shielding transaction..."):
+            raw_tx = await sw.shield(amount, fee=fee)
+
+        console.print(Panel(
+            f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
+            title="Shielding Transaction Created",
+        ))
+    except Exception as e:
+        _handle_error(e)
 
 
 @shielded_app.command("send")
@@ -880,14 +973,38 @@ async def shielded_send(
     amount: Annotated[int, typer.Argument(help="Amount in satoshis")],
     memo: Annotated[str, typer.Option("--memo", help="Encrypted memo (max 512 bytes)")] = "",
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
+    explorer: Annotated[str, typer.Option("--explorer", help="Explorer API URL")] = FLUX_EXPLORER_URL,
 ) -> None:
     """Send shielded funds (z->z transaction)."""
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
         _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        return
 
-    console.print("[yellow]Shielded send not yet available (requires proof generation params)[/yellow]")
+    from fluxwallet.sapling.keys import SaplingPaymentAddress
+    from fluxwallet.sapling.wallet import ShieldedWallet
+    from fluxwallet.values import Value
+
+    try:
+        await Wallet.open(wallet)
+        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
+        sk = _derive_sapling_key(mnemonic)
+        sw = ShieldedWallet(sk, explorer)
+
+        dest = SaplingPaymentAddress(bytes.fromhex(address))
+        amt_str = Value.from_satoshi(amount, network="flux").format_unit()
+        typer.confirm(f"Send {amt_str} to {address[:16]}...?", abort=True)
+
+        with console.status("Building shielded transaction..."):
+            raw_tx = await sw.send(dest, amount, fee=fee, memo=memo.encode())
+
+        console.print(Panel(
+            f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
+            title="Shielded Transaction Created",
+        ))
+    except Exception as e:
+        _handle_error(e)
 
 
 @shielded_app.command("deshield")
@@ -897,14 +1014,36 @@ async def shielded_deshield(
     address: Annotated[str, typer.Argument(help="Destination t-address")],
     amount: Annotated[int, typer.Argument(help="Amount in satoshis")],
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
+    explorer: Annotated[str, typer.Option("--explorer", help="Explorer API URL")] = FLUX_EXPLORER_URL,
 ) -> None:
     """Deshield funds to a transparent address (z->t transaction)."""
     from fluxwallet.sapling import SHIELDED_AVAILABLE
 
     if not SHIELDED_AVAILABLE:
         _handle_error(Exception("Shielded support not installed. Install fluxwallet-sapling."))
+        return
 
-    console.print("[yellow]Deshielding not yet available (requires proof generation params)[/yellow]")
+    from fluxwallet.sapling.wallet import ShieldedWallet
+    from fluxwallet.values import Value
+
+    try:
+        await Wallet.open(wallet)
+        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
+        sk = _derive_sapling_key(mnemonic)
+        sw = ShieldedWallet(sk, explorer)
+
+        amt_str = Value.from_satoshi(amount, network="flux").format_unit()
+        typer.confirm(f"Deshield {amt_str} to {address}?", abort=True)
+
+        with console.status("Building deshielding transaction..."):
+            raw_tx = await sw.deshield(address, amount, fee=fee)
+
+        console.print(Panel(
+            f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
+            title="Deshielding Transaction Created",
+        ))
+    except Exception as e:
+        _handle_error(e)
 
 
 # ---------------------------------------------------------------------------

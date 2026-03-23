@@ -2,18 +2,7 @@ from __future__ import annotations
 
 import httpx
 
-from fluxwallet.sapling import SHIELDED_AVAILABLE
-
-if SHIELDED_AVAILABLE:
-    import fluxwallet_sapling as _sapling  # type: ignore[unresolved-import]
-
-
-def _require_sapling() -> None:
-    if not SHIELDED_AVAILABLE:
-        raise RuntimeError(
-            "fluxwallet_sapling is not installed. "
-            "Install it with: pip install fluxwallet-sapling"
-        )
+from fluxwallet.sapling import fluxwallet_sapling, require_sapling
 
 
 class SaplingTree:
@@ -24,8 +13,8 @@ class SaplingTree:
     """
 
     def __init__(self) -> None:
-        _require_sapling()
-        self._tree_bytes: bytes = _sapling.empty_sapling_tree()
+        require_sapling()
+        self._tree_bytes: bytes = fluxwallet_sapling.empty_sapling_tree()
         self._size: int = 0
 
     def add_commitment(self, cmu: bytes) -> int:
@@ -33,27 +22,27 @@ class SaplingTree:
 
         Returns the position (leaf index) of the added commitment.
         """
-        self._tree_bytes = _sapling.add_commitment(self._tree_bytes, cmu)
+        self._tree_bytes = fluxwallet_sapling.add_commitment(self._tree_bytes, cmu)
         pos = self._size
         self._size += 1
         return pos
 
     def root(self) -> bytes:
         """Return the current Merkle root of the tree."""
-        _require_sapling()
-        return _sapling.tree_root(self._tree_bytes)
+        require_sapling()
+        return fluxwallet_sapling.tree_root(self._tree_bytes)
 
     def witness(self, position: int) -> bytes:
         """Return the authentication path (witness) for a leaf at position.
 
         The witness is required to prove membership when spending a note.
         """
-        _require_sapling()
+        require_sapling()
         if position < 0 or position >= self._size:
             raise ValueError(
                 f"Position {position} out of range [0, {self._size})"
             )
-        return _sapling.tree_witness(self._tree_bytes, position)
+        return fluxwallet_sapling.witness_at_position(self._tree_bytes, position)
 
     @property
     def size(self) -> int:

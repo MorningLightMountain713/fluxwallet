@@ -9,5 +9,16 @@
     "priority": 10,
     "denominator": 100000000,
     "network_overrides": null
+  },
+  "flux_explorer": {
+    "provider": "flux_explorer",
+    "network": "flux",
+    "client_class": "FluxExplorerClient",
+    "provider_coin_id": "",
+    "url": "http://178.79.183.164:42067",
+    "api_key": "",
+    "priority": 20,
+    "denominator": 100000000,
+    "network_overrides": null
   }
 }

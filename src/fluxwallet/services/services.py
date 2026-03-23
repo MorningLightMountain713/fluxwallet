@@ -195,8 +195,8 @@ class Service(metaclass=SingletonNetwork):
             url = pdef.get("url", "")
             if url:
                 parsed = yarl.URL(url)
-                if parsed.scheme and parsed.scheme != "https":
-                    _logger.warning("Skipping provider %s: non-HTTPS URL (%s)", pname, url)
+                if parsed.scheme and parsed.scheme not in ("http", "https"):
+                    _logger.warning("Skipping provider %s: unsupported scheme (%s)", pname, url)
                     del self.providers_defined[pname]
 
         provider_list = list(

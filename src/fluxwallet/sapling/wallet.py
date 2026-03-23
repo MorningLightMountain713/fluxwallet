@@ -1,18 +1,17 @@
 from __future__ import annotations
 
-from fluxwallet.sapling import SHIELDED_AVAILABLE
+from fluxwallet.sapling import fluxwallet_sapling, require_sapling
 from fluxwallet.sapling.keys import SaplingPaymentAddress, SaplingSpendingKey
 from fluxwallet.sapling.notes import SaplingNote
 from fluxwallet.sapling.scanner import SaplingScanner
 from fluxwallet.sapling.tree import SaplingTree
 
 
-def _require_sapling() -> None:
-    if not SHIELDED_AVAILABLE:
-        raise RuntimeError(
-            "fluxwallet_sapling is not installed. "
-            "Install it with: pip install fluxwallet-sapling"
-        )
+def _ensure_params_loaded() -> None:
+    """Load Sapling proving parameters if not already loaded."""
+    require_sapling()
+    if not fluxwallet_sapling.params_loaded():
+        fluxwallet_sapling.load_sapling_params()
 
 
 class ShieldedWallet:
@@ -27,7 +26,7 @@ class ShieldedWallet:
         spending_key: SaplingSpendingKey,
         explorer_url: str,
     ) -> None:
-        _require_sapling()
+        require_sapling()
         self._spending_key = spending_key
         self._explorer_url = explorer_url.rstrip("/")
         self._notes: list[SaplingNote] = []
@@ -90,6 +89,42 @@ class ShieldedWallet:
         """The last block height that was scanned."""
         return self._last_scanned_height
 
+    def _select_notes(self, amount_needed: int) -> list[SaplingNote]:
+        """Pick unspent notes whose total value covers the required amount.
+
+        Uses largest-first selection to minimise the number of spends.
+        """
+        available = sorted(self.unspent_notes(), key=lambda n: n.value, reverse=True)
+        selected: list[SaplingNote] = []
+        total = 0
+        for note in available:
+            selected.append(note)
+            total += note.value
+            if total >= amount_needed:
+                return selected
+        raise ValueError(
+            f"Insufficient shielded balance: need {amount_needed}, "
+            f"have {total}"
+        )
+
+    def _build_spend_dicts(
+        self,
+        notes: list[SaplingNote],
+    ) -> list[dict[str, bytes | int]]:
+        """Build the spend input dicts that the Rust builder expects."""
+        fvk_bytes = self._spending_key.full_viewing_key().raw_bytes()
+        spend_dicts: list[dict[str, bytes | int]] = []
+        for note in notes:
+            witness_bytes = self._tree.witness(note.position)
+            spend_dicts.append({
+                "fvk_bytes": fvk_bytes,
+                "note_value": note.value,
+                "rcm_bytes": note.rcm,
+                "address_bytes": note.address,
+                "witness_bytes": witness_bytes,
+            })
+        return spend_dicts
+
     async def shield(
         self,
         value: int,
@@ -99,9 +134,12 @@ class ShieldedWallet:
 
         Returns raw transaction bytes.
         """
+        # Shielding moves transparent funds into a shielded note.
+        # That requires a transparent input (UTXO), which this wallet
+        # does not manage yet.
         raise NotImplementedError(
-            "Shielding transactions require proof generation, "
-            "which is not yet implemented."
+            "Shielding (t->z) requires transparent UTXO selection and "
+            "signing, which is not yet wired into ShieldedWallet."
         )
 
     async def send(
@@ -113,12 +151,45 @@ class ShieldedWallet:
     ) -> bytes:
         """Create z->z shielded transaction.
 
-        Returns raw transaction bytes.
+        Selects unspent notes, builds witnesses, generates proofs via the
+        Rust crate, and returns the raw serialized transaction bytes.
         """
-        raise NotImplementedError(
-            "Shielded send requires proof generation, "
-            "which is not yet implemented."
+        _ensure_params_loaded()
+
+        total_needed = value + fee
+        selected = self._select_notes(total_needed)
+
+        anchor = self._tree.root()
+        spend_dicts = self._build_spend_dicts(selected)
+
+        # Primary output: send to recipient
+        outputs: list[dict[str, bytes | int]] = [
+            {
+                "address_bytes": to_address.to_bytes(),
+                "value": value,
+                "memo": memo,
+            },
+        ]
+
+        # Change output: return surplus to our own default address
+        input_total = sum(n.value for n in selected)
+        change = input_total - total_needed
+        if change > 0:
+            outputs.append({
+                "address_bytes": self._spending_key.default_address().to_bytes(),
+                "value": change,
+                "memo": b"",
+            })
+
+        result = fluxwallet_sapling.build_shielded_transaction(
+            spending_key_bytes=self._spending_key.raw_bytes(),
+            spends=spend_dicts,
+            outputs=outputs,
+            anchor_bytes=anchor,
+            fee=fee,
         )
+
+        return bytes(result["raw_tx"])
 
     async def deshield(
         self,
@@ -130,7 +201,10 @@ class ShieldedWallet:
 
         Returns raw transaction bytes.
         """
+        # Deshielding moves shielded funds to a transparent address.
+        # The Rust builder currently only handles Sapling-to-Sapling;
+        # transparent outputs need additional wiring.
         raise NotImplementedError(
-            "Deshielding transactions require proof generation, "
-            "which is not yet implemented."
+            "Deshielding (z->t) requires transparent output support "
+            "in the Rust transaction builder, which is not yet wired."
         )
