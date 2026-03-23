@@ -47,6 +47,7 @@ from fluxwallet.transactions import (
     TransactionProtocol,
     get_unlocking_script_type,
 )
+from fluxwallet.type_guards import is_hdkey, is_network, is_transaction_mixin, is_wallet_key
 from fluxwallet.values import Value, value_to_satoshi
 from fluxwallet.wallet import WalletTransaction
 from fluxwallet.wallet.errors import WalletError
@@ -235,7 +236,7 @@ class Wallet:
         key_depth = 1 if not key_path else len(key_path) - 1
 
         base_path = "m"
-        if isinstance(key, HDKey) and hasattr(key, "depth"):
+        if is_hdkey(key) and hasattr(key, "depth"):
             if key.depth is None:
                 key.depth = key_depth
             key_depth_val: int = key.depth if key.depth is not None else 0
@@ -416,7 +417,7 @@ class Wallet:
                 raise WalletError(
                     "Number of keys required to sign is greater then number of keys provided"
                 )
-            keys_iter: list[str | bytes | int | HDKey | WalletKey | None] = list(keys)
+            keys_iter: list[str | bytes | int | HDKey | WalletKey | None] = [k for k in keys]
         elif not isinstance(keys, list):
             keys_iter = [keys]
         else:
@@ -429,10 +430,10 @@ class Wallet:
 
         hdkey_list: list[HDKey | Address] = []
         if sort_keys:
-            keys_iter.sort(key=lambda x: ("0" if isinstance(x, HDKey) else "1"))
+            keys_iter.sort(key=lambda x: ("0" if is_hdkey(x) else "1"))
 
         for key in keys_iter:
-            if isinstance(key, HDKey):
+            if is_hdkey(key):
                 if network and network != key.network.name:
                     raise WalletError(
                         "Network from key (%s) is different then specified network (%s)"
@@ -452,9 +453,9 @@ class Wallet:
                     )
                 else:
                     try:
-                        if isinstance(key, WalletKey):
+                        if is_wallet_key(key):
                             k_result = key.key()
-                            key = k_result if isinstance(k_result, HDKey) else HDKey(key.wif) if key.wif else None
+                            key = k_result if is_hdkey(k_result) else HDKey(key.wif) if key.wif else None
                         else:
                             key = HDKey(key, password=password, network=network)
                     except BKeyError:
@@ -464,8 +465,8 @@ class Wallet:
                         except Exception:
                             raise WalletError("Invalid key or address: %s" % key)
                     if network is None and isinstance(key, (HDKey, Address)):
-                        network = key.network.name if isinstance(key.network, Network) else str(key.network)
-                    if witness_type is None and isinstance(key, HDKey):
+                        network = key.network.name if is_network(key.network) else str(key.network)
+                    if witness_type is None and is_hdkey(key):
                         witness_type = key.witness_type
             if isinstance(key, (HDKey, Address)):
                 hdkey_list.append(key)
@@ -528,7 +529,7 @@ class Wallet:
         if multisig:
             if sort_keys:
                 hdkey_list.sort(key=lambda x: x.public_byte)
-            cos_prv_lst = [hdkey_list.index(cw) for cw in hdkey_list if isinstance(cw, HDKey) and cw.is_private]
+            cos_prv_lst = [hdkey_list.index(cw) for cw in hdkey_list if is_hdkey(cw) and cw.is_private]
             if cosigner_id is None:
                 if not cos_prv_lst:
                     raise WalletError(
@@ -542,7 +543,7 @@ class Wallet:
                     )
                 cosigner_id = 0 if not cos_prv_lst else cos_prv_lst[0]
             cos_key = hdkey_list[cosigner_id]
-            if isinstance(cos_key, HDKey) and cos_key.key_type == "single":
+            if is_hdkey(cos_key) and cos_key.key_type == "single":
                 main_key_path = "m"
 
         hdpm = await cls._create(
@@ -568,7 +569,7 @@ class Wallet:
             wlt_cos_id = 0
             for cokey in hdkey_list:
                 if hdpm.network.name != cokey.network.name:
-                    cokey_label = cokey.wif(is_private=False) if isinstance(cokey, HDKey) else str(cokey)
+                    cokey_label = cokey.wif(is_private=False) if is_hdkey(cokey) else str(cokey)
                     raise WalletError(
                         "Network for key %s (%s) is different then network specified: %s/%s"
                         % (
@@ -581,7 +582,7 @@ class Wallet:
                 scheme = "bip32"
                 wn = name + "-cosigner-%d" % wlt_cos_id
                 c_key_path = key_path
-                if isinstance(cokey, HDKey) and cokey.key_type == "single":
+                if is_hdkey(cokey) and cokey.key_type == "single":
                     scheme = "single"
                     c_key_path = ["m"]
                 w = await cls._create(
@@ -815,7 +816,7 @@ class Wallet:
 
         if self._default_account_id is None:
             self._default_account_id = 0
-            if self.main_key and isinstance(self.main_key, WalletKey):
+            if self.main_key and is_wallet_key(self.main_key):
                 self._default_account_id = self.main_key.account_id
 
         _logger.info("Opening wallet '%s'" % self.name)
@@ -835,7 +836,7 @@ class Wallet:
         self.cosigner = await self.get_cosigner()
 
     async def default_network_set(self, network: str | Network) -> None:
-        if not isinstance(network, Network):
+        if not is_network(network):
             network = Network(network)
         self.network = network
         store = await _get_store()
@@ -858,9 +859,9 @@ class Wallet:
         """
 
         network, account_id, _ = await self._get_account_defaults()
-        if not isinstance(hdkey, HDKey):
+        if not is_hdkey(hdkey):
             hdkey = HDKey(hdkey)
-        if not isinstance(self.main_key, WalletKey):
+        if not is_wallet_key(self.main_key):
             raise WalletError(
                 "Main wallet key is not an WalletKey instance. Type %s"
                 % type(self.main_key)
@@ -877,7 +878,7 @@ class Wallet:
             and self.main_key.depth != 4
         ) or self.main_key.key_type != "bip32":
             raise WalletError("Current main key is not a valid BIP32 public master key")
-        main_key_nw = self.main_key.network.name if isinstance(self.main_key.network, Network) else str(self.main_key.network)
+        main_key_nw = self.main_key.network.name if is_network(self.main_key.network) else str(self.main_key.network)
         if not (self.network.name == main_key_nw == hdkey.network.name):
             raise WalletError(
                 "Network of Wallet class, main account key and the imported private key must use "
@@ -1003,7 +1004,7 @@ class Wallet:
                 return await self.import_master_key(hdkey, name)
 
             if key_type is None:
-                if isinstance(hdkey, HDKey):
+                if is_hdkey(hdkey):
                     hdkey.key_type = "single"
                 key_type = "single"
 
@@ -1017,7 +1018,7 @@ class Wallet:
                     network_name=network,
                 )
                 key_exists = any(
-                    k.private == (hdkey.private_byte if isinstance(hdkey, HDKey) else None)
+                    k.private == (hdkey.private_byte if is_hdkey(hdkey) else None)
                     for k in existing_keys if k.private
                 )
 
@@ -1054,18 +1055,18 @@ class Wallet:
             await _save_store()
 
             self._key_objects.update({mk.key_id: mk})
-            if isinstance(self.main_key, WalletKey) and mk.key_id == self.main_key.key_id:
+            if is_wallet_key(self.main_key) and mk.key_id == self.main_key.key_id:
                 self.main_key = mk
             return mk
         else:
-            if not isinstance(hdkey, HDKey):
+            if not is_hdkey(hdkey):
                 raise WalletError("Cannot import Address as private key in multisig wallet")
             account_key = hdkey.public_master(
                 witness_type=self.witness_type, multisig=True
             ).wif()
             for w in self.cosigner:
-                mk_r = w.main_key.key() if isinstance(w.main_key, WalletKey) else None
-                if isinstance(mk_r, HDKey) and mk_r.wif_public() == account_key:
+                mk_r = w.main_key.key() if is_wallet_key(w.main_key) else None
+                if is_hdkey(mk_r) and mk_r.wif_public() == account_key:
                     _logger.debug(
                         "Import new private cosigner key in this multisig wallet: %s"
                         % account_key
@@ -1110,7 +1111,7 @@ class Wallet:
                     break
         cos_id = self.cosigner_id if self.cosigner_id is not None else 0
         cos_main = self.cosigner[cos_id].main_key
-        cos_depth = cos_main.depth if isinstance(cos_main, WalletKey) else 0
+        cos_depth = cos_main.depth if is_wallet_key(cos_main) else 0
         depth = (
             cos_depth + len(path.split("/")) - 1
         )
@@ -1167,7 +1168,7 @@ class Wallet:
         """
 
         if self.scheme == "single":
-            if not isinstance(self.main_key, WalletKey):
+            if not is_wallet_key(self.main_key):
                 raise WalletError("Main key not available")
             return self.main_key
 
@@ -1910,7 +1911,7 @@ class Wallet:
             nk = None
             parent_id = topkey.key_id
             ck_result = topkey.key()
-            if not isinstance(ck_result, HDKey):
+            if not is_hdkey(ck_result):
                 raise WalletError("Cannot derive child keys from non-HDKey")
             ck: HDKey = ck_result
             newpath = topkey.path
@@ -2231,7 +2232,7 @@ class Wallet:
         if sk:
             if sk.id in self._key_objects:
                 cached = self._key_objects[sk.id]
-                if isinstance(cached, WalletKey):
+                if is_wallet_key(cached):
                     return cached
             wallet_key = WalletKey(sk)
             self._key_objects.update({sk.id: wallet_key})
@@ -2452,7 +2453,7 @@ class Wallet:
         for kb in key_balance_list:
             if kb["id"] in self._key_objects:
                 obj = self._key_objects[kb["id"]]
-                if isinstance(obj, WalletKey):
+                if is_wallet_key(obj):
                     obj._balance = int(kb["balance"])
             sk = store.get_key(key_id=kb["id"])
             if sk:
@@ -2799,7 +2800,7 @@ class Wallet:
         await _save_store()
 
     async def create_and_store_wallet_tx(
-        self, tx: TransactionProtocol, addresslist: list[str]
+        self, tx: TransactionMixin, addresslist: list[str]
     ) -> set[tuple[str, int]]:
         wt = WalletTransaction(self, tx, addresslist=addresslist)
         await wt.store()
@@ -2986,9 +2987,10 @@ class Wallet:
                     if tx.txid not in self.processed_txids:
                         self.processed_txids.add(tx.txid)
 
-                        wallet_txs.append(
-                            WalletTransaction(self, tx, addresslist=addresslist)
-                        )
+                        if is_transaction_mixin(tx):
+                            wallet_txs.append(
+                                WalletTransaction(self, tx, addresslist=addresslist)
+                            )
 
                 utxos, tx_ids = await self.store_transactions(wallet_txs)
                 utxo_set.update(utxos)
@@ -3180,7 +3182,7 @@ class Wallet:
 
             if t.outgoing_tx:
                 tx_obj = t.tx
-                tx_fee = tx_obj.fee if isinstance(tx_obj, TransactionMixin) else 0
+                tx_fee = tx_obj.fee if is_transaction_mixin(tx_obj) else 0
                 cumulative_value -= (tx_fee or 0)
 
             for tei in te:
@@ -3222,14 +3224,14 @@ class Wallet:
                     return tx.txid.hex()
         return None
 
-    async def _objects_by_key_id(self, key_id: int) -> tuple[list[Key | HDKey | bytes | str], StoredKey]:
+    async def _objects_by_key_id(self, key_id: int) -> tuple[list[HDKey | Key | bytes | str], StoredKey]:
         store = await _get_store()
         key = store.get_key(key_id=key_id)
 
         if not key:
             raise WalletError("Key '%s' not found in this wallet" % key_id)
         if key.key_type == "multisig":
-            inp_keys = []
+            inp_keys: list[HDKey | Key | bytes | str] = []
             for child_id, child_order in key.multisig_children:
                 child_key = store.get_key(key_id=child_id)
                 if child_key and child_key.wif:
@@ -3516,7 +3518,7 @@ class Wallet:
                     output_n = inp.output_n
                     key_id = None
                     value = inp.value
-                    signatures: list[Signature | bytes | str] | None = inp.signatures
+                    signatures: list[Signature | bytes | str] | None = list(inp.signatures) if inp.signatures else None
                     unlocking_script = inp.unlocking_script
                     unlocking_script_unsigned = inp.unlocking_script_unsigned
                     unlocking_script_type = inp.script_type
@@ -3742,7 +3744,7 @@ class Wallet:
         self, t: TransactionProtocol | TransactionMixin | dict[str, object]
     ) -> WalletTransaction:
         """Import a Transaction into this wallet."""
-        if isinstance(t, TransactionMixin):
+        if is_transaction_mixin(t):
             rt = await self.transaction_create(
                 t.outputs,
                 t.inputs,
@@ -3772,7 +3774,7 @@ class Wallet:
                 rt.tx.vsize = rt.tx.size
             rt.tx.fee_per_kb = int(((rt.tx.fee or 0) / float(rt.tx.vsize or 1)) * 1000)
         elif isinstance(t, dict):
-            td: dict[str, object] = t
+            td: dict[str, object] = dict(t)
             input_arr = []
             t_inputs = td["inputs"]
             if not isinstance(t_inputs, list):
@@ -3780,7 +3782,7 @@ class Wallet:
             for i in t_inputs:
                 if not isinstance(i, dict):
                     continue
-                i_dict: dict[str, object] = i
+                i_dict: dict[str, object] = dict(i)
                 sigs_raw = i_dict["signatures"]
                 if not isinstance(sigs_raw, list):
                     raise WalletError("Invalid input dict: signatures must be a list")
@@ -3806,7 +3808,7 @@ class Wallet:
             for o in t_outputs:
                 if not isinstance(o, dict):
                     continue
-                o_dict: dict[str, object] = o
+                o_dict: dict[str, object] = dict(o)
                 o_value = o_dict["value"]
                 output_arr.append((o_dict["address"], int(o_value) if isinstance(o_value, (int, str)) else 0))
             td_fee = td.get("fee")
@@ -4059,14 +4061,14 @@ class Wallet:
         """Return Wallet Import Format string for master key."""
         if not self.multisig or not self.cosigner:
             if is_private and self.main_key:
-                if isinstance(self.main_key, WalletKey):
+                if is_wallet_key(self.main_key):
                     return self.main_key.wif
                 return None
             else:
                 # For non-multisig, use main_key directly
-                if isinstance(self.main_key, WalletKey):
+                if is_wallet_key(self.main_key):
                     k = self.main_key.key()
-                    if isinstance(k, HDKey):
+                    if is_hdkey(k):
                         return k.wif(
                             is_private=is_private,
                             witness_type=self.witness_type,
@@ -4083,7 +4085,7 @@ class Wallet:
         self, account_id: int | None = None, name: str | None = None, as_private: bool = False, network: str | None = None
     ) -> WalletKey | list[WalletKey]:
         """Return public master key(s) for this wallet."""
-        if self.main_key and isinstance(self.main_key, WalletKey) and self.main_key.key_type == "single":
+        if self.main_key and is_wallet_key(self.main_key) and self.main_key.key_type == "single":
             return self.main_key
         elif not self.cosigner:
             depth = -self.key_depth + self.depth_public_master
@@ -4147,10 +4149,10 @@ class Wallet:
                     "%5s %3s %-70s %-6s %-8s %s"
                     % (
                         cs.cosigner_id,
-                        cs.main_key.key_id if isinstance(cs.main_key, WalletKey) else "",
+                        cs.main_key.key_id if is_wallet_key(cs.main_key) else "",
                         cs.wif(is_private=False),
                         cs.scheme,
-                        "main" if isinstance(cs.main_key, WalletKey) and cs.main_key.is_private else "cosigner",
+                        "main" if is_wallet_key(cs.main_key) and cs.main_key.is_private else "cosigner",
                         "*" if cs.cosigner_id == self.cosigner_id else "",
                     )
                 )
@@ -4169,7 +4171,7 @@ class Wallet:
         balances = await self._balance_update()
         if detail > 1:
             for nw in await self.networks():
-                if not isinstance(nw, Network):
+                if not is_network(nw):
                     continue
                 print("\n- NETWORK: %s -" % nw.name)
                 print("- - Keys")
@@ -4223,7 +4225,7 @@ class Wallet:
                         for tx in txs:
                             if not isinstance(tx, dict):
                                 continue
-                            txd: dict[str, object] = tx
+                            txd: dict[str, object] = dict(tx)
                             spent = " "
                             address = txd["address"]
                             if not txd["address"]:
@@ -4256,7 +4258,7 @@ class Wallet:
                     na_balance["network"],
                     "(Account %s)" % na_balance["account_id"],
                     Value.from_satoshi(
-                        int(na_balance["balance"]), network=na_balance["network"]
+                        int(na_balance["balance"]), network=str(na_balance["network"])
                     ).format_unit(currency_repr="symbol"),
                 )
             )
@@ -4270,7 +4272,7 @@ class Wallet:
         keys = []
         transactions = []
         for netw in await self.networks():
-            if not isinstance(netw, Network):
+            if not is_network(netw):
                 continue
             for key in await self.keys(
                 network=netw.name, include_private=include_private, as_dict=True

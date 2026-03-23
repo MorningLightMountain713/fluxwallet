@@ -35,7 +35,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher as AESCipher
 from cryptography.hazmat.primitives.ciphers import algorithms, modes
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt as ScryptKDF
 
-from fluxwallet.config import TYPE_TEXT
+from fluxwallet.type_guards import is_bytes, is_str
 
 _logger: logging.Logger = logging.getLogger(__name__)
 
@@ -737,13 +737,13 @@ def to_bytes(string: str | bytes, unhexlify: bool = True) -> bytes:
         return b""
     if unhexlify:
         try:
-            if isinstance(string, bytes):
+            if is_bytes(string):
                 string = string.decode()
             s: bytes = bytes.fromhex(string)
             return s
         except (TypeError, ValueError):
             pass
-    if isinstance(string, bytes):
+    if is_bytes(string):
         return string
     else:
         return bytes(string, "utf8")
@@ -764,15 +764,13 @@ def to_hexstring(string: str | bytes) -> str:
     """
     if not string:
         return ""
-    if isinstance(string, str):
+    if is_str(string):
         try:
             bytes.fromhex(string)
             return string
         except (ValueError, TypeError):
             pass
-
-    if not isinstance(string, bytes):
-        string = bytes(string, "utf8")
+        return bytes(string, "utf8").hex()
     return string.hex()
 
 
@@ -786,12 +784,10 @@ def normalize_string(string: str | bytes) -> str:
 
     :return: string
     """
-    if isinstance(string, bytes):
+    if is_bytes(string):
         utxt: str = string.decode("utf8")
-    elif isinstance(string, TYPE_TEXT):
-        utxt = string
     else:
-        raise TypeError("String value expected")
+        utxt = string
 
     return unicodedata.normalize("NFKD", utxt)
 

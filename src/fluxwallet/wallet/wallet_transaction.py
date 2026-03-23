@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from copy import deepcopy
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -25,6 +26,7 @@ from fluxwallet.transactions import (
     Output,
     TransactionMixin,
 )
+from fluxwallet.type_guards import is_hdkey, is_str
 
 _logger = logging.getLogger(__name__)
 
@@ -155,10 +157,10 @@ class WalletTransaction[T: TransactionMixin]:
 
             inputs.append(
                 Input(
-                    prev_txid=inp.prev_txid,
+                    prev_txid=inp.prev_txid or b"",
                     output_n=inp.output_n,
                     keys=inp_keys,
-                    unlocking_script=inp.script,
+                    unlocking_script=inp.script or b"",
                     script_type=inp.script_type,
                     sequence=sequence,
                     index_n=inp.index_n,
@@ -182,7 +184,7 @@ class WalletTransaction[T: TransactionMixin]:
 
                 if key.key_type != "multisig":
                     k_out = key.key()
-                    if isinstance(k_out, HDKey) and k_out.public_hex is not None:
+                    if is_hdkey(k_out) and k_out.public_hex is not None:
                         public_key = k_out.public_hex
 
             outputs.append(
@@ -190,7 +192,7 @@ class WalletTransaction[T: TransactionMixin]:
                     value=out.value,
                     address=address,
                     public_key=public_key,
-                    lock_script=out.script,
+                    lock_script=out.script or b"",
                     spent=out.spent,
                     output_n=out.output_n,
                     script_type=out.script_type,
@@ -213,13 +215,14 @@ class WalletTransaction[T: TransactionMixin]:
             block_height=db_tx.block_height,
             input_total=db_tx.input_total,
             output_total=db_tx.output_total,
-            rawtx=db_tx.raw,
+            rawtx=db_tx.raw or b"",
             status=db_tx.status,
             coinbase=db_tx.coinbase,
             verified=db_tx.verified,
         )
 
-        return cls(hdwallet, tx, addresslist, account_id=db_tx.account_id)
+        result: WalletTransaction[FluxTransaction] = cls(hdwallet, tx, addresslist, account_id=db_tx.account_id)
+        return result
 
     def to_transaction(self) -> T:
         return self.tx
@@ -254,7 +257,7 @@ class WalletTransaction[T: TransactionMixin]:
                 keys = [keys]
 
             for priv_key in keys:
-                if not isinstance(priv_key, HDKey):
+                if not is_hdkey(priv_key):
                     raw_key: str = priv_key
                     if len(raw_key.split(" ")) > 4:
                         priv_key = HDKey.from_passphrase(
@@ -267,8 +270,9 @@ class WalletTransaction[T: TransactionMixin]:
 
                 if key_paths and priv_key.depth == 0 and priv_key.key_type != "single":
                     for key_path in key_paths:
+                        kp: str | list[str] = key_path if is_str(key_path) else [str(x) for x in key_path]
                         priv_key_list_arg.append(
-                            (key_path, priv_key.subkey_for_path(key_path))
+                            (key_path, priv_key.subkey_for_path(kp))
                         )
 
         for ti in self.tx.inputs:
@@ -447,10 +451,10 @@ class WalletTransaction[T: TransactionMixin]:
                 version=version,
                 txid=txid_bytes,
                 block_height=self.tx.block_height,
-                size=self.tx.size,
-                confirmations=self.tx.confirmations,
-                date=self.tx.date,
-                fee=self.tx.fee,
+                size=self.tx.size or 0,
+                confirmations=self.tx.confirmations or 0,
+                date=self.tx.date or datetime.now(timezone.utc),
+                fee=self.tx.fee or 0,
                 status=self.status,
                 input_total=self.tx.input_total,
                 output_total=self.tx.output_total,
@@ -581,7 +585,7 @@ class WalletTransaction[T: TransactionMixin]:
 
         input_addresslist = [i.address for i in self.tx.inputs]
         if self.outgoing_tx:
-            fee_per_output = self.tx.fee / len(self.tx.outputs)
+            fee_per_output = (self.tx.fee or 0) / len(self.tx.outputs)
 
             for o in self.tx.outputs:
                 o_value = -o.value

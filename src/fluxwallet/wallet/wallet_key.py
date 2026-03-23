@@ -6,6 +6,7 @@ from fluxwallet.config import DEFAULT_NETWORK, DEFAULT_WITNESS_TYPE
 from fluxwallet.keys import Address, HDKey
 from fluxwallet.main import get_encoding_from_witness, script_type_default
 from fluxwallet.networks import Network
+from fluxwallet.type_guards import is_hdkey, is_network
 from fluxwallet.values import Value
 from fluxwallet.wallet.errors import WalletError
 from fluxwallet.wallet_store import StoredKey, WalletStore
@@ -53,7 +54,7 @@ class WalletKey:
         :return WalletKey:
         """
         key_is_address: bool = False
-        if isinstance(key, HDKey):
+        if is_hdkey(key):
             hd_key: HDKey | Address = key
             if network is None:
                 network = hd_key.network.name
@@ -65,8 +66,8 @@ class WalletKey:
             hd_key = key
             key_is_address = True
             if network is None:
-                network = hd_key.network.name if isinstance(hd_key.network, Network) else str(hd_key.network)
-            elif network != (hd_key.network.name if isinstance(hd_key.network, Network) else str(hd_key.network)):
+                network = hd_key.network.name if is_network(hd_key.network) else str(hd_key.network)
+            elif network != (hd_key.network.name if is_network(hd_key.network) else str(hd_key.network)):
                 raise WalletError(
                     "Specified network and key network should be the same"
                 )
@@ -80,7 +81,7 @@ class WalletKey:
 
         script_type: str = script_type_default(witness_type, multisig)
 
-        if not key_is_address and isinstance(hd_key, HDKey):
+        if not key_is_address and is_hdkey(hd_key):
             wif_private: str = hd_key.wif(
                 witness_type=witness_type, multisig=multisig, is_private=True
             )
@@ -89,7 +90,7 @@ class WalletKey:
                 _logger.warning(
                     "Key already exists in this wallet. Key ID: %d" % existing.id
                 )
-                return WalletKey(existing, hd_key if isinstance(hd_key, HDKey) else None)
+                return WalletKey(existing, hd_key if is_hdkey(hd_key) else None)
 
             if key_type != "single" and hd_key.depth != len(path.split("/")) - 1:
                 if path == "m" and hd_key.depth > 1:
@@ -117,7 +118,7 @@ class WalletKey:
                 stored_key.public = hd_key.public_byte
                 stored_key.path = path
                 store._dirty = True
-                return WalletKey(stored_key, hd_key if isinstance(hd_key, HDKey) else None)
+                return WalletKey(stored_key, hd_key if is_hdkey(hd_key) else None)
 
             new_key: StoredKey = StoredKey(
                 id=0,  # assigned by store.add_key()
@@ -174,13 +175,13 @@ class WalletKey:
             )
 
         store.add_key(new_key)
-        return WalletKey(new_key, hd_key if isinstance(hd_key, HDKey) else None)
+        return WalletKey(new_key, hd_key if is_hdkey(hd_key) else None)
 
     def __init__(self, stored_key: StoredKey, hdkey: HDKey | None = None) -> None:
         self._stored_key: StoredKey = stored_key
         self.hdkey: HDKey | list[HDKey] | None = hdkey
 
-        if hdkey and isinstance(hdkey, HDKey):
+        if hdkey and is_hdkey(hdkey):
             if self._stored_key.public and self._stored_key.public != hdkey.public_byte:
                 raise ValueError("Public key mismatch between store and HDKey")
             if self._stored_key.private and self._stored_key.private != hdkey.private_byte:
@@ -270,7 +271,7 @@ class WalletKey:
         :return float, str: Key balance
         """
         if as_string:
-            return Value.from_satoshi(self._balance, network=self.network).format_unit()
+            return Value.from_satoshi(self._balance, network=self.network or DEFAULT_NETWORK).format_unit()
         else:
             return self._balance
 
@@ -281,9 +282,9 @@ class WalletKey:
         pub_key.key_private = None
 
         k = self.key()
-        if isinstance(k, HDKey):
+        if is_hdkey(k):
             pub_key.wif = k.wif()
-        if isinstance(self.hdkey, HDKey):
+        if is_hdkey(self.hdkey):
             self.hdkey = self.hdkey.public()
 
         return pub_key

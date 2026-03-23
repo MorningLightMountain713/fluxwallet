@@ -25,6 +25,7 @@ from typing import Literal, Self
 
 from fluxwallet.config import DEFAULT_NETWORK, NETWORK_DENOMINATORS
 from fluxwallet.networks import NETWORK_DEFINITIONS, Network
+from fluxwallet.type_guards import is_network
 
 
 
@@ -66,7 +67,7 @@ class Value:
     """
 
     @classmethod
-    def from_satoshi(cls, value: int, denominator: int | float | str | None = None, network: str | Network = DEFAULT_NETWORK) -> Self:
+    def from_satoshi(cls, value: int, denominator: int | float | str | None = None, network: str | Network | None = None) -> Self:
         """
         Initialize Value class with the smallest denominator as input. Such as represented in script and transactions
         cryptocurrency values.
@@ -80,7 +81,9 @@ class Value:
 
         :return Value:
         """
-        if not isinstance(network, Network):
+        if network is None:
+            network = Network(DEFAULT_NETWORK)
+        elif not is_network(network):
             network = Network(network)
         if denominator is None:
             denominator = network.denominator
@@ -160,10 +163,10 @@ class Value:
         :type network: str, Network
 
         """
-        if not isinstance(network, Network):
-            self.network: Network = Network(network)
+        if is_network(network):
+            self.network: Network = network
         else:
-            self.network = network
+            self.network = Network(network)
         den_arg: int | float | None
         if isinstance(denominator, str):
             dens = [

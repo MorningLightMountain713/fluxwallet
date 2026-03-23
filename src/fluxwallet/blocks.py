@@ -32,7 +32,8 @@ from fluxwallet.encoding import (
     to_bytes,
 )
 from fluxwallet.networks import Network
-from fluxwallet.transactions import FluxTransaction, TransactionProtocol
+from fluxwallet.transactions import FluxTransaction
+from fluxwallet.type_guards import is_network
 
 
 class Block:
@@ -45,7 +46,7 @@ class Block:
         time: int | bytes,
         bits: int | bytes | str,
         nonce: int | bytes | str,
-        transactions: list[TransactionProtocol] | list[str] | None = None,
+        transactions: list[FluxTransaction] | list[str] | None = None,
         height: int | None = None,
         confirmations: int | None = None,
         network: str | Network = DEFAULT_NETWORK,
@@ -108,14 +109,14 @@ class Block:
         else:
             self.nonce = to_bytes(nonce)
             self.nonce_int = 0 if not self.nonce else int.from_bytes(self.nonce, "big")
-        self.transactions: list[TransactionProtocol | str] = list(transactions) if transactions is not None else []
+        self.transactions: list[FluxTransaction | str] = list(transactions) if transactions is not None else []
         self.transactions_dict: list[dict[str, bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]]]] = []
         self.txs_data: BytesIO | None = None
         self.confirmations: int | None = confirmations
-        if not isinstance(network, Network):
-            self.network: Network = Network(network)
+        if is_network(network):
+            self.network: Network = network
         else:
-            self.network = network
+            self.network = Network(network)
         self.tx_count: int = 0
         self.page: int = 1
         self.limit: int = 0
@@ -322,7 +323,7 @@ class Block:
         tx_start_pos: int = raw.tell()
         txs_data_size: int = raw.seek(0, 2)
         raw.seek(tx_start_pos)
-        transactions: list[TransactionProtocol] = []
+        transactions: list[FluxTransaction] = []
 
         while parse_transactions and raw.tell() < txs_data_size:
             if limit != 0 and len(transactions) >= limit:
@@ -397,7 +398,7 @@ class Block:
         self.txs_data = txs_data_orig
         return transactions_dict
 
-    def parse_transaction(self) -> TransactionProtocol | bool:
+    def parse_transaction(self) -> FluxTransaction | bool:
         """
         Parse a single transaction from Block, if transaction data is available in txs_data attribute. Add
         FluxTransaction object in Block and return the transaction
@@ -545,7 +546,7 @@ class Block:
             return tx
         return False
 
-    def as_dict(self) -> dict[str, str | int | float | None | list[TransactionProtocol | str]]:
+    def as_dict(self) -> dict[str, str | int | float | None | list[FluxTransaction | str]]:
         """
         Get representation of current Block as dictionary.
 

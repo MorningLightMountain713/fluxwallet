@@ -65,6 +65,7 @@ from fluxwallet.keys import (
 )
 from fluxwallet.networks import Network
 from fluxwallet.scripts import Script
+from fluxwallet.type_guards import is_bytes, is_network
 from fluxwallet.values import Value, value_to_satoshi
 from fluxwallet.config.opcodes import op
 
@@ -381,7 +382,7 @@ class Input:
         else:
             self.sequence = int.from_bytes(sequence, "little")
         self.compressed: bool | None = compressed
-        if isinstance(network, Network):
+        if is_network(network):
             self.network: Network = network
         else:
             self.network = Network(network)
@@ -390,20 +391,24 @@ class Input:
         if self.value is not None and self.value < 0:
             raise TransactionError("Input value cannot be negative: %d" % self.value)
         if not keys:
-            keys = []
+            keys_list: list[Key | HDKey | bytes | str] = []
+        elif not isinstance(keys, list):
+            keys_list = [keys] if not isinstance(keys, SequenceABC) else list(keys)
+        else:
+            keys_list = list(keys)
         self.keys: list[Key] = []
-        if not isinstance(keys, list):
-            keys = [keys]
         self.public_hash: bytes = public_hash
         if not signatures:
-            signatures = []
-        if not isinstance(signatures, list):
-            signatures = [signatures]
+            sigs_list: list[Signature | bytes | str] = []
+        elif not isinstance(signatures, list):
+            sigs_list = [signatures] if not isinstance(signatures, SequenceABC) else list(signatures)
+        else:
+            sigs_list = list(signatures)
         self.sort: bool = sort
         if isinstance(address, Address):
             self.address: str = address.address
             self.encoding: str = address.encoding if address.encoding is not None else "base58"
-            if isinstance(address.network, Network):
+            if is_network(address.network):
                 self.network = address.network
             else:
                 self.network = Network(address.network)
@@ -475,7 +480,7 @@ class Input:
         if not self.script_type:
             self.script_type = "sig_pubkey"
 
-        for key in keys:
+        for key in keys_list:
             kobj: Key
             if isinstance(key, Key):
                 kobj = key
@@ -495,7 +500,7 @@ class Input:
             self.keys.sort(key=lambda k: k.public_byte)
         self.strict: bool = strict
 
-        for sig in signatures:
+        for sig in sigs_list:
             parsed_sig: Signature | None
             if isinstance(sig, Signature):
                 parsed_sig = sig
@@ -850,7 +855,7 @@ class Output(object):
                 "creating output"
             )
 
-        if isinstance(network, Network):
+        if is_network(network):
             self.network: Network = network
         else:
             self.network = Network(network)
@@ -891,7 +896,7 @@ class Output(object):
                 self._address_obj.script_type if script_type is None else script_type
             )
             self.public_hash = self._address_obj.hash_bytes
-            if isinstance(self._address_obj.network, Network):
+            if is_network(self._address_obj.network):
                 self.network = self._address_obj.network
             else:
                 self.network = Network(self._address_obj.network)
@@ -956,7 +961,7 @@ class Output(object):
         #     self.address = self.address_obj.address
         #     self.versionbyte = self.address_obj.prefix
         if not self.script and strict and (self.public_hash or self.public_key):
-            _pk_bytes: bytes = self.public_key if isinstance(self.public_key, bytes) else to_bytes(self.public_key)
+            _pk_bytes: bytes = self.public_key if is_bytes(self.public_key) else to_bytes(self.public_key)
             self.script = Script(
                 script_types=[self.script_type],
                 public_hash=self.public_hash,
@@ -1106,7 +1111,7 @@ class Output(object):
             "value": self.value,
             "script": self.lock_script.hex(),
             "script_type": self.script_type,
-            "public_key": self.public_key.hex() if isinstance(self.public_key, bytes) else self.public_key,
+            "public_key": self.public_key.hex() if is_bytes(self.public_key) else self.public_key,
             "public_hash": self.public_hash.hex(),
             "address": self.address,
             "output_n": self.output_n,
@@ -1241,7 +1246,7 @@ class TransactionMixin:
             self.version_int = int.from_bytes(version, "big")
 
         self.locktime: int = locktime
-        if isinstance(network, Network):
+        if is_network(network):
             self.network: Network = network
         else:
             self.network = Network(network)
@@ -1298,7 +1303,8 @@ class TransactionMixin:
 
         :return bool:
         """
-        if not isinstance(other, TransactionMixin):
+        from fluxwallet.type_guards import is_transaction_mixin
+        if not is_transaction_mixin(other):
             raise TransactionError(
                 "Can only compare with other TransactionMixin object"
             )
@@ -2619,7 +2625,7 @@ class FluxTransaction(TransactionMixin):
         rawtx.seek(pos_start)
         raw_bytes = rawtx.read(raw_len)
         _txhash: bytes | str = double_sha256(raw_bytes)
-        _txhash_bytes: bytes = _txhash if isinstance(_txhash, bytes) else bytes.fromhex(_txhash)
+        _txhash_bytes: bytes = _txhash if is_bytes(_txhash) else bytes.fromhex(_txhash)
         txid: str = _txhash_bytes[::-1].hex()
 
         # Convert TxIn/TxOut to Input/Output objects
@@ -2690,7 +2696,7 @@ class FluxTransaction(TransactionMixin):
         if isinstance(version, bytes):
             version = int.from_bytes(version, byteorder="big")
 
-        network_str: str = network.name if isinstance(network, Network) else network
+        network_str: str = network.name if is_network(network) else network
 
         self.sapling_tx: SaplingTx = SaplingTx(version, nExpiryHeight=expiry_height)
         super().__init__(

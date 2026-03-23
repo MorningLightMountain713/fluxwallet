@@ -67,6 +67,7 @@ from fluxwallet.networks import (
     wif_prefix_search,
     prefix_len_by_network,
 )
+from fluxwallet.type_guards import is_network
 
 import coincurve
 
@@ -743,7 +744,7 @@ class Address(object):
         :type network_overrides: dict
 
         """
-        self.network: Network = network if isinstance(network, Network) else Network(network)
+        self.network: Network = network if is_network(network) else Network(network)
         if not (data or hashed_data):
             raise BKeyError(
                 "Please specify data (public key or script) or hashed_data argument"
@@ -988,7 +989,7 @@ class Key(object):
                     raise BKeyError("Could not determine if key is private or public")
 
         if network is not None:
-            if isinstance(network, Network):
+            if is_network(network):
                 self.network: Network = network
             else:
                 self.network = Network(network)

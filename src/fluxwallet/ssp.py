@@ -33,7 +33,7 @@ from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import Network
 from fluxwallet.services.relay import SSPRelayClient, RelayError
 from fluxwallet.wallet import Wallet, WalletError
-from fluxwallet.wallet.wallet_key import WalletKey
+from fluxwallet.type_guards import is_hdkey, is_wallet_key
 
 _logger = logging.getLogger(__name__)
 
@@ -95,7 +95,7 @@ class SSPWallet:
         if isinstance(keys, str) and len(keys.split()) > 1:
             seed = Mnemonic().to_seed(keys)
             master_key = HDKey.from_seed(seed, network=network)
-        elif isinstance(keys, HDKey):
+        elif is_hdkey(keys):
             master_key = keys
         else:
             master_key = HDKey(keys, network=network)
@@ -136,12 +136,12 @@ class SSPWallet:
             raise WalletError("No private key found in multisig cosigners")
 
         mk = private_cosigner.main_key
-        if isinstance(mk, WalletKey):
+        if is_wallet_key(mk):
             mk_result = mk.key()
-            if not isinstance(mk_result, HDKey):
+            if not is_hdkey(mk_result):
                 raise WalletError("Expected HDKey from main_key.key()")
             master_key = mk_result
-        elif isinstance(mk, HDKey):
+        elif is_hdkey(mk):
             master_key = mk
         else:
             raise WalletError("Expected HDKey from main_key.key()")
@@ -176,12 +176,12 @@ class SSPWallet:
         if not private_cosigner:
             raise WalletError("No private key found in multisig cosigners")
         mk = private_cosigner.main_key
-        if isinstance(mk, WalletKey):
+        if is_wallet_key(mk):
             mk_result = mk.key()
-            if not isinstance(mk_result, HDKey):
+            if not is_hdkey(mk_result):
                 raise WalletError("Expected HDKey from main_key.key()")
             master_key = mk_result
-        elif isinstance(mk, HDKey):
+        elif is_hdkey(mk):
             master_key = mk
         else:
             raise WalletError("Expected HDKey from main_key.key()")

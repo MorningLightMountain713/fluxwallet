@@ -139,7 +139,7 @@ class TestEncodingMethodsChangeBase(unittest.TestCase):
                                 varbyteint_to_int, 'fd1027')
         self.assertRaisesRegex(EncodingError, "Input must be a number type",
                                 int_to_varbyteint, '1000')
-        self.assertRaisesRegex(TypeError, "String value expected", normalize_string, 100)
+        self.assertRaisesRegex(TypeError, "normalize.*argument.*must be str", normalize_string, 100)
         self.assertRaisesRegex(EncodingError, "Encoding base32 not supported", pubkeyhash_to_addr, '123',
                                 encoding='base32')
 

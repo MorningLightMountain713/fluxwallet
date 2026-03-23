@@ -25,10 +25,9 @@ from rich.panel import Panel
 from rich.table import Table
 
 from fluxwallet.config import DEFAULT_WALLET_FILE
-from fluxwallet.keys import HDKey
+from fluxwallet.type_guards import is_hdkey, is_wallet_key
 from fluxwallet.wallet import Wallet, WalletError
 from fluxwallet.wallet.core import _get_store
-from fluxwallet.wallet.wallet_key import WalletKey
 from fluxwallet.wallet_file import change_password as _change_wallet_password, is_wallet_file
 
 console = Console()
@@ -417,7 +416,7 @@ async def tx_list(
 
         for tx in txs:
             if isinstance(tx, dict):
-                tx_dict: dict[str, object] = tx
+                tx_dict: dict[str, object] = dict(tx)
                 txid = str(tx_dict.get("txid", ""))
                 table.add_row(
                     txid[:16] + "..." if len(txid) > 16 else txid,
@@ -697,11 +696,11 @@ async def ssp_info(
 
             if private_cosigner and private_cosigner.main_key is not None:
                 mk = private_cosigner.main_key
-                if isinstance(mk, WalletKey):
+                if is_wallet_key(mk):
                     mk_result = mk.key()
                 else:
                     mk_result = mk
-                if isinstance(mk_result, HDKey):
+                if is_hdkey(mk_result):
                     master_key = mk_result
                     wk_identity, witness_script, our_pubkey = _derive_relay_auth(
                         master_key, w.ssp_peer_pubkey,
