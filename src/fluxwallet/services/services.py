@@ -55,7 +55,6 @@ from fluxwallet.encoding import int_to_varbyteint, to_bytes, varstr
 from fluxwallet.networks import Network
 from fluxwallet.transactions import (
     FluxTransaction,
-    TransactionProtocol,
     transaction_update_spents,
 )
 
@@ -445,7 +444,7 @@ class Service(metaclass=SingletonNetwork):
             return []
         return await self._execute(lambda p: p.getutxos_multi(addresslist, limit))
 
-    async def get_transaction(self, txid: str) -> TransactionProtocol:
+    async def get_transaction(self, txid: str) -> FluxTransaction:
         """
         Get a transaction by its transaction hash. Convert to fluxwallet Transaction object.
 
@@ -454,7 +453,7 @@ class Service(metaclass=SingletonNetwork):
 
         :return Transaction: A single transaction object
         """
-        tx: TransactionProtocol | None = None
+        tx: FluxTransaction | None = None
         self.results_cache_n = 0
 
         assert self.cache is not None
@@ -476,7 +475,7 @@ class Service(metaclass=SingletonNetwork):
 
         return tx
 
-    async def get_transactions(self, txids: list[str]) -> list[TransactionProtocol]:
+    async def get_transactions(self, txids: list[str]) -> list[FluxTransaction]:
         """
         Get a transaction by its transaction hash. Convert to fluxwallet Transaction object.
 
@@ -489,8 +488,8 @@ class Service(metaclass=SingletonNetwork):
         # this is just for tests to be able to do assertions
         self.results_cache_n = 0
 
-        cache_txs: list[TransactionProtocol] = []
-        provider_txs: list[TransactionProtocol] = []
+        cache_txs: list[FluxTransaction] = []
+        provider_txs: list[FluxTransaction] = []
         cache_misses: list[str] = []
 
         assert self.cache is not None
@@ -506,7 +505,7 @@ class Service(metaclass=SingletonNetwork):
             txs_result, failed_txids = await self._execute(
                 lambda p: p.gettransactions_by_txids(cache_misses)
             )
-            txs: list[TransactionProtocol] = list(txs_result)
+            txs: list[FluxTransaction] = list(txs_result)
             if failed_txids:
                 _logger.warning("Failed to fetch %d transactions: %s", len(failed_txids), failed_txids[:5])
 
@@ -524,7 +523,7 @@ class Service(metaclass=SingletonNetwork):
 
     async def get_transactions_by_address(
         self, address: str, after_tx_index: int = 0, limit: int = MAX_TRANSACTIONS
-    ) -> AsyncGenerator[list[TransactionProtocol], None]:
+    ) -> AsyncGenerator[list[FluxTransaction], None]:
         """
         Get all transactions for specified address.
 
@@ -547,7 +546,7 @@ class Service(metaclass=SingletonNetwork):
 
         assert self.cache is not None
         db_addr: dict[str, str | int | None] | None = await self.cache.getaddress(address)
-        txs_cache: list[TransactionProtocol] = []
+        txs_cache: list[FluxTransaction] = []
 
         # Retrieve transactions from cache
         caching_enabled = True
@@ -556,7 +555,7 @@ class Service(metaclass=SingletonNetwork):
 
         if caching_enabled:
             # change this to yield
-            cache_txs_result: list[TransactionProtocol] = await self.cache.get_transactions(
+            cache_txs_result: list[FluxTransaction] = await self.cache.get_transactions(
                 address, after_tx_index, limit
             ) or []
             if cache_txs_result:
@@ -769,9 +768,9 @@ class Service(metaclass=SingletonNetwork):
 
         if block:
             # Block found get transactions from cache
-            cached_txs: list[TransactionProtocol] = await self.cache.getblocktransactions(
-                block.height, page, limit
-            ) or []
+            cached_txs: list[FluxTransaction | str] = list(
+                await self.cache.getblocktransactions(block.height, page, limit) or []
+            )
             block.transactions = cached_txs
             if block.transactions:
                 self.results_cache_n = 1
@@ -858,7 +857,7 @@ class Service(metaclass=SingletonNetwork):
             return cache_result.outputs[output_n].spent
         return False
 
-    async def getinputvalues(self, t: TransactionProtocol) -> TransactionProtocol:
+    async def getinputvalues(self, t: FluxTransaction) -> FluxTransaction:
         """
         Retrieve values for transaction inputs for given Transaction.
 
@@ -870,7 +869,7 @@ class Service(metaclass=SingletonNetwork):
 
         :return Transaction:
         """
-        prev_txs: list[TransactionProtocol] = []
+        prev_txs: list[FluxTransaction] = []
         for i in t.inputs:
             if not i.value:
                 if i.prev_txid not in [pt.txid for pt in prev_txs]:
@@ -1041,7 +1040,7 @@ class Cache:
         return t
 
     @test_cache
-    async def get_transaction(self, txid: bytes) -> TransactionProtocol | None:
+    async def get_transaction(self, txid: bytes) -> FluxTransaction | None:
         """
         Get transaction from cache. Returns None if not available.
 
@@ -1091,7 +1090,7 @@ class Cache:
     @test_cache
     async def get_transactions(
         self, address: str, after_tx_index: int = 0, limit: int = MAX_TRANSACTIONS
-    ) -> list[TransactionProtocol]:
+    ) -> list[FluxTransaction]:
         """
         Get transactions from cache for an address. Returns empty list if none found.
 
@@ -1116,7 +1115,7 @@ class Cache:
             # Filter to transactions at or after the given index
             txs_for_address = txs_for_address[after_tx_index:]
 
-        txs: list[TransactionProtocol] = []
+        txs: list[FluxTransaction] = []
         for txid, tx_data, nodes in txs_for_address:
             t = self._parse_cached_transaction(txid, tx_data, nodes)
             if t:
@@ -1157,7 +1156,7 @@ class Cache:
     @test_cache
     async def getblocktransactions(
         self, height: int, page: int, limit: int
-    ) -> list[TransactionProtocol]:
+    ) -> list[FluxTransaction]:
         """
         Get range of transactions from a block
 
@@ -1189,7 +1188,7 @@ class Cache:
 
         matching.sort(key=lambda x: x[3])
 
-        txs: list[TransactionProtocol] = []
+        txs: list[FluxTransaction] = []
         for raw_txid, tx_data, nodes, _ in matching:
             t = self._parse_cached_transaction(raw_txid, tx_data, nodes)
             if t:
@@ -1402,7 +1401,7 @@ class Cache:
 
     @test_cache
     async def store_transaction(
-        self, t: TransactionProtocol, order_n: int | None = None
+        self, t: FluxTransaction, order_n: int | None = None
     ) -> None:
         """
         Store transaction in cache.

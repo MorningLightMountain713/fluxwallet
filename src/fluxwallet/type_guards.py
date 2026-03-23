@@ -12,18 +12,18 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, TypeIs
 
 if TYPE_CHECKING:
-    from fluxwallet.keys import HDKey, Key
+    from fluxwallet.keys import Address, HDKey, Key
     from fluxwallet.networks import Network
     from fluxwallet.transactions import TransactionMixin, TransactionProtocol
     from fluxwallet.wallet.wallet_key import WalletKey
 
 
-def is_network(val: str | Network | None) -> TypeIs[Network]:
+def is_network(val: str | Network | dict[str, object] | None) -> TypeIs[Network]:
     from fluxwallet.networks import Network
     return isinstance(val, Network)
 
 
-def is_hdkey(val: HDKey | Key | str | bytes | None) -> TypeIs[HDKey]:
+def is_hdkey(val: HDKey | Address | Key | str | bytes | None) -> TypeIs[HDKey]:
     from fluxwallet.keys import HDKey
     return isinstance(val, HDKey)
 

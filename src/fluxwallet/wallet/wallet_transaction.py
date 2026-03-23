@@ -26,7 +26,6 @@ from fluxwallet.transactions import (
     Output,
     TransactionMixin,
 )
-from fluxwallet.type_guards import is_hdkey, is_str
 
 _logger = logging.getLogger(__name__)
 
@@ -221,8 +220,7 @@ class WalletTransaction[T: TransactionMixin]:
             verified=db_tx.verified,
         )
 
-        result: WalletTransaction[FluxTransaction] = cls(hdwallet, tx, addresslist, account_id=db_tx.account_id)
-        return result
+        return WalletTransaction(hdwallet, tx, addresslist, account_id=db_tx.account_id)
 
     def to_transaction(self) -> T:
         return self.tx
@@ -249,30 +247,36 @@ class WalletTransaction[T: TransactionMixin]:
         :param partial: If True, skip verification after signing (used for SSP 2-of-2 multisig)
         :return: None
         """
-        priv_key_list_arg = []
+        priv_key_list_arg: list[tuple[str | list[int] | None, HDKey]] = []
         if keys:
-            key_paths = [ti.key_path for ti in self.tx.inputs if ti.key_path[0] == "m"]
+            key_paths: list[str | list[int]] = [ti.key_path for ti in self.tx.inputs if ti.key_path[0] == "m"]
 
-            if not isinstance(keys, list):
-                keys = [keys]
+            if isinstance(keys, HDKey):
+                key_list: list[HDKey | str] = [keys]
+            elif isinstance(keys, str):
+                key_list = [keys]
+            else:
+                key_list = list(keys)
 
-            for priv_key in keys:
-                if not is_hdkey(priv_key):
-                    raw_key: str = priv_key
+            for key_input in key_list:
+                if isinstance(key_input, HDKey):
+                    resolved_key: HDKey = key_input
+                else:
+                    raw_key: str = key_input
                     if len(raw_key.split(" ")) > 4:
-                        priv_key = HDKey.from_passphrase(
+                        resolved_key = HDKey.from_passphrase(
                             raw_key, network=self.tx.network
                         )
                     else:
-                        priv_key = HDKey(raw_key, network=self.tx.network.name)
+                        resolved_key = HDKey(raw_key, network=self.tx.network.name)
 
-                priv_key_list_arg.append((None, priv_key))
+                priv_key_list_arg.append((None, resolved_key))
 
-                if key_paths and priv_key.depth == 0 and priv_key.key_type != "single":
+                if key_paths and resolved_key.depth == 0 and resolved_key.key_type != "single":
                     for key_path in key_paths:
-                        kp: str | list[str] = key_path if is_str(key_path) else [str(x) for x in key_path]
+                        kp: str | list[str] = key_path if isinstance(key_path, str) else [str(x) for x in key_path]
                         priv_key_list_arg.append(
-                            (key_path, priv_key.subkey_for_path(kp))
+                            (key_path, resolved_key.subkey_for_path(kp))
                         )
 
         for ti in self.tx.inputs:

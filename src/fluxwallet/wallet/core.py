@@ -204,6 +204,13 @@ def _resolve_key_list(
     return result
 
 
+def _narrow_dict(d: object) -> dict[str, object]:
+    """Safely narrow an untyped dict to dict[str, object]."""
+    if not isinstance(d, dict):
+        return {}
+    return {str(k): v for k, v in d.items()}
+
+
 class KeyType(Enum):
     PAYMENT = 0
     CHANGE = 1
@@ -792,7 +799,15 @@ class Wallet:
             if sigs_required is None:
                 sigs_required = len(keys)
 
-            hdkey_list = _resolve_key_list(keys, password=password, network=network, encoding=encoding)
+            # Resolve each key individually — the list is already validated above
+            hdkey_list: list[HDKey] = []
+            for k_item in keys:
+                if not isinstance(k_item, (str, bytes, int, HDKey, WalletKey)):
+                    raise WalletError("Invalid key type in list: %s" % type(k_item))
+                resolved = _resolve_single_key(k_item, password=password, network=network, encoding=encoding)
+                if isinstance(resolved, Address):
+                    raise WalletError("Addresses cannot be used in multisig wallets — provide HDKey or WIF")
+                hdkey_list.append(resolved)
 
             # Infer network/witness_type from resolved keys
             for resolved_key in hdkey_list:
@@ -859,7 +874,12 @@ class Wallet:
             )
 
         # At this point keys is str | bytes | int | HDKey | WalletKey (lists already handled above)
-        single_key: HDKey | Address = _resolve_single_key(keys, password=password, network=network, encoding=encoding)
+        single_input: str | bytes | int | HDKey | WalletKey
+        if isinstance(keys, (str, bytes, int, HDKey, WalletKey)):
+            single_input = keys
+        else:
+            raise WalletError("Unexpected key type: %s" % type(keys))
+        single_key: HDKey | Address = _resolve_single_key(single_input, password=password, network=network, encoding=encoding)
 
         if isinstance(single_key, Address):
             # Address-based single key wallet
@@ -2567,6 +2587,10 @@ class Wallet:
             accounts = [self.default_account_id]
         return list(dict.fromkeys(accounts))
 
+    @overload
+    async def networks(self, as_dict: Literal[True]) -> list[dict[str, object]]: ...
+    @overload
+    async def networks(self, as_dict: Literal[False] = ...) -> list[Network]: ...
     async def networks(self, as_dict: bool = False) -> list[Network] | list[dict[str, object]]:
         """Get list of networks used by this wallet."""
         nw_list = [self.network]
@@ -3312,6 +3336,26 @@ class Wallet:
         else:
             return "" if not sk.latest_txid else sk.latest_txid.hex()
 
+    @overload
+    async def transactions(
+        self,
+        account_id: int | None = None,
+        network: str | None = None,
+        include_new: bool = False,
+        key_id: int | None = None,
+        *,
+        as_dict: Literal[True],
+    ) -> list[dict[str, object]]: ...
+    @overload
+    async def transactions(
+        self,
+        account_id: int | None = None,
+        network: str | None = None,
+        include_new: bool = False,
+        key_id: int | None = None,
+        *,
+        as_dict: Literal[False] = ...,
+    ) -> list[WalletTransaction[FluxTransaction]]: ...
     async def transactions(
         self,
         account_id: int | None = None,
@@ -3319,7 +3363,7 @@ class Wallet:
         include_new: bool = False,
         key_id: int | None = None,
         as_dict: bool = False,
-    ) -> list[WalletTransaction] | list[dict]:
+    ) -> list[WalletTransaction[FluxTransaction]] | list[dict[str, object]]:
         """Get all known transactions for this wallet."""
 
         network, account_id, _ = await self._get_account_defaults(
@@ -3516,8 +3560,8 @@ class Wallet:
 
         if not key:
             raise WalletError("Key '%s' not found in this wallet" % key_id)
+        inp_keys: list[HDKey | Key | bytes | str] = []
         if key.key_type == "multisig":
-            inp_keys: list[HDKey | Key | bytes | str] = []
             for child_id, child_order in key.multisig_children:
                 child_key = store.get_key(key_id=child_id)
                 if child_key and child_key.wif:
@@ -4060,26 +4104,26 @@ class Wallet:
                 rt.tx.vsize = rt.tx.size
             rt.tx.fee_per_kb = int(((rt.tx.fee or 0) / float(rt.tx.vsize or 1)) * 1000)
         elif isinstance(t, dict):
-            td: dict[str, object] = dict(t)
+            td: dict[str, object] = t
             input_arr = []
             t_inputs = td["inputs"]
             if not isinstance(t_inputs, list):
                 raise WalletError("Invalid transaction dict: inputs must be a list")
-            for i in t_inputs:
-                if not isinstance(i, dict):
+            for i_raw in t_inputs:
+                if not isinstance(i_raw, dict):
                     continue
-                i_dict: dict[str, object] = dict(i)
-                sigs_raw = i_dict["signatures"]
+                i_inp = _narrow_dict(i_raw)
+                sigs_raw = i_inp["signatures"]
                 if not isinstance(sigs_raw, list):
                     raise WalletError("Invalid input dict: signatures must be a list")
                 signatures = [bytes.fromhex(str(sig)) for sig in sigs_raw]
-                script = b"" if "script" not in i_dict else i_dict["script"]
-                address = "" if "address" not in i_dict else i_dict["address"]
-                i_value = i_dict["value"]
+                script = b"" if "script" not in i_inp else i_inp["script"]
+                address = "" if "address" not in i_inp else i_inp["address"]
+                i_value = i_inp["value"]
                 input_arr.append(
                     (
-                        i_dict["prev_txid"],
-                        i_dict["output_n"],
+                        i_inp["prev_txid"],
+                        i_inp["output_n"],
                         None,
                         int(i_value) if isinstance(i_value, (int, str)) else 0,
                         signatures,
@@ -4094,7 +4138,7 @@ class Wallet:
             for o in t_outputs:
                 if not isinstance(o, dict):
                     continue
-                o_dict: dict[str, object] = dict(o)
+                o_dict: dict[str, object] = _narrow_dict(o)
                 o_value = o_dict["value"]
                 output_arr.append((o_dict["address"], int(o_value) if isinstance(o_value, (int, str)) else 0))
             td_fee = td.get("fee")
@@ -4517,7 +4561,7 @@ class Wallet:
                         for tx in txs:
                             if not isinstance(tx, dict):
                                 continue
-                            txd: dict[str, object] = dict(tx)
+                            txd: dict[str, object] = tx
                             spent = " "
                             address = txd["address"]
                             if not txd["address"]:

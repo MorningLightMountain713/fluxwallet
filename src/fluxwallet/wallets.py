@@ -77,10 +77,10 @@ async def wallet_create_or_open(
     if await wallet_exists(name, db_uri=db_uri):
         if keys or owner or password or witness_type or key_path:
             _logger.warning("Opening existing wallet, extra options are ignored")
-        return Wallet(name, db_uri=db_uri)
+        return await Wallet.open(name, db_uri=db_uri)
     else:
-        return Wallet.create(
-            name, keys, owner, network, account_id, purpose, scheme,
+        return await Wallet.create(
+            name, keys, owner, network, account_id, purpose or 0, scheme,
             sort_keys, password, witness_type, encoding, multisig,
             sigs_required, cosigner_id, key_path, db_uri=db_uri,
         )

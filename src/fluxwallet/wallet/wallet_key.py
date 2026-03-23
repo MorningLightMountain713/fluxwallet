@@ -54,129 +54,196 @@ class WalletKey:
 
         :return WalletKey:
         """
-        key_is_address: bool = False
-        if is_hdkey(key):
-            hd_key: HDKey | Address = key
+        # Resolve the key to either an HDKey or an Address
+        if isinstance(key, HDKey):
+            hd_key: HDKey = key
             if network is None:
                 network = hd_key.network.name
             elif network != hd_key.network.name:
                 raise WalletError(
                     "Specified network and key network should be the same"
                 )
+            return WalletKey._from_hdkey_resolved(
+                name, wallet_id, store, hd_key,
+                account_id=account_id, network=network, change=change,
+                purpose=purpose, parent_id=parent_id, path=path,
+                key_type=key_type, encoding=encoding,
+                witness_type=witness_type, multisig=multisig,
+                cosigner_id=cosigner_id,
+            )
         elif isinstance(key, Address):
-            hd_key = key
-            key_is_address = True
+            addr_key: Address = key
             if network is None:
-                network = hd_key.network.name if is_network(hd_key.network) else str(hd_key.network)
-            elif network != (hd_key.network.name if is_network(hd_key.network) else str(hd_key.network)):
+                network = addr_key.network.name if is_network(addr_key.network) else str(addr_key.network)
+            elif network != (addr_key.network.name if is_network(addr_key.network) else str(addr_key.network)):
                 raise WalletError(
                     "Specified network and key network should be the same"
                 )
+            return WalletKey._from_address_resolved(
+                name, wallet_id, store, addr_key,
+                account_id=account_id, network=network, change=change,
+                purpose=purpose, parent_id=parent_id, path=path,
+                key_type=key_type, encoding=encoding,
+                witness_type=witness_type, multisig=multisig,
+                cosigner_id=cosigner_id,
+            )
         else:
             if network is None:
                 network = DEFAULT_NETWORK
             hd_key = HDKey(import_key=key, network=network)
+            return WalletKey._from_hdkey_resolved(
+                name, wallet_id, store, hd_key,
+                account_id=account_id, network=network, change=change,
+                purpose=purpose, parent_id=parent_id, path=path,
+                key_type=key_type, encoding=encoding,
+                witness_type=witness_type, multisig=multisig,
+                cosigner_id=cosigner_id,
+            )
 
+    @staticmethod
+    def _from_hdkey_resolved(
+        name: str,
+        wallet_id: int,
+        store: WalletStore,
+        hd_key: HDKey,
+        *,
+        account_id: int = 0,
+        network: str | None = None,
+        change: int = 0,
+        purpose: int = 44,
+        parent_id: int = 0,
+        path: str = "m",
+        key_type: str | None = None,
+        encoding: str | None = None,
+        witness_type: str | None = DEFAULT_WITNESS_TYPE,
+        multisig: bool = False,
+        cosigner_id: int | None = None,
+    ) -> WalletKey:
+        """Create WalletKey from a resolved HDKey."""
         if not encoding and witness_type:
             encoding = get_encoding_from_witness(witness_type)
 
         script_type: str = script_type_default(witness_type, multisig)
 
-        if not key_is_address and is_hdkey(hd_key):
-            wif_private: str = hd_key.wif(
-                witness_type=witness_type, multisig=multisig, is_private=True
+        resolved_network: str = network if network is not None else DEFAULT_NETWORK
+
+        wif_private: str = hd_key.wif(
+            witness_type=witness_type, multisig=multisig, is_private=True
+        )
+        existing: StoredKey | None = store.get_key(wif=wif_private)
+        if existing and existing.wallet_id == wallet_id:
+            _logger.warning(
+                "Key already exists in this wallet. Key ID: %d" % existing.id
             )
-            existing: StoredKey | None = store.get_key(wif=wif_private)
-            if existing and existing.wallet_id == wallet_id:
-                _logger.warning(
-                    "Key already exists in this wallet. Key ID: %d" % existing.id
-                )
-                return WalletKey(existing, hd_key if is_hdkey(hd_key) else None)
+            return WalletKey(existing, hd_key)
 
-            if key_type != "single" and hd_key.depth != len(path.split("/")) - 1:
-                if path == "m" and hd_key.depth > 1:
-                    path = "M"
+        if key_type != "single" and hd_key.depth != len(path.split("/")) - 1:
+            if path == "m" and hd_key.depth > 1:
+                path = "M"
 
-            address: str = hd_key.address(encoding=encoding, script_type=script_type)
+        address: str = hd_key.address(encoding=encoding, script_type=script_type)
 
-            wif_public: str = hd_key.wif(
-                witness_type=witness_type, multisig=multisig, is_private=False
-            )
-            existing_by_addr: StoredKey | None = store.get_key(address=address)
-            existing_by_wif: StoredKey | None = store.get_key(wif=wif_public)
+        wif_public: str = hd_key.wif(
+            witness_type=witness_type, multisig=multisig, is_private=False
+        )
+        existing_by_addr: StoredKey | None = store.get_key(address=address)
+        existing_by_wif: StoredKey | None = store.get_key(wif=wif_public)
 
-            existing_by_pub: StoredKey | None = None
-            for k in store.get_keys(wallet_id):
-                if k.public and k.public == hd_key.public_byte:
-                    existing_by_pub = k
-                    break
+        existing_by_pub: StoredKey | None = None
+        for k in store.get_keys(wallet_id):
+            if k.public and k.public == hd_key.public_byte:
+                existing_by_pub = k
+                break
 
-            stored_key: StoredKey | None = existing_by_addr or existing_by_wif or existing_by_pub
-            if stored_key and stored_key.wallet_id == wallet_id:
-                stored_key.wif = wif_private
-                stored_key.is_private = True
-                stored_key.private = hd_key.private_byte
-                stored_key.public = hd_key.public_byte
-                stored_key.path = path
-                store._dirty = True
-                return WalletKey(stored_key, hd_key if is_hdkey(hd_key) else None)
+        stored_key: StoredKey | None = existing_by_addr or existing_by_wif or existing_by_pub
+        if stored_key and stored_key.wallet_id == wallet_id:
+            stored_key.wif = wif_private
+            stored_key.is_private = True
+            stored_key.private = hd_key.private_byte
+            stored_key.public = hd_key.public_byte
+            stored_key.path = path
+            store._dirty = True
+            return WalletKey(stored_key, hd_key)
 
-            new_key: StoredKey = StoredKey(
-                id=0,  # assigned by store.add_key()
-                wallet_id=wallet_id,
-                name=name[:80],
-                public=hd_key.public_byte,
-                private=hd_key.private_byte,
-                purpose=purpose,
-                account_id=account_id,
-                depth=hd_key.depth,
-                change=change,
-                address_index=hd_key.child_index,
-                wif=wif_private,
-                address=address,
-                parent_id=parent_id,
-                compressed=hd_key.compressed if hd_key.compressed is not None else True,
-                is_private=hd_key.is_private if hd_key.is_private is not None else False,
-                path=path,
-                key_type=key_type or "",
-                network_name=network,
-                encoding=encoding or "",
-                cosigner_id=cosigner_id,
-            )
-        else:
-            if isinstance(hd_key, Address):
-                addr_key: Address = hd_key
-            else:
-                addr_key = Address.parse(hd_key.address())
-
-            existing = store.get_key(address=addr_key.address)
-            if existing and existing.wallet_id == wallet_id:
-                _logger.warning(
-                    "Key with ID %s already exists" % existing.id
-                )
-                return WalletKey(existing)
-
-            new_key = StoredKey(
-                id=0,
-                wallet_id=wallet_id,
-                name=name[:80],
-                purpose=purpose,
-                account_id=account_id,
-                depth=addr_key.depth if addr_key.depth is not None else 0,
-                change=change,
-                address=addr_key.address,
-                parent_id=parent_id,
-                compressed=addr_key.compressed if addr_key.compressed is not None else True,
-                is_private=False,
-                path=path,
-                key_type=key_type or "",
-                network_name=network,
-                encoding=encoding or "",
-                cosigner_id=cosigner_id,
-            )
+        new_key: StoredKey = StoredKey(
+            id=0,  # assigned by store.add_key()
+            wallet_id=wallet_id,
+            name=name[:80],
+            public=hd_key.public_byte,
+            private=hd_key.private_byte,
+            purpose=purpose,
+            account_id=account_id,
+            depth=hd_key.depth if hd_key.depth is not None else 0,
+            change=change,
+            address_index=hd_key.child_index,
+            wif=wif_private,
+            address=address,
+            parent_id=parent_id,
+            compressed=hd_key.compressed if hd_key.compressed is not None else True,
+            is_private=hd_key.is_private if hd_key.is_private is not None else False,
+            path=path,
+            key_type=key_type or "",
+            network_name=resolved_network,
+            encoding=encoding or "",
+            cosigner_id=cosigner_id,
+        )
 
         store.add_key(new_key)
-        return WalletKey(new_key, hd_key if is_hdkey(hd_key) else None)
+        return WalletKey(new_key, hd_key)
+
+    @staticmethod
+    def _from_address_resolved(
+        name: str,
+        wallet_id: int,
+        store: WalletStore,
+        addr_key: Address,
+        *,
+        account_id: int = 0,
+        network: str | None = None,
+        change: int = 0,
+        purpose: int = 44,
+        parent_id: int = 0,
+        path: str = "m",
+        key_type: str | None = None,
+        encoding: str | None = None,
+        witness_type: str | None = DEFAULT_WITNESS_TYPE,
+        multisig: bool = False,
+        cosigner_id: int | None = None,
+    ) -> WalletKey:
+        """Create WalletKey from a resolved Address."""
+        if not encoding and witness_type:
+            encoding = get_encoding_from_witness(witness_type)
+
+        resolved_network: str = network if network is not None else DEFAULT_NETWORK
+
+        existing: StoredKey | None = store.get_key(address=addr_key.address)
+        if existing and existing.wallet_id == wallet_id:
+            _logger.warning(
+                "Key with ID %s already exists" % existing.id
+            )
+            return WalletKey(existing)
+
+        new_key: StoredKey = StoredKey(
+            id=0,
+            wallet_id=wallet_id,
+            name=name[:80],
+            purpose=purpose,
+            account_id=account_id,
+            depth=addr_key.depth if addr_key.depth is not None else 0,
+            change=change,
+            address=addr_key.address,
+            parent_id=parent_id,
+            compressed=addr_key.compressed if addr_key.compressed is not None else True,
+            is_private=False,
+            path=path,
+            key_type=key_type or "",
+            network_name=resolved_network,
+            encoding=encoding or "",
+            cosigner_id=cosigner_id,
+        )
+
+        store.add_key(new_key)
+        return WalletKey(new_key)
 
     def __init__(self, stored_key: StoredKey, hdkey: HDKey | None = None) -> None:
         self._stored_key: StoredKey = stored_key

@@ -137,8 +137,8 @@ def get_unlocking_script_type(
 
 
 def transaction_update_spents(
-    txs: list[TransactionProtocol], address: str
-) -> list[TransactionProtocol]:
+    txs: list[FluxTransaction], address: str
+) -> list[FluxTransaction]:
     """
     Update spent information for list of transactions for a specific address. This method assumes the list of
     transaction complete and up-to-date.
@@ -155,7 +155,7 @@ def transaction_update_spents(
 
     :return list of Transaction:
     """
-    spend_list: dict[tuple[str, int], TransactionProtocol] = {}
+    spend_list: dict[tuple[str, int], FluxTransaction] = {}
     for t in txs:
         for inp in t.inputs:
             if inp.address == address:

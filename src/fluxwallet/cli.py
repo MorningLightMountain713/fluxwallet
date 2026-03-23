@@ -414,16 +414,14 @@ async def tx_list(
         table.add_column("Confirmations", justify="right")
         table.add_column("Status")
 
-        for tx in txs:
-            if isinstance(tx, dict):
-                tx_dict: dict[str, object] = dict(tx)
-                txid = str(tx_dict.get("txid", ""))
-                table.add_row(
-                    txid[:16] + "..." if len(txid) > 16 else txid,
-                    str(tx_dict.get("date", "")),
-                    str(tx_dict.get("confirmations", "")),
-                    str(tx_dict.get("status", "")),
-                )
+        for tx_dict in txs:
+            txid = str(tx_dict.get("txid", ""))
+            table.add_row(
+                txid[:16] + "..." if len(txid) > 16 else txid,
+                str(tx_dict.get("date", "")),
+                str(tx_dict.get("confirmations", "")),
+                str(tx_dict.get("status", "")),
+            )
 
         console.print(table)
     except WalletError as e:
