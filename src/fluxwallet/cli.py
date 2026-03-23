@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Annotated, TypeVar
 
 if TYPE_CHECKING:
     from fluxwallet.sapling.keys import SaplingSpendingKey
+    from fluxwallet.sapling.wallet import ShieldedWallet
     from fluxwallet.wallet_store import StoredKey
 
 import qrcode
@@ -992,6 +993,21 @@ async def _get_z_address(wallet_name: str) -> str:
     return addrs[0].address
 
 
+async def _open_shielded_wallet(
+    wallet_name: str, explorer: str
+) -> tuple[ShieldedWallet, Wallet]:
+    """Open a wallet and create its ShieldedWallet with persisted state."""
+    from fluxwallet.sapling.wallet import ShieldedWallet
+
+    w = await Wallet.open(wallet_name)
+    sk = await _load_sapling_key(wallet_name)
+    store = await _get_store()
+    sw_stored = store.get_wallet(name=wallet_name)
+    if sw_stored is None:
+        raise ValueError(f"Wallet '{wallet_name}' not found in store")
+    return ShieldedWallet(sk, explorer, w.wallet_id, store, sw_stored), w
+
+
 async def _broadcast_raw_tx(raw_tx: bytes) -> str:
     """Broadcast a raw transaction and return the txid."""
     srv = Service(network="flux")
@@ -1080,13 +1096,10 @@ async def shielded_balance(
         )
         return
 
-    from fluxwallet.sapling.wallet import ShieldedWallet
     from fluxwallet.values import Value
 
     try:
-        await Wallet.open(wallet)
-        sk = await _load_sapling_key(wallet)
-        sw = ShieldedWallet(sk, explorer)
+        sw, _ = await _open_shielded_wallet(wallet, explorer)
 
         balance_sat = sw.balance()
         balance_str = Value.from_satoshi(balance_sat, network="flux").format_unit()
@@ -1122,12 +1135,9 @@ async def shielded_sync(
         )
         return
 
-    from fluxwallet.sapling.wallet import ShieldedWallet
 
     try:
-        await Wallet.open(wallet)
-        sk = await _load_sapling_key(wallet)
-        sw = ShieldedWallet(sk, explorer)
+        sw, _ = await _open_shielded_wallet(wallet, explorer)
 
         with console.status("Scanning shielded transactions..."):
             new_count = await sw.sync(up_to_height=up_to)
@@ -1165,14 +1175,11 @@ async def shielded_shield(
         return
 
     from fluxwallet.encoding import addr_base58_to_pubkeyhash
-    from fluxwallet.sapling.wallet import ShieldedWallet
     from fluxwallet.values import Value
     from fluxwallet.wallet.core import _get_store
 
     try:
-        w = await Wallet.open(wallet)
-        sk = await _load_sapling_key(wallet)
-        sw = ShieldedWallet(sk, explorer)
+        sw, w = await _open_shielded_wallet(wallet, explorer)
 
         amt_str = Value.from_satoshi(amount, network="flux").format_unit()
         typer.confirm(f"Shield {amt_str} (fee: {fee} sat)?", abort=True)
@@ -1264,13 +1271,10 @@ async def shielded_send(
         return
 
     from fluxwallet.sapling.keys import SaplingPaymentAddress
-    from fluxwallet.sapling.wallet import ShieldedWallet
     from fluxwallet.values import Value
 
     try:
-        await Wallet.open(wallet)
-        sk = await _load_sapling_key(wallet)
-        sw = ShieldedWallet(sk, explorer)
+        sw, _ = await _open_shielded_wallet(wallet, explorer)
 
         from fluxwallet.encoding import bech32_decode
 
@@ -1315,13 +1319,10 @@ async def shielded_deshield(
         )
         return
 
-    from fluxwallet.sapling.wallet import ShieldedWallet
     from fluxwallet.values import Value
 
     try:
-        await Wallet.open(wallet)
-        sk = await _load_sapling_key(wallet)
-        sw = ShieldedWallet(sk, explorer)
+        sw, _ = await _open_shielded_wallet(wallet, explorer)
 
         amt_str = Value.from_satoshi(amount, network="flux").format_unit()
         typer.confirm(f"Deshield {amt_str} to {address}?", abort=True)

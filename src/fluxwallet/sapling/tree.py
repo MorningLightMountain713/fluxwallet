@@ -12,10 +12,20 @@ class SaplingTree:
     needed to create shielded transactions.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, tree_bytes: bytes | None = None) -> None:
         require_sapling()
-        self._tree_bytes: bytes = fluxwallet_sapling.empty_sapling_tree()
-        self._size: int = 0
+        if tree_bytes:
+            self._tree_bytes: bytes = tree_bytes
+            # Size isn't stored — we don't need it for witness generation
+            # on a restored tree. New commitments will be appended.
+            self._size: int = -1
+        else:
+            self._tree_bytes = fluxwallet_sapling.empty_sapling_tree()
+            self._size = 0
+
+    def serialize(self) -> bytes:
+        """Return the serialized tree state for persistence."""
+        return self._tree_bytes
 
     def add_commitment(self, cmu: bytes) -> int:
         """Add a commitment to the tree.

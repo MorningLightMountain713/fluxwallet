@@ -108,6 +108,22 @@ class StoredTransaction:
 
 
 @dataclass
+class StoredSaplingNote:
+    id: int
+    wallet_id: int
+    value: int = 0
+    rcm: bytes = b""
+    address: bytes = b""
+    position: int = 0
+    block_height: int = 0
+    txid: str = ""
+    output_index: int = 0
+    nullifier: bytes = b""
+    spent: bool = False
+    spending_txid: str = ""
+
+
+@dataclass
 class StoredWallet:
     id: int
     name: str
@@ -127,6 +143,8 @@ class StoredWallet:
     discovered: bool = False
     ssp_peer_pubkey: str = ""
     multisig: bool = False
+    sapling_last_scanned_height: int = 0
+    sapling_tree: bytes = b""
 
 
 @dataclass
@@ -395,7 +413,43 @@ def _tx_from_dict(d: dict[str, object]) -> StoredTransaction:
     )
 
 
-def _wallet_to_dict(w: StoredWallet) -> dict[str, int | str | bool | None]:
+def _sapling_note_to_dict(
+    n: StoredSaplingNote,
+) -> dict[str, int | str | bytes | bool]:
+    return {
+        "id": n.id,
+        "wallet_id": n.wallet_id,
+        "value": n.value,
+        "rcm": n.rcm,
+        "address": n.address,
+        "position": n.position,
+        "block_height": n.block_height,
+        "txid": n.txid,
+        "output_index": n.output_index,
+        "nullifier": n.nullifier,
+        "spent": n.spent,
+        "spending_txid": n.spending_txid,
+    }
+
+
+def _sapling_note_from_dict(d: dict[str, object]) -> StoredSaplingNote:
+    return StoredSaplingNote(
+        id=_int_or(d.get("id"), 0),
+        wallet_id=_int_or(d.get("wallet_id"), 0),
+        value=_int_or(d.get("value"), 0),
+        rcm=_bytes_or_none(d.get("rcm")) or b"",
+        address=_bytes_or_none(d.get("address")) or b"",
+        position=_int_or(d.get("position"), 0),
+        block_height=_int_or(d.get("block_height"), 0),
+        txid=_str_or(d.get("txid"), ""),
+        output_index=_int_or(d.get("output_index"), 0),
+        nullifier=_bytes_or_none(d.get("nullifier")) or b"",
+        spent=bool(d.get("spent", False)),
+        spending_txid=_str_or(d.get("spending_txid"), ""),
+    )
+
+
+def _wallet_to_dict(w: StoredWallet) -> dict[str, int | str | bytes | bool | None]:
     return {
         "id": w.id,
         "name": w.name,
@@ -415,6 +469,8 @@ def _wallet_to_dict(w: StoredWallet) -> dict[str, int | str | bool | None]:
         "discovered": w.discovered,
         "ssp_peer_pubkey": w.ssp_peer_pubkey,
         "multisig": w.multisig,
+        "sapling_last_scanned_height": w.sapling_last_scanned_height,
+        "sapling_tree": w.sapling_tree,
     }
 
 
@@ -438,6 +494,8 @@ def _wallet_from_dict(d: dict[str, object]) -> StoredWallet:
         discovered=bool(d.get("discovered", False)),
         ssp_peer_pubkey=_str_or(d.get("ssp_peer_pubkey"), ""),
         multisig=bool(d.get("multisig", False)),
+        sapling_last_scanned_height=_int_or(d.get("sapling_last_scanned_height"), 0),
+        sapling_tree=_bytes_or_none(d.get("sapling_tree")) or b"",
     )
 
 
@@ -453,11 +511,13 @@ class WalletStore:
         self.wallets: dict[int, StoredWallet] = {}
         self.keys: dict[int, StoredKey] = {}
         self.transactions: dict[int, StoredTransaction] = {}
+        self.sapling_notes: dict[int, StoredSaplingNote] = {}
         self.config: StoredConfig = StoredConfig()
 
         self._next_wallet_id: int = 1
         self._next_key_id: int = 1
         self._next_tx_id: int = 1
+        self._next_sapling_note_id: int = 1
 
         self._wallets_by_name: dict[str, int] = {}
         self._keys_by_address: dict[str, int] = {}
@@ -513,10 +573,21 @@ class WalletStore:
                     st = _tx_from_dict(t)
                     self.transactions[st.id] = st
 
+        raw_notes = data.get("sapling_notes")
+        if isinstance(raw_notes, list):
+            self.sapling_notes = {}
+            for n in raw_notes:
+                if isinstance(n, dict):
+                    sn = _sapling_note_from_dict(n)
+                    self.sapling_notes[sn.id] = sn
+
         self._next_wallet_id = max((w.id for w in self.wallets.values()), default=0) + 1
         self._next_key_id = max((k.id for k in self.keys.values()), default=0) + 1
         self._next_tx_id = (
             max((t.id for t in self.transactions.values()), default=0) + 1
+        )
+        self._next_sapling_note_id = (
+            max((n.id for n in self.sapling_notes.values()), default=0) + 1
         )
 
         self._rebuild_indexes()
@@ -529,6 +600,9 @@ class WalletStore:
             "wallets": [_wallet_to_dict(w) for w in self.wallets.values()],
             "keys": [_key_to_dict(k) for k in self.keys.values()],
             "transactions": [_tx_to_dict(t) for t in self.transactions.values()],
+            "sapling_notes": [
+                _sapling_note_to_dict(n) for n in self.sapling_notes.values()
+            ],
         }
 
     def save(self, password: str | bytearray, path: str | None = None) -> bytes:
@@ -638,6 +712,13 @@ class WalletStore:
         self._wallets_by_name.pop(wallet.name, None)
         wallet.name = new_name
         self._wallets_by_name[new_name] = wallet_id
+        self._dirty = True
+
+    def update_wallet(self, wallet: StoredWallet) -> None:
+        """Replace a wallet in the store and mark dirty."""
+        if wallet.id not in self.wallets:
+            raise ValueError(f"Wallet {wallet.id} not found")
+        self.wallets[wallet.id] = wallet
         self._dirty = True
 
     # -- Key CRUD ------------------------------------------------------------
@@ -905,6 +986,35 @@ class WalletStore:
                 self._dirty = True
                 return
 
+    # -- Sapling note CRUD ---------------------------------------------------
+
+    def add_sapling_note(self, note: StoredSaplingNote) -> int:
+        note.id = self._next_sapling_note_id
+        self._next_sapling_note_id += 1
+        self.sapling_notes[note.id] = note
+        self._dirty = True
+        return note.id
+
+    def get_sapling_notes(
+        self,
+        wallet_id: int,
+        spent: bool | None = None,
+    ) -> list[StoredSaplingNote]:
+        result: list[StoredSaplingNote] = []
+        for n in self.sapling_notes.values():
+            if n.wallet_id != wallet_id:
+                continue
+            if spent is not None and n.spent != spent:
+                continue
+            result.append(n)
+        return result
+
+    def update_sapling_note(self, note: StoredSaplingNote) -> None:
+        if note.id not in self.sapling_notes:
+            raise ValueError(f"Sapling note {note.id} not found")
+        self.sapling_notes[note.id] = note
+        self._dirty = True
+
     # -- Cleanup -------------------------------------------------------------
 
     def wipe(self) -> None:
@@ -917,6 +1027,7 @@ class WalletStore:
         self.keys.clear()
         self.wallets.clear()
         self.transactions.clear()
+        self.sapling_notes.clear()
         self._rebuild_indexes()
 
     @property

@@ -4,12 +4,13 @@ from typing import TYPE_CHECKING
 
 from fluxwallet.encoding import addr_base58_to_pubkeyhash
 from fluxwallet.sapling import fluxwallet_sapling, require_sapling
+from fluxwallet.sapling.notes import SaplingNote
 from fluxwallet.sapling.scanner import SaplingScanner
 from fluxwallet.sapling.tree import SaplingTree
+from fluxwallet.wallet_store import StoredSaplingNote, StoredWallet, WalletStore
 
 if TYPE_CHECKING:
     from fluxwallet.sapling.keys import SaplingPaymentAddress, SaplingSpendingKey
-    from fluxwallet.sapling.notes import SaplingNote
 
 
 def _ensure_params_loaded() -> None:
@@ -19,28 +20,94 @@ def _ensure_params_loaded() -> None:
         fluxwallet_sapling.load_sapling_params()
 
 
+def _stored_to_note(sn: StoredSaplingNote) -> SaplingNote:
+    return SaplingNote(
+        value=sn.value,
+        rcm=sn.rcm,
+        address=sn.address,
+        position=sn.position,
+        block_height=sn.block_height,
+        txid=sn.txid,
+        output_index=sn.output_index,
+        nullifier=sn.nullifier,
+        spent=sn.spent,
+        spending_txid=sn.spending_txid or None,
+    )
+
+
+def _note_to_stored(note: SaplingNote, wallet_id: int) -> StoredSaplingNote:
+    return StoredSaplingNote(
+        id=0,
+        wallet_id=wallet_id,
+        value=note.value,
+        rcm=note.rcm,
+        address=note.address,
+        position=note.position,
+        block_height=note.block_height,
+        txid=note.txid,
+        output_index=note.output_index,
+        nullifier=note.nullifier,
+        spent=note.spent,
+        spending_txid=note.spending_txid or "",
+    )
+
+
 class ShieldedWallet:
     """Manages shielded wallet state: notes, balances, and transactions.
 
-    Coordinates scanning, tree building, and transaction construction
-    for a single Sapling spending key.
+    Loads persisted state from the WalletStore on creation, and saves
+    back after sync/spend operations.
     """
 
     def __init__(
         self,
         spending_key: SaplingSpendingKey,
         explorer_url: str,
+        wallet_id: int,
+        store: WalletStore,
+        stored_wallet: StoredWallet,
     ) -> None:
         require_sapling()
         self._spending_key = spending_key
         self._explorer_url = explorer_url.rstrip("/")
-        self._notes: list[SaplingNote] = []
-        self._last_scanned_height: int = 0
+        self._wallet_id = wallet_id
+        self._store = store
+        self._stored_wallet = stored_wallet
 
         fvk = spending_key.full_viewing_key()
         ivk = fvk.incoming_viewing_key()
         self._scanner = SaplingScanner(explorer_url, ivk)
-        self._tree = SaplingTree()
+
+        # Restore persisted tree state
+        if stored_wallet.sapling_tree:
+            self._tree = SaplingTree(stored_wallet.sapling_tree)
+        else:
+            self._tree = SaplingTree()
+
+        # Restore persisted notes
+        stored_notes = store.get_sapling_notes(wallet_id=wallet_id)
+        self._notes: list[SaplingNote] = [_stored_to_note(sn) for sn in stored_notes]
+        self._last_scanned_height: int = stored_wallet.sapling_last_scanned_height
+
+    async def _save_state(self) -> None:
+        """Persist tree, notes, and scan height to the store."""
+        from fluxwallet.wallet.core import _save_store
+
+        # Update wallet-level state
+        self._stored_wallet.sapling_last_scanned_height = self._last_scanned_height
+        self._stored_wallet.sapling_tree = self._tree.serialize()
+        self._store.update_wallet(self._stored_wallet)
+
+        # Sync notes: remove old, add current
+        old_notes = self._store.get_sapling_notes(wallet_id=self._wallet_id)
+        for old in old_notes:
+            del self._store.sapling_notes[old.id]
+
+        for note in self._notes:
+            stored = _note_to_stored(note, self._wallet_id)
+            self._store.add_sapling_note(stored)
+
+        await _save_store()
 
     async def sync(self, up_to_height: int | None = None) -> int:
         """Scan for new notes from last scanned height.
@@ -55,30 +122,27 @@ class ShieldedWallet:
         if up_to_height <= self._last_scanned_height:
             return 0
 
-        # Scan for new notes
         new_notes = await self._scanner.scan_range(
             self._last_scanned_height + 1,
             up_to_height,
         )
 
-        # Sync the commitment tree
         await self._tree.sync_from_explorer(
             self._explorer_url,
             self._last_scanned_height + 1,
             up_to_height,
         )
 
-        # Check which existing notes have been spent
         if self._notes:
             await self._scanner.check_spent(self._notes, up_to_height)
 
-        # Check which new notes are already spent
         if new_notes:
             await self._scanner.check_spent(new_notes, up_to_height)
 
         self._notes.extend(new_notes)
         self._last_scanned_height = up_to_height
 
+        await self._save_state()
         return len(new_notes)
 
     def balance(self) -> int:
@@ -91,15 +155,13 @@ class ShieldedWallet:
 
     @property
     def last_scanned_height(self) -> int:
-        """The last block height that was scanned."""
         return self._last_scanned_height
 
     def _select_notes(self, amount_needed: int) -> list[SaplingNote]:
-        """Pick unspent notes whose total value covers the required amount.
-
-        Uses largest-first selection to minimise the number of spends.
-        """
-        available = sorted(self.unspent_notes(), key=lambda n: n.value, reverse=True)
+        """Largest-first coin selection from unspent notes."""
+        available = sorted(
+            self.unspent_notes(), key=lambda n: n.value, reverse=True
+        )
         selected: list[SaplingNote] = []
         total = 0
         for note in available:
@@ -137,21 +199,9 @@ class ShieldedWallet:
         value: int,
         fee: int = 10000,
     ) -> bytes:
-        """Create t->z shielding transaction.
-
-        transparent_inputs: list of dicts, each with:
-            txid: bytes (32-byte txid, internal byte order)
-            vout: int
-            address_hash: bytes (20-byte pubkeyhash)
-            value: int (satoshis)
-            secret_key: bytes (32-byte raw private key)
-
-        The Rust builder handles the transparent input signing and
-        creates the shielded output to our default z-address.
-        """
+        """Create t->z shielding transaction. Returns raw tx bytes."""
         _ensure_params_loaded()
 
-        # Shielded output goes to our own default address
         default_addr = self._spending_key.default_address()
         outputs: list[dict[str, bytes | int]] = [
             {
@@ -161,8 +211,6 @@ class ShieldedWallet:
             },
         ]
 
-        # No sapling spends, no anchor needed for output-only
-        # but builder requires one — use the current tree root
         anchor = self._tree.root()
 
         result = fluxwallet_sapling.build_shielded_transaction(
@@ -183,11 +231,7 @@ class ShieldedWallet:
         fee: int = 10000,
         memo: bytes = b"",
     ) -> bytes:
-        """Create z->z shielded transaction.
-
-        Selects unspent notes, builds witnesses, generates proofs via the
-        Rust crate, and returns the raw serialized transaction bytes.
-        """
+        """Create z->z shielded transaction. Returns raw tx bytes."""
         _ensure_params_loaded()
 
         total_needed = value + fee
@@ -196,7 +240,6 @@ class ShieldedWallet:
         anchor = self._tree.root()
         spend_dicts = self._build_spend_dicts(selected)
 
-        # Primary output: send to recipient
         outputs: list[dict[str, bytes | int]] = [
             {
                 "address_bytes": to_address.to_bytes(),
@@ -205,7 +248,6 @@ class ShieldedWallet:
             },
         ]
 
-        # Change output: return surplus to our own default address
         input_total = sum(n.value for n in selected)
         change = input_total - total_needed
         if change > 0:
@@ -233,10 +275,7 @@ class ShieldedWallet:
         value: int,
         fee: int = 10000,
     ) -> bytes:
-        """Create z->t deshielding transaction.
-
-        Spends shielded notes and sends to a transparent address.
-        """
+        """Create z->t deshielding transaction. Returns raw tx bytes."""
         _ensure_params_loaded()
 
         total_needed = value + fee
@@ -245,9 +284,7 @@ class ShieldedWallet:
         anchor = self._tree.root()
         spend_dicts = self._build_spend_dicts(selected)
 
-        # Decode the transparent destination address
         pkh = addr_base58_to_pubkeyhash(to_address)
-        # Flux uses t1 (p2pkh) and t3 (p2sh) prefixes
         address_type = "p2sh" if to_address.startswith("t3") else "p2pkh"
 
         transparent_outputs: list[dict[str, bytes | int | str]] = [
@@ -258,7 +295,6 @@ class ShieldedWallet:
             },
         ]
 
-        # Shielded change output for surplus
         sapling_outputs: list[dict[str, bytes | int]] = []
         input_total = sum(n.value for n in selected)
         change = input_total - total_needed
