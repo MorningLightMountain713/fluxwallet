@@ -19,8 +19,8 @@
 #
 from __future__ import annotations
 
-import collections.abc
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
+from collections.abc import Callable, Coroutine
 
 if TYPE_CHECKING:
     pass
@@ -30,7 +30,7 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
@@ -63,9 +63,11 @@ from fluxwallet.transactions import (
 _logger = logging.getLogger(__name__)
 
 
-def test_cache(f: Callable[..., collections.abc.Coroutine[None, None, Any]]) -> Callable[..., collections.abc.Coroutine[None, None, Any]]:
+_T = TypeVar("_T")
+
+def test_cache(f: Callable[..., Coroutine[object, object, _T | None]]) -> Callable[..., Coroutine[object, object, _T | None]]:
     @wraps(f)
-    async def inner(ref: Cache, *args: str | int | bytes | bool | None, **kwargs: str | int | bytes | bool | None) -> Any:
+    async def inner(ref: Cache, *args: str | int | bytes | bool | None, **kwargs: str | int | bytes | bool | None) -> _T | None:
         if await ref.cache_enabled():
             return await f(ref, *args, **kwargs)
         return None
@@ -239,7 +241,7 @@ class Service(metaclass=SingletonNetwork):
         self.complete = None
         self.resultcount = 0
 
-    async def _provider_execute(self, method: str, *arguments: str | int | bool | list[str]) -> Any:
+    async def _provider_execute(self, method: str, *arguments: str | int | bool | list[str]) -> object:
         self._reset_results()
 
         provider_lst = [
@@ -784,7 +786,7 @@ class Service(metaclass=SingletonNetwork):
             )
         ):
             self.results_cache_n = 0
-            bd: dict[str, Any] = await self._provider_execute(
+            bd: dict[str, object] = await self._provider_execute(
                 "getblock", blockid, parse_transactions, page, limit
             )
             if not bd:
@@ -1363,7 +1365,7 @@ class Cache:
         :return Block:
         """
         assert self.cache is not None
-        block_data: dict[str, Any] | None = None
+        block_data: dict[str, object] | None = None
         if isinstance(blockid, int):
             block_data = self.cache.get_block(blockid)
             if not block_data:
