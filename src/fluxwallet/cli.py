@@ -393,40 +393,46 @@ async def key_list(
         table.add_column("Type")
 
         shown = 0
-        # Sequential counter for z-address display paths
-        z_receive_n = 0
-        z_change_n = 0
-
+        # Separate transparent and shielded, show transparent first
+        transparent_keys = []
+        sapling_keys = []
         for k in keys:
             if k.network_name in AUTH_ONLY_NETWORKS:
                 continue
-            if limit and shown >= limit:
-                break
-            # Skip structural keys (master, account, chain nodes, z-master)
             if k.key_type == "sapling":
                 continue
-            if k.key_type != "sapling_address" and k.depth is not None and k.depth < 5:
-                continue
             if k.key_type == "sapling_address":
-                if k.change:
-                    label = "z-change"
-                    z_change_n += 1
-                    display_path = f"z/1/{z_change_n - 1}"
-                else:
-                    label = "z-receive"
-                    z_receive_n += 1
-                    display_path = f"z/0/{z_receive_n - 1}"
-                table.add_row(
-                    display_path, k.address or "", "yes" if k.used else "", label
-                )
-                shown += 1
-                continue
+                sapling_keys.append(k)
+            elif k.depth is not None and k.depth >= 5:
+                transparent_keys.append(k)
+
+        for k in transparent_keys:
+            if limit and shown >= limit:
+                break
             key_type = "change" if k.change else "receive"
             table.add_row(
                 str(k.path) if k.path else "",
                 str(k.address) if k.address else "",
                 "yes" if k.used else "",
                 key_type,
+            )
+            shown += 1
+
+        z_receive_n = 0
+        z_change_n = 0
+        for k in sapling_keys:
+            if limit and shown >= limit:
+                break
+            if k.change:
+                label = "z-change"
+                z_change_n += 1
+                display_path = f"z/1/{z_change_n - 1}"
+            else:
+                label = "z-receive"
+                z_receive_n += 1
+                display_path = f"z/0/{z_receive_n - 1}"
+            table.add_row(
+                display_path, k.address or "", "yes" if k.used else "", label
             )
             shown += 1
 
