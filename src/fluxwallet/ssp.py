@@ -33,6 +33,7 @@ from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import Network
 from fluxwallet.services.relay import SSPRelayClient, RelayError
 from fluxwallet.wallet import Wallet, WalletError
+from fluxwallet.wallet.wallet_key import WalletKey
 
 _logger = logging.getLogger(__name__)
 
@@ -134,10 +135,16 @@ class SSPWallet:
         if not private_cosigner:
             raise WalletError("No private key found in multisig cosigners")
 
-        mk_result = private_cosigner.main_key.key()
-        if not isinstance(mk_result, HDKey):
+        mk = private_cosigner.main_key
+        if isinstance(mk, WalletKey):
+            mk_result = mk.key()
+            if not isinstance(mk_result, HDKey):
+                raise WalletError("Expected HDKey from main_key.key()")
+            master_key = mk_result
+        elif isinstance(mk, HDKey):
+            master_key = mk
+        else:
             raise WalletError("Expected HDKey from main_key.key()")
-        master_key = mk_result
         identity_key = _derive_identity_key(master_key)
         relay = SSPRelayClient(relay_url, identity_key)
 
@@ -168,10 +175,16 @@ class SSPWallet:
                 break
         if not private_cosigner:
             raise WalletError("No private key found in multisig cosigners")
-        mk_result = private_cosigner.main_key.key()
-        if not isinstance(mk_result, HDKey):
+        mk = private_cosigner.main_key
+        if isinstance(mk, WalletKey):
+            mk_result = mk.key()
+            if not isinstance(mk_result, HDKey):
+                raise WalletError("Expected HDKey from main_key.key()")
+            master_key = mk_result
+        elif isinstance(mk, HDKey):
+            master_key = mk
+        else:
             raise WalletError("Expected HDKey from main_key.key()")
-        master_key = mk_result
 
         if not wallet.ssp_peer_pubkey:
             raise WalletError("Wallet missing ssp_peer_pubkey. Re-pair to fix.")

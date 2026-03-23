@@ -28,6 +28,7 @@ from fluxwallet.config import DEFAULT_WALLET_FILE
 from fluxwallet.keys import HDKey
 from fluxwallet.wallet import Wallet, WalletError
 from fluxwallet.wallet.core import _get_store
+from fluxwallet.wallet.wallet_key import WalletKey
 from fluxwallet.wallet_file import change_password as _change_wallet_password, is_wallet_file
 
 console = Console()
@@ -416,12 +417,13 @@ async def tx_list(
 
         for tx in txs:
             if isinstance(tx, dict):
-                txid = str(tx.get("txid", ""))
+                tx_dict: dict[str, object] = tx
+                txid = str(tx_dict.get("txid", ""))
                 table.add_row(
                     txid[:16] + "..." if len(txid) > 16 else txid,
-                    str(tx.get("date", "")),
-                    str(tx.get("confirmations", "")),
-                    str(tx.get("status", "")),
+                    str(tx_dict.get("date", "")),
+                    str(tx_dict.get("confirmations", "")),
+                    str(tx_dict.get("status", "")),
                 )
 
         console.print(table)
@@ -512,7 +514,7 @@ async def tx_send(
         with console.status("Updating UTXOs..."):
             await w.utxos_update()
 
-        amt_str = Value.from_satoshi(amount_sat, network="flux").str_unit()
+        amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
 
         if not yes:
             typer.confirm(f"Send {amt_str} to {address}?", abort=True)
@@ -694,7 +696,11 @@ async def ssp_info(
                     break
 
             if private_cosigner and private_cosigner.main_key is not None:
-                mk_result = private_cosigner.main_key.key()
+                mk = private_cosigner.main_key
+                if isinstance(mk, WalletKey):
+                    mk_result = mk.key()
+                else:
+                    mk_result = mk
                 if isinstance(mk_result, HDKey):
                     master_key = mk_result
                     wk_identity, witness_script, our_pubkey = _derive_relay_auth(

@@ -146,7 +146,7 @@ class Value:
         >>> int(Value("10.1 BTC"))
         10
 
-        >>> round(Value("10.123 BTC"), 2).str()
+        >>> round(Value("10.123 BTC"), 2).format_str()
         '10.12000000 BTC'
 
         >>> hex(Value("10.1 BTC"))
@@ -230,7 +230,7 @@ class Value:
         return Decimal(self._sats) * Decimal(str(self.network.denominator))
 
     def _str__(self) -> str:
-        return self.str()
+        return self.format_str()
 
     def __repr__(self) -> str:
         v = Decimal(self._sats) * Decimal(str(self.network.denominator))
@@ -348,35 +348,35 @@ class Value:
     def __index__(self) -> int:
         return self._sats
 
-    def str(self, denominator: int | float | str | None = None, decimals: int | None = None, currency_repr: str | None = "code") -> str:
+    def format_str(self, denominator: int | float | str | None = None, decimals: int | None = None, currency_repr: str | None = "code") -> str:
         """
         Get string representation of Value with requested denominator and number of decimals.
 
-        >>> Value(1200000, 'sat').str('m')  # milli Bitcoin
+        >>> Value(1200000, 'sat').format_str('m')  # milli Bitcoin
         '12.00000 mBTC'
 
-        >>> Value(12000.3, 'sat').str(1)  # Use denominator = 1 for Bitcoin
+        >>> Value(12000.3, 'sat').format_str(1)  # Use denominator = 1 for Bitcoin
         '0.00012000 BTC'
 
-        >>> Value(12000, 'sat').str('auto')
+        >>> Value(12000, 'sat').format_str('auto')
         '120.00 µBTC'
 
-        >>> Value(0.005).str('m')
+        >>> Value(0.005).format_str('m')
         '5.00000 mBTC'
 
-        >>> Value(12000, 'sat').str('auto', decimals=0)
+        >>> Value(12000, 'sat').format_str('auto', decimals=0)
         '120 µBTC'
 
-        >>> Value('13000000 Doge').str('auto')  # Yeah, mega Dogecoins...
+        >>> Value('13000000 Doge').format_str('auto')  # Yeah, mega Dogecoins...
         '13.00000000 MDOGE'
 
-        >>> Value('2100000000').str('auto')
+        >>> Value('2100000000').format_str('auto')
         '2.10000000 GBTC'
 
-        >>> Value('1.5 BTC').str(currency_repr='symbol')
+        >>> Value('1.5 BTC').format_str(currency_repr='symbol')
         '1.50000000 ₿'
 
-        >>> Value('1.5 BTC').str(currency_repr='name')
+        >>> Value('1.5 BTC').format_str(currency_repr='name')
         '1.50000000 bitcoins'
 
         :param denominator: Denominator as integer or string. Such as 0.001 or m for milli, 1000 or k for kilo, etc. See NETWORK_DENOMINATORS for list of available denominator symbols. If not provided the default self.denominator value is used. Use value 'auto' to automatically determine the best denominator for human readability.
@@ -450,11 +450,11 @@ class Value:
             cur_code = ""
         return ("%%.%df %%s%%s" % decimals) % (balance, den_symb, cur_code)
 
-    def str_unit(self, decimals: int | None = None, currency_repr: str | None = "code") -> str:
+    def format_unit(self, decimals: int | None = None, currency_repr: str | None = "code") -> str:
         """
         String representation of this Value. Wrapper for the :func:`str` method, but always uses 1 as denominator, meaning main denominator such as BTC, LTC.
 
-        >>> Value('12000 sat').str_unit()
+        >>> Value('12000 sat').format_unit()
         '0.00012000 BTC'
 
         :param decimals: Number of decimals to use
@@ -463,16 +463,16 @@ class Value:
         :type currency_repr: str
         :return str:
         """
-        return self.str(1, decimals, currency_repr)
+        return self.format_str(1, decimals, currency_repr)
 
-    def str_auto(self, decimals: int | None = None, currency_repr: str | None = "code") -> str:
+    def format_auto(self, decimals: int | None = None, currency_repr: str | None = "code") -> str:
         """
         String representation of this Value. Wrapper for the :func:`str` method, but automatically determines the denominator depending on the value.
 
-        >>> Value('0.0000012 BTC').str_auto()
+        >>> Value('0.0000012 BTC').format_auto()
         '120 sat'
 
-        >>> Value('0.0005 BTC').str_auto()
+        >>> Value('0.0005 BTC').format_auto()
         '500.00 µBTC'
 
         :param decimals: Number of decimals to use
@@ -482,7 +482,7 @@ class Value:
         :return str:
         """
 
-        return self.str("auto", decimals, currency_repr)
+        return self.format_str("auto", decimals, currency_repr)
 
     @property
     def value_sat(self) -> int:

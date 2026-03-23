@@ -327,7 +327,7 @@ class Block:
         while parse_transactions and raw.tell() < txs_data_size:
             if limit != 0 and len(transactions) >= limit:
                 break
-            t: TransactionProtocol = FluxTransaction.parse_bytesio(raw, strict=False)
+            t: FluxTransaction = FluxTransaction.parse_bytesio(raw, strict=False)
             transactions.append(t)
             # TODO: verify transactions, need input value from previous txs
             # if verify and not t.verify():
@@ -371,7 +371,7 @@ class Block:
             and (limit == 0 or n < limit)
             and len(self.transactions) < self.tx_count
         ):
-            t: TransactionProtocol = FluxTransaction.parse_bytesio(
+            t: FluxTransaction = FluxTransaction.parse_bytesio(
                 self.txs_data, strict=False, network=self.network
             )  # , check_size=False
             self.transactions.append(t)
@@ -405,7 +405,7 @@ class Block:
         :return Tranasaction:
         """
         if self.txs_data and len(self.transactions) < self.tx_count:
-            t: TransactionProtocol = FluxTransaction.parse_bytesio(
+            t: FluxTransaction = FluxTransaction.parse_bytesio(
                 self.txs_data, strict=False, network=self.network
             )  # , check_size=False
             self.transactions.append(t)

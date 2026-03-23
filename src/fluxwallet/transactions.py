@@ -27,6 +27,7 @@ from copy import deepcopy
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
+from collections.abc import Sequence as SequenceABC
 from typing import Protocol, runtime_checkable
 
 import logging
@@ -220,8 +221,8 @@ class TransactionProtocol(Protocol):
         self,
         prev_txid: bytes | str,
         output_n: bytes | int,
-        keys: list[Key | HDKey | bytes | str] | Key | HDKey | bytes | str | None = None,
-        signatures: list[Signature | bytes | str] | Signature | bytes | str | None = None,
+        keys: SequenceABC[Key | HDKey | bytes | str] | Key | HDKey | bytes | str | None = None,
+        signatures: SequenceABC[Signature | bytes | str] | Signature | bytes | str | None = None,
         public_hash: bytes = b"",
         unlocking_script: bytes | str = b"",
         unlocking_script_unsigned: bytes | str | None = None,
@@ -281,8 +282,8 @@ class Input:
         self,
         prev_txid: bytes | str,
         output_n: bytes | int,
-        keys: list[Key | HDKey | bytes | str] | Key | HDKey | bytes | str | None = None,
-        signatures: list[Signature | bytes | str] | Signature | bytes | str | None = None,
+        keys: SequenceABC[Key | HDKey | bytes | str] | Key | HDKey | bytes | str | None = None,
+        signatures: SequenceABC[Signature | bytes | str] | Signature | bytes | str | None = None,
         public_hash: bytes = b"",
         unlocking_script: bytes | str = b"",
         unlocking_script_unsigned: bytes | str | None = None,
@@ -1304,6 +1305,16 @@ class TransactionMixin:
         return self.txid == other.txid
 
     @classmethod
+    def parse_hex(
+        cls,
+        rawtx: str,
+        strict: bool = True,
+        network: str | Network = DEFAULT_NETWORK,
+    ) -> TransactionMixin:
+        """Parse a raw hexadecimal transaction string. Must be overridden by subclasses."""
+        raise NotImplementedError("Subclasses must implement parse_hex")
+
+    @classmethod
     def from_dict(cls, data: dict[str, str | int | bool | list[dict[str, str | int | bool | list[str] | None]] | datetime | None]) -> TransactionMixin:
         """
         Reconstruct a TransactionMixin (FluxTransaction) from a dictionary, as produced by :func:`as_dict`.
@@ -1646,7 +1657,7 @@ class TransactionMixin:
             print(
                 "-",
                 ti.address,
-                Value.from_satoshi(ti.value, network=self.network).str(1),
+                Value.from_satoshi(ti.value, network=self.network).format_str(1),
                 ti.prev_txid.hex(),
                 ti.output_n_int,
             )
@@ -1712,7 +1723,7 @@ class TransactionMixin:
                 print(
                     "-",
                     to.address,
-                    Value.from_satoshi(to.value, network=self.network).str(1),
+                    Value.from_satoshi(to.value, network=self.network).format_str(1),
                     to.script_type,
                     spent_str,
                 )
@@ -1989,8 +2000,8 @@ class TransactionMixin:
         self,
         prev_txid: bytes | str,
         output_n: bytes | int,
-        keys: list[Key | HDKey | bytes | str] | Key | HDKey | bytes | str | None = None,
-        signatures: list[Signature | bytes | str] | Signature | bytes | str | None = None,
+        keys: SequenceABC[Key | HDKey | bytes | str] | Key | HDKey | bytes | str | None = None,
+        signatures: SequenceABC[Signature | bytes | str] | Signature | bytes | str | None = None,
         public_hash: bytes = b"",
         unlocking_script: bytes | str = b"",
         unlocking_script_unsigned: bytes | str | None = None,
@@ -2656,7 +2667,7 @@ class FluxTransaction(TransactionMixin):
         inputs: list[Input] | None = None,
         outputs: list[Output] | None = None,
         locktime: int = 0,
-        network: str = DEFAULT_NETWORK,
+        network: str | Network = DEFAULT_NETWORK,
         fee: int | None = None,
         fee_per_kb: int | None = None,
         size: int | None = None,
@@ -2679,6 +2690,8 @@ class FluxTransaction(TransactionMixin):
         if isinstance(version, bytes):
             version = int.from_bytes(version, byteorder="big")
 
+        network_str: str = network.name if isinstance(network, Network) else network
+
         self.sapling_tx: SaplingTx = SaplingTx(version, nExpiryHeight=expiry_height)
         super().__init__(
             version=version,
@@ -2686,7 +2699,7 @@ class FluxTransaction(TransactionMixin):
             inputs=inputs,
             outputs=outputs,
             locktime=locktime,
-            network=network,
+            network=network_str,
             fee=fee,
             fee_per_kb=fee_per_kb,
             size=size,

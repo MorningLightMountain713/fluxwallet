@@ -28,7 +28,7 @@ import logging
 from fluxwallet.config import SIGHASH_ALL
 from fluxwallet.config.opcodes import op, opcodenames
 from fluxwallet.encoding import hash160, ripemd160
-from fluxwallet.keys import Key, Signature
+from fluxwallet.keys import HDKey, Key, Signature
 
 _logger: logging.Logger = logging.getLogger(__name__)
 
@@ -165,7 +165,7 @@ class Script(object):
 
     def __init__(self, commands: list[int | bytes] | None = None, message: bytes | None = None,
                  script_types: list[str] | str = '', is_locking: bool = True,
-                 keys: list[Key | bytes] | None = None, signatures: list[Signature | bytes] | None = None,
+                 keys: list[Key | HDKey | bytes] | None = None, signatures: list[Signature | bytes] | None = None,
                  blueprint: list[int | str] | None = None, tx_data: dict[str, bytes | int] | None = None,
                  public_hash: bytes = b'', sigs_required: int | None = None, redeemscript: bytes = b'',
                  hash_type: int | None = SIGHASH_ALL) -> None:

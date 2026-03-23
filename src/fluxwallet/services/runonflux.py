@@ -229,6 +229,8 @@ class FluxClient:
             return total
         _validate_address(addresslist)
         result = await self._get(f"/addr/{addresslist}/balance")
+        if not isinstance(result, (int, str)):
+            raise ClientError(f"Unexpected balance response type: {type(result)}")
         return int(result)
 
     async def getutxos(

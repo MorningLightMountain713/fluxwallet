@@ -23,13 +23,13 @@ from fluxwallet.transactions import (
     FluxTransaction,
     Input,
     Output,
-    TransactionProtocol,
+    TransactionMixin,
 )
 
 _logger = logging.getLogger(__name__)
 
 
-class WalletTransaction[T: TransactionProtocol]:
+class WalletTransaction[T: TransactionMixin]:
     """
     Used as attribute of Wallet class. Child of Transaction object with extra reference to
     wallet and store object.
@@ -120,7 +120,8 @@ class WalletTransaction[T: TransactionProtocol]:
         if not addresslist:
             addresslist = await hdwallet.addresslist()
 
-        store: WalletStore = hdwallet._store
+        from fluxwallet.wallet.core import _get_store
+        store: WalletStore = await _get_store()
         db_tx = store.get_transaction(
             txid=to_bytes(txid), wallet_id=hdwallet.wallet_id
         )
@@ -181,7 +182,7 @@ class WalletTransaction[T: TransactionProtocol]:
 
                 if key.key_type != "multisig":
                     k_out = key.key()
-                    if isinstance(k_out, HDKey):
+                    if isinstance(k_out, HDKey) and k_out.public_hex is not None:
                         public_key = k_out.public_hex
 
             outputs.append(
@@ -254,12 +255,13 @@ class WalletTransaction[T: TransactionProtocol]:
 
             for priv_key in keys:
                 if not isinstance(priv_key, HDKey):
-                    if isinstance(priv_key, str) and len(str(priv_key).split(" ")) > 4:
+                    raw_key: str = priv_key
+                    if len(raw_key.split(" ")) > 4:
                         priv_key = HDKey.from_passphrase(
-                            priv_key, network=self.tx.network
+                            raw_key, network=self.tx.network
                         )
                     else:
-                        priv_key = HDKey(priv_key, network=self.tx.network.name)
+                        priv_key = HDKey(raw_key, network=self.tx.network.name)
 
                 priv_key_list_arg.append((None, priv_key))
 
@@ -331,7 +333,8 @@ class WalletTransaction[T: TransactionProtocol]:
 
         await self.store()
 
-        store: WalletStore = self.hdwallet._store
+        from fluxwallet.wallet.core import _get_store
+        store: WalletStore = await _get_store()
         txid_bytes = bytes.fromhex(self.tx.txid)
 
         # Mark spent UTXOs
@@ -350,7 +353,8 @@ class WalletTransaction[T: TransactionProtocol]:
 
     async def sync(self) -> None:
         """Sync this wallet transaction data with the store."""
-        store: WalletStore = self.hdwallet._store
+        from fluxwallet.wallet.core import _get_store
+        store: WalletStore = await _get_store()
         db_tx = store.get_transaction(
             txid=bytes.fromhex(self.tx.txid), wallet_id=self.hdwallet.wallet_id
         )
@@ -372,7 +376,8 @@ class WalletTransaction[T: TransactionProtocol]:
 
         :return int: Transaction index number
         """
-        store: WalletStore = self.hdwallet._store
+        from fluxwallet.wallet.core import _get_store
+        store: WalletStore = await _get_store()
         txid_bytes = bytes.fromhex(self.tx.txid)
 
         db_tx = store.get_transaction(

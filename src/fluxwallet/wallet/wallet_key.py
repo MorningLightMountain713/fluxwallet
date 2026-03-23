@@ -133,16 +133,21 @@ class WalletKey:
                 wif=wif_private,
                 address=address,
                 parent_id=parent_id,
-                compressed=hd_key.compressed,
-                is_private=hd_key.is_private,
+                compressed=hd_key.compressed if hd_key.compressed is not None else True,
+                is_private=hd_key.is_private if hd_key.is_private is not None else False,
                 path=path,
-                key_type=key_type,
+                key_type=key_type or "",
                 network_name=network,
-                encoding=encoding,
+                encoding=encoding or "",
                 cosigner_id=cosigner_id,
             )
         else:
-            existing = store.get_key(address=hd_key.address)
+            if isinstance(hd_key, Address):
+                addr_key: Address = hd_key
+            else:
+                addr_key = Address.parse(hd_key.address())
+
+            existing = store.get_key(address=addr_key.address)
             if existing and existing.wallet_id == wallet_id:
                 _logger.warning(
                     "Key with ID %s already exists" % existing.id
@@ -155,16 +160,16 @@ class WalletKey:
                 name=name[:80],
                 purpose=purpose,
                 account_id=account_id,
-                depth=hd_key.depth,
+                depth=addr_key.depth if addr_key.depth is not None else 0,
                 change=change,
-                address=hd_key.address(),
+                address=addr_key.address,
                 parent_id=parent_id,
-                compressed=hd_key.compressed,
+                compressed=addr_key.compressed if addr_key.compressed is not None else True,
                 is_private=False,
                 path=path,
-                key_type=key_type,
+                key_type=key_type or "",
                 network_name=network,
-                encoding=encoding,
+                encoding=encoding or "",
                 cosigner_id=cosigner_id,
             )
 
@@ -265,7 +270,7 @@ class WalletKey:
         :return float, str: Key balance
         """
         if as_string:
-            return Value.from_satoshi(self._balance, network=self.network).str_unit()
+            return Value.from_satoshi(self._balance, network=self.network).format_unit()
         else:
             return self._balance
 
