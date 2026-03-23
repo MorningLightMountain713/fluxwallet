@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import fluxwallet_sapling  # type: ignore[import-not-found]
+import fluxwallet_sapling
 
 from fluxwallet.sapling import require_sapling
 

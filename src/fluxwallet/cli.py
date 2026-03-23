@@ -814,18 +814,25 @@ FLUX_EXPLORER_URL = "http://178.79.183.164:42067"
 FLUX_COIN_TYPE = 19167
 
 
-def _derive_sapling_key(mnemonic: str) -> SaplingSpendingKey:
-    """Derive a Sapling spending key from a BIP39 mnemonic.
-
-    Sapling uses its own derivation path from the BIP39 seed,
-    separate from the HD wallet key tree. The wallet doesn't
-    store the raw seed, so the mnemonic must be provided.
-    """
-    from fluxwallet.mnemonic import Mnemonic
+async def _load_sapling_key(wallet_name: str) -> SaplingSpendingKey:
+    """Load the stored Sapling spending key for a wallet."""
     from fluxwallet.sapling.keys import SaplingSpendingKey
+    from fluxwallet.wallet.core import _get_store
 
-    seed = Mnemonic().to_seed(mnemonic)
-    return SaplingSpendingKey.from_seed(seed, coin_type=FLUX_COIN_TYPE)
+    store = await _get_store()
+    for k in store.keys.values():
+        if k.key_type == "sapling" and k.private is not None:
+            # Match by wallet name prefix
+            if k.name == f"{wallet_name}_sapling":
+                return SaplingSpendingKey(
+                    k.private,
+                    k.public or b"",
+                    bytes.fromhex(k.address) if k.address else b"",
+                )
+    raise ValueError(
+        f"No Sapling key found for wallet '{wallet_name}'. "
+        "Recreate the wallet from its mnemonic to enable shielded support."
+    )
 
 
 @shielded_app.command("address")
@@ -842,8 +849,7 @@ async def shielded_address(
 
     try:
         await Wallet.open(wallet)
-        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
-        sk = _derive_sapling_key(mnemonic)
+        sk = await _load_sapling_key(wallet)
         z_address = sk.default_address()
 
         console.print(Panel(
@@ -873,8 +879,7 @@ async def shielded_balance(
 
     try:
         await Wallet.open(wallet)
-        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
-        sk = _derive_sapling_key(mnemonic)
+        sk = await _load_sapling_key(wallet)
         sw = ShieldedWallet(sk, explorer)
 
         balance_sat = sw.balance()
@@ -909,8 +914,7 @@ async def shielded_sync(
 
     try:
         await Wallet.open(wallet)
-        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
-        sk = _derive_sapling_key(mnemonic)
+        sk = await _load_sapling_key(wallet)
         sw = ShieldedWallet(sk, explorer)
 
         with console.status("Scanning shielded transactions..."):
@@ -949,8 +953,7 @@ async def shielded_shield(
 
     try:
         w = await Wallet.open(wallet)
-        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
-        sk = _derive_sapling_key(mnemonic)
+        sk = await _load_sapling_key(wallet)
         sw = ShieldedWallet(sk, explorer)
 
         amt_str = Value.from_satoshi(amount, network="flux").format_unit()
@@ -1035,8 +1038,7 @@ async def shielded_send(
 
     try:
         await Wallet.open(wallet)
-        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
-        sk = _derive_sapling_key(mnemonic)
+        sk = await _load_sapling_key(wallet)
         sw = ShieldedWallet(sk, explorer)
 
         dest = SaplingPaymentAddress(bytes.fromhex(address))
@@ -1075,8 +1077,7 @@ async def shielded_deshield(
 
     try:
         await Wallet.open(wallet)
-        mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
-        sk = _derive_sapling_key(mnemonic)
+        sk = await _load_sapling_key(wallet)
         sw = ShieldedWallet(sk, explorer)
 
         amt_str = Value.from_satoshi(amount, network="flux").format_unit()

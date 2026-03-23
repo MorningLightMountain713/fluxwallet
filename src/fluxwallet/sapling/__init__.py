@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 try:
-    import fluxwallet_sapling  # noqa: F401  # type: ignore[unresolved-import]
+    import fluxwallet_sapling  # noqa: F401
     SHIELDED_AVAILABLE = True
 except ImportError:
     SHIELDED_AVAILABLE = False

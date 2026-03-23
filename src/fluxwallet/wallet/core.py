@@ -439,14 +439,38 @@ class Wallet:
                 key_path = kp_val if isinstance(kp_val, (list, str)) else None
         if not encoding:
             encoding = get_encoding_from_witness(witness_type)
-        key = HDKey.from_seed(Mnemonic().to_seed(mnemonic, password), network=network)
-        return await cls._create(
+        seed = Mnemonic().to_seed(mnemonic, password)
+        key = HDKey.from_seed(seed, network=network)
+        wallet = await cls._create(
             name, key=key, owner="", network=network, account_id=account_id,
             purpose=purpose, scheme="bip32", parent_id=None, sort_keys=True,
             witness_type=witness_type, encoding=encoding,
             multisig=False, sigs_required=1, cosigner_id=None,
             key_path=key_path, db_uri=None,
         )
+
+        # Derive and store the Sapling spending key from the same seed
+        from fluxwallet.sapling import SHIELDED_AVAILABLE
+        if SHIELDED_AVAILABLE:
+            from fluxwallet.sapling.keys import SaplingSpendingKey
+            sk = SaplingSpendingKey.from_seed(seed)
+            store = await _get_store()
+            sapling_key = StoredKey(
+                id=0,
+                wallet_id=wallet.wallet_id,
+                name=f"{name}_sapling",
+                key_type="sapling",
+                private=sk.raw_bytes(),
+                public=sk.full_viewing_key().raw_bytes(),
+                address=str(sk.default_address()),
+                is_private=True,
+                network_name=network,
+                path="m/32'/19167'/0'",
+            )
+            store.add_key(sapling_key)
+            await _save_store()
+
+        return wallet
 
     @classmethod
     async def from_key(
