@@ -1206,10 +1206,17 @@ async def shielded_shield(
         with console.status("Building shielding transaction..."):
             raw_tx = await sw.shield(transparent_inputs, amount, fee=fee)
 
+        with console.status("Broadcasting..."):
+            from fluxwallet.services import Service
+
+            srv = Service(network="flux")
+            result = await srv.sendrawtransaction(raw_tx.hex())
+            txid = result.get("txid", raw_tx.hex()[:64])
+
         console.print(
             Panel(
-                f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
-                title="Shielding Transaction Created",
+                f"[bold]txid:[/bold] {txid}",
+                title="Shielding Transaction Sent",
             )
         )
     except Exception as e:
@@ -1255,10 +1262,17 @@ async def shielded_send(
         with console.status("Building shielded transaction..."):
             raw_tx = await sw.send(dest, amount, fee=fee, memo=memo.encode())
 
+        with console.status("Broadcasting..."):
+            from fluxwallet.services import Service
+
+            srv = Service(network="flux")
+            result = await srv.sendrawtransaction(raw_tx.hex())
+            txid = result.get("txid", raw_tx.hex()[:64])
+
         console.print(
             Panel(
-                f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
-                title="Shielded Transaction Created",
+                f"[bold]txid:[/bold] {txid}",
+                title="Shielded Transaction Sent",
             )
         )
     except Exception as e:
@@ -1299,10 +1313,17 @@ async def shielded_deshield(
         with console.status("Building deshielding transaction..."):
             raw_tx = await sw.deshield(address, amount, fee=fee)
 
+        with console.status("Broadcasting..."):
+            from fluxwallet.services import Service
+
+            srv = Service(network="flux")
+            result = await srv.sendrawtransaction(raw_tx.hex())
+            txid = result.get("txid", raw_tx.hex()[:64])
+
         console.print(
             Panel(
-                f"[bold]Raw tx:[/bold] {raw_tx.hex()[:64]}...",
-                title="Deshielding Transaction Created",
+                f"[bold]txid:[/bold] {txid}",
+                title="Deshielding Transaction Sent",
             )
         )
     except Exception as e:
