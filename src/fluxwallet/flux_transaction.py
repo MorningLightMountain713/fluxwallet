@@ -17,8 +17,25 @@ class _ShieldedSpend(Protocol):
     proof: bytes
     def __bytes__(self) -> bytes: ...
 
-MAX_MONEY = 440_000_000 * 100_000_000
-TX_EXPIRY_HEIGHT_THRESHOLD = 500000000
+MAX_MONEY: int = 440_000_000 * 100_000_000
+TX_EXPIRY_HEIGHT_THRESHOLD: int = 500000000
+
+MAX_TX_SIZE_AFTER_SAPLING: int = 2_000_000
+MAX_TX_SIZE_BEFORE_SAPLING: int = 100_000
+MAX_BLOCK_SIGOPS: int = 20_000
+MAX_STANDARD_TX_SIGOPS: int = 4_000
+COINBASE_MATURITY: int = 100
+SPROUT_MIN_TX_VERSION: int = 1
+OVERWINTER_MIN_TX_VERSION: int = 3
+OVERWINTER_MAX_TX_VERSION: int = 3
+SAPLING_MIN_TX_VERSION: int = 4
+SAPLING_MAX_TX_VERSION: int = 4
+TX_EXPIRING_SOON_THRESHOLD: int = 3
+DEFAULT_TX_EXPIRY_DELTA: int = 20
+MAX_SCRIPT_SIZE: int = 10_000
+MAX_SCRIPT_ELEMENT_SIZE: int = 520
+MAX_OP_RETURN_DATA: int = 80
+NULL_PREVOUT: bytes = b"\x00" * 32
 
 OVERWINTER_VERSION_GROUP_ID = 0x03C48270
 OVERWINTER_TX_VERSION = 3
@@ -187,15 +204,20 @@ class SaplingTx:
         shielded_outputs: list[bytes] | None = None,
     ) -> None:
         if version == OVERWINTER_TX_VERSION:
-            self.fOverwintered = True
-            self.nVersionGroupId = OVERWINTER_VERSION_GROUP_ID
-            self.nVersion = OVERWINTER_TX_VERSION
+            self.fOverwintered: bool = True
+            self.nVersionGroupId: int = OVERWINTER_VERSION_GROUP_ID
+            self.nVersion: int = OVERWINTER_TX_VERSION
         elif version == SAPLING_TX_VERSION:
             self.fOverwintered = True
             self.nVersionGroupId = SAPLING_VERSION_GROUP_ID
             self.nVersion = SAPLING_TX_VERSION
         else:
             raise Exception(f"Version: {version} not supported for SaplingTx")
+
+        if version == OVERWINTER_TX_VERSION and self.nVersionGroupId != OVERWINTER_VERSION_GROUP_ID:
+            raise ValueError("Version group ID mismatch for Overwinter")
+        if version == SAPLING_TX_VERSION and self.nVersionGroupId != SAPLING_VERSION_GROUP_ID:
+            raise ValueError("Version group ID mismatch for Sapling")
 
         self.vin = list(vin) if vin else []
         self.vout = list(vout) if vout else []
@@ -217,6 +239,10 @@ class SaplingTx:
         self.joinSplitPubKey: bytes = b""
         self.joinSplitSig: bytes = b""
         self.bindingSig: bytes = b""
+
+        # NOTE: vin/vout emptiness and valueBalance consistency are checked in
+        # FluxTransaction.validate(), not here, because inputs/outputs are
+        # added after construction via add_input()/add_output().
 
     def __bytes__(self) -> bytes:
         ret = b""

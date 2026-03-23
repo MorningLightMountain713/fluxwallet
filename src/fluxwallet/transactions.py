@@ -92,6 +92,29 @@ def script_add_locktime_csv(locktime_csv: int, script: bytes) -> bytes:
     return varstr(locktime_csv.to_bytes(4, "little")) + lockbytes + script
 
 
+def dust_threshold(output_size: int = 34, min_relay_fee_per_kb: int = 1000) -> int:
+    """Calculate dust threshold per daemon rules.
+    Formula: 3 * minRelayFee * (output_size + 148) / 1000
+    148 bytes = estimated input size to spend this output.
+    """
+    return 3 * min_relay_fee_per_kb * (output_size + 148) // 1000
+
+
+def _count_script_sigops(script_bytes: bytes) -> int:
+    """Count OP_CHECKSIG (1) and OP_CHECKMULTISIG (20) in raw script bytes."""
+    OP_CHECKSIG = 0xAC
+    OP_CHECKSIGVERIFY = 0xAD
+    OP_CHECKMULTISIG = 0xAE
+    OP_CHECKMULTISIGVERIFY = 0xAF
+    count = 0
+    for byte in script_bytes:
+        if byte in (OP_CHECKSIG, OP_CHECKSIGVERIFY):
+            count += 1
+        elif byte in (OP_CHECKMULTISIG, OP_CHECKMULTISIGVERIFY):
+            count += 20  # worst case: MAX_PUBKEYS_PER_MULTISIG
+    return count
+
+
 class TransactionError(Exception):
     """
     Handle Transaction class Exceptions
@@ -417,8 +440,12 @@ class Input:
         self.signatures: list[Signature] = []
         self.redeemscript: bytes = b""
         self.script_type: str | None = script_type
+        from fluxwallet.flux_transaction import NULL_PREVOUT
         if self.prev_txid == b"\0" * 32:
             self.script_type = "coinbase"
+        elif self.prev_txid == NULL_PREVOUT:
+            # Should not happen since b"\0"*32 == NULL_PREVOUT, but guard against future changes
+            raise TransactionError("Non-coinbase input has null prevout")
         self.double_spend: bool = double_spend
         self.locktime_cltv: int | None = locktime_cltv
         self.locktime_csv: int | None = locktime_csv
@@ -862,6 +889,9 @@ class Output(object):
         self.value: int = value_to_satoshi(value, network=network)
         if self.value is not None and self.value < 0:
             raise TransactionError("Output value cannot be negative: %d" % self.value)
+        from fluxwallet.flux_transaction import MAX_MONEY
+        if self.value is not None and self.value > MAX_MONEY:
+            raise TransactionError("Output value %d exceeds MAX_MONEY" % self.value)
         self.lock_script: bytes = b"" if lock_script is None else to_bytes(lock_script)
         self.public_hash: bytes = to_bytes(public_hash)
         if isinstance(address, Address):
@@ -1049,12 +1079,12 @@ class Output(object):
     # def set_locktime_time
 
     def set_locktime_relative(self, locktime: int) -> None:
-        """
-        Relative timelocks with CHECKSEQUENCEVERIFY (CSV) as defined in BIP112
-        :param locktime:
-        :return:
-        """
-        raise NotImplementedError("Relative timelocks not yet implemented")
+        """Set relative timelock using CHECKSEQUENCEVERIFY (CSV/BIP112)."""
+        if locktime < 0:
+            raise TransactionError("Relative locktime cannot be negative")
+        if locktime > SEQUENCE_LOCKTIME_MASK:
+            raise TransactionError(f"Relative locktime {locktime} exceeds maximum {SEQUENCE_LOCKTIME_MASK}")
+        self.sequence = locktime
 
     def set_locktime_relative_blocks(self, blocks: int) -> None:
         """
@@ -1856,6 +1886,58 @@ class TransactionMixin:
                 i.sequence = 0xFFFFFFFD
         self.sign_and_update()
 
+    def validate(self) -> bool:
+        """Validate transaction against Flux consensus rules before broadcast."""
+        from fluxwallet.flux_transaction import MAX_MONEY, MAX_TX_SIZE_AFTER_SAPLING, NULL_PREVOUT, MAX_STANDARD_TX_SIGOPS
+
+        # Size limit
+        raw = self.raw()
+        if len(raw) > MAX_TX_SIZE_AFTER_SAPLING:
+            raise TransactionError(f"Transaction size {len(raw)} exceeds limit {MAX_TX_SIZE_AFTER_SAPLING}")
+
+        # Output value bounds + overflow
+        total_output: int = 0
+        for out in self.outputs:
+            if out.value < 0:
+                raise TransactionError("Output value cannot be negative")
+            if out.value > MAX_MONEY:
+                raise TransactionError(f"Output value {out.value} exceeds MAX_MONEY")
+            total_output += out.value
+            if total_output > MAX_MONEY:
+                raise TransactionError("Total output value exceeds MAX_MONEY")
+
+        # Duplicate input detection
+        seen: set[tuple[str, int]] = set()
+        for inp in self.inputs:
+            key = (inp.prev_txid.hex(), inp.output_n_int)
+            if key in seen:
+                raise TransactionError(f"Duplicate input: {key[0][:16]}...:{key[1]}")
+            seen.add(key)
+
+        # Non-coinbase null prevout check
+        if not self.coinbase:
+            for inp in self.inputs:
+                if inp.prev_txid == NULL_PREVOUT:
+                    raise TransactionError("Non-coinbase input has null prevout")
+
+        # Sigop count
+        sigops = self.count_sigops()
+        if sigops > MAX_STANDARD_TX_SIGOPS:
+            raise TransactionError(f"Sigop count {sigops} exceeds limit {MAX_STANDARD_TX_SIGOPS}")
+
+        return True
+
+    def count_sigops(self) -> int:
+        """Count signature operations in all scripts."""
+        count = 0
+        for inp in self.inputs:
+            if inp.script:
+                count += _count_script_sigops(inp.script.raw if hasattr(inp.script, 'raw') else inp.script)
+        for out in self.outputs:
+            if out.lock_script:
+                count += _count_script_sigops(out.lock_script)
+        return count
+
     def sign(
         self,
         keys: list[HDKey | Key | bytes] | HDKey | Key | bytes | None = None,
@@ -1979,6 +2061,8 @@ class TransactionMixin:
                 )
             self.inputs[tid].signatures = [s for s in sig_domain if isinstance(s, Signature)]
             self.inputs[tid].update_scripts(hash_type)
+
+        self.validate()
 
     def sign_and_update(self, index_n: int | None = None) -> None:
         """
@@ -2721,6 +2805,26 @@ class FluxTransaction(TransactionMixin):
             witness_type=witness_type,
             flag=flag,
         )
+
+    def validate(self) -> bool:
+        """Validate Flux/Sapling-specific consensus rules."""
+        from fluxwallet.flux_transaction import SAPLING_MIN_TX_VERSION, TX_EXPIRY_HEIGHT_THRESHOLD
+        super().validate()
+        if self.version_int < SAPLING_MIN_TX_VERSION:
+            raise TransactionError(f"Transaction version {self.version_int} below Sapling minimum")
+        if self.expiry_height >= TX_EXPIRY_HEIGHT_THRESHOLD:
+            raise TransactionError(f"Expiry height {self.expiry_height} exceeds threshold")
+
+        # Non-empty transaction (daemon main.cpp:1480-1487)
+        has_shielded = bool(self.sapling_tx.vShieldedSpends or self.sapling_tx.vJoinSplit)
+        if not self.inputs and not self.outputs and not has_shielded:
+            raise TransactionError("Transaction must have at least one input, output, or shielded operation")
+
+        # valueBalance must be 0 when no shielded ops (daemon main.cpp:1585)
+        if self.sapling_tx.valueBalance != 0 and not self.sapling_tx.vShieldedSpends and not self.sapling_tx.vShieldedOutputs:
+            raise TransactionError("valueBalance must be 0 when there are no shielded spends or outputs")
+
+        return True
 
     def __repr__(self) -> str:
         return (
