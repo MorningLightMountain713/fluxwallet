@@ -489,27 +489,53 @@ class Wallet:
             db_uri=None,
         )
 
-        # Derive and store the Sapling spending key from the same seed
+        # Derive and store the Sapling spending key + initial receive address
         from fluxwallet.sapling import SHIELDED_AVAILABLE
 
         if SHIELDED_AVAILABLE:
+            import fluxwallet_sapling
+            from fluxwallet.encoding import bech32_encode
             from fluxwallet.sapling.keys import SaplingSpendingKey
 
             sk = SaplingSpendingKey.from_seed(seed)
+            fvk_bytes = sk.full_viewing_key().raw_bytes()
             store = await _get_store()
-            sapling_key = StoredKey(
+
+            # Master key — holds spending/viewing material, no address
+            sapling_master = StoredKey(
                 id=0,
                 wallet_id=wallet.wallet_id,
                 name=f"{name}_sapling",
                 key_type="sapling",
                 private=sk.raw_bytes(),
-                public=sk.full_viewing_key().raw_bytes(),
-                address=str(sk.default_address()),
+                public=fvk_bytes,
+                address="",
                 is_private=True,
                 network_name=network,
                 path="m/32'/19167'/0'",
+                depth=3,
+                purpose=32,
             )
-            store.add_key(sapling_key)
+            master_id = store.add_key(sapling_master)
+
+            # Initial receive address (diversifier 0)
+            result = fluxwallet_sapling.sapling_derive_address(fvk_bytes, 0)
+            found_div = int.from_bytes(result["diversifier"][:8], "little")
+            store.add_key(StoredKey(
+                id=0,
+                wallet_id=wallet.wallet_id,
+                parent_id=master_id,
+                name=f"{name}_z0",
+                key_type="sapling_address",
+                depth=5,
+                change=0,
+                address_index=found_div,
+                address=bech32_encode("za", result["payment_address"]),
+                path=f"m/32'/19167'/0'/0/{found_div}",
+                network_name=network,
+                encoding="bech32",
+                purpose=32,
+            ))
             await _save_store()
 
         return wallet
@@ -1692,6 +1718,58 @@ class Wallet:
         return await self.new_key(
             name=name, account_id=account_id, network=network, change=1
         )
+
+    async def new_sapling_key(self, change: int = 0, name: str = "") -> StoredKey:
+        """Create a new diversified Sapling z-address (receive or change)."""
+        import fluxwallet_sapling
+        from fluxwallet.encoding import bech32_encode
+
+        store = await _get_store()
+        masters = store.get_keys(wallet_id=self.wallet_id, key_type="sapling")
+        if not masters:
+            raise WalletError("No Sapling master key. Recreate wallet from mnemonic.")
+        master = masters[0]
+        if master.public is None:
+            raise WalletError("Sapling master key has no viewing key")
+
+        # Find highest diversifier for this change value
+        existing = store.get_keys(
+            wallet_id=self.wallet_id, key_type="sapling_address", change=change
+        )
+        existing.sort(key=lambda k: k.address_index, reverse=True)
+        next_index = (existing[0].address_index + 1) if existing else 0
+
+        # Derive via Rust (finds next valid diversifier >= next_index)
+        result = fluxwallet_sapling.sapling_derive_address(master.public, next_index)
+        addr_bytes: bytes = result["payment_address"]
+        found_div = int.from_bytes(result["diversifier"][:8], "little")
+
+        all_sapling_addrs = store.get_keys(
+            wallet_id=self.wallet_id, key_type="sapling_address"
+        )
+
+        addr_key = StoredKey(
+            id=0,
+            wallet_id=self.wallet_id,
+            parent_id=master.id,
+            name=name or f"{self.name}_z{len(all_sapling_addrs)}",
+            key_type="sapling_address",
+            depth=5,
+            change=change,
+            address_index=found_div,
+            address=bech32_encode("za", addr_bytes),
+            path=f"m/32'/19167'/0'/{change}/{found_div}",
+            network_name=self.network.name,
+            encoding="bech32",
+            purpose=32,
+        )
+        store.add_key(addr_key)
+        await _save_store()
+        return addr_key
+
+    async def new_sapling_key_change(self, name: str = "") -> StoredKey:
+        """Create a new Sapling change z-address."""
+        return await self.new_sapling_key(change=1, name=name)
 
     async def scan_key(
         self,
