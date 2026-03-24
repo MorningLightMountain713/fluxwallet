@@ -1444,8 +1444,21 @@ class Wallet:
 
     async def set_name(self, value: str) -> None:
         store = await _get_store()
+        old_name = self._name
         store.rename_wallet(self.wallet_id, value)
         self._name = value
+
+        for k in store.keys.values():
+            if k.wallet_id != self.wallet_id:
+                continue
+            if k.key_type == "sapling" and k.name == f"{old_name}_sapling":
+                k.name = f"{value}_sapling"
+                store._dirty = True
+            elif k.key_type == "sapling_address" and k.name.startswith(f"{old_name}_z"):
+                suffix = k.name[len(old_name):]
+                k.name = f"{value}{suffix}"
+                store._dirty = True
+
         await _save_store()
 
     async def get_cosigner(self) -> list[Wallet]:
