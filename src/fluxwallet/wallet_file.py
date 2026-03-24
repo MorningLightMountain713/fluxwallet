@@ -343,11 +343,30 @@ def load_key_from_file(key_file: str) -> bytes | None:
     return bytes.fromhex(key_hex)
 
 
+def load_key_from_stdin() -> bytes | None:
+    """Read master key hex from stdin if piped (not a TTY).
+
+    Usage: echo '<64-char-hex>' | fluxwallet wallet list
+    """
+    import sys
+
+    if sys.stdin.isatty():
+        return None
+    key_hex = sys.stdin.readline().strip()
+    if not key_hex:
+        return None
+    return bytes.fromhex(key_hex)
+
+
 def try_auto_unlock(wallet_path: str, key_file: str | None = None) -> bytes | None:
     """Try to get the master key from available sources.
 
-    Priority: key file → keychain → None (caller must prompt for password).
+    Priority: stdin → key file → keychain → None (most explicit wins).
     """
+    mk = load_key_from_stdin()
+    if mk:
+        return mk
+
     if key_file:
         mk = load_key_from_file(key_file)
         if mk:

@@ -33,6 +33,9 @@ fluxwallet = "fluxwallet.cli:app"
 [project.optional-dependencies]
 shielded = ["fluxwallet-sapling>=0.1.0"]
 
+[project.entry-points."keyring.backends"]
+fluxwallet-tpm = "fluxwallet.tpm_keyring"
+
 [tool.ruff]
 target-version = "py310"
 

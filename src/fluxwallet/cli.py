@@ -105,6 +105,9 @@ def _global_options(
     ] = None,
 ) -> None:
     _cli.key_file = key_file
+    from fluxwallet.wallet.core import _mgr
+
+    _mgr.key_file = key_file
 
 
 app = typer.Typer(
