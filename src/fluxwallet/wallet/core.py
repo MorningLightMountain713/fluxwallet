@@ -110,16 +110,14 @@ class _StoreManager:
             self.path = Path(path)
             return self.store
 
-        # Prompt for password if auto-unlock will fail
-        if not self.password:
-            mk = try_auto_unlock(str(path), key_file=self.key_file)
-            if mk is None and Wallet._password_prompt:
-                self.password = Wallet._password_prompt()
+        # Try auto-unlock once; prompt for password if it fails
+        auto_mk = try_auto_unlock(str(path), key_file=self.key_file)
+        if auto_mk is None and not self.password and Wallet._password_prompt:
+            self.password = Wallet._password_prompt()
 
         def _load() -> None:
             assert self.store is not None
-            # Fast path: keychain or key file has the master key
-            mk = try_auto_unlock(str(path), key_file=self.key_file)
+            mk = auto_mk
             if mk:
                 self.master_key = mk
                 self.store.load(str(path), master_key=mk)

@@ -16,7 +16,10 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import hashlib
+import os
 from pathlib import Path
+
+os.environ.setdefault("TSS2_LOG", "all+NONE")
 
 from keyring import credentials, errors
 from keyring.backend import KeyringBackend
