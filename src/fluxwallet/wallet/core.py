@@ -2730,6 +2730,7 @@ class Wallet:
                 account_id=account_id,
                 change=change,
                 purpose=self.purpose,
+                key_type=self.scheme,
                 path=newpath,
                 parent_id=parent_id,
                 encoding=self.encoding,
