@@ -25,6 +25,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from fluxwallet.config import DEFAULT_WALLET_FILE
+from fluxwallet.sapling import SHIELDED_AVAILABLE
 from fluxwallet.services import Service
 from fluxwallet.type_guards import is_hdkey, is_wallet_key
 from fluxwallet.wallet import Wallet, WalletError
@@ -116,8 +117,19 @@ tx_app = typer.Typer(help="Transactions", no_args_is_help=True)
 ssp_app = typer.Typer(help="SSP 2-of-2 multisig co-signing", no_args_is_help=True)
 db_app = typer.Typer(help="Database operations", no_args_is_help=True)
 
+def _require_shielded() -> None:
+    if not SHIELDED_AVAILABLE:
+        console.print(
+            "[bold red]Error:[/bold red] Shielded transactions require the sapling package.\n"
+            "Install with: [bold]uv pip install fluxwallet\\[shielded][/bold]"
+        )
+        raise typer.Exit(1)
+
+
 shielded_app = typer.Typer(
-    help="Shielded (Sapling) transaction management", no_args_is_help=True
+    help="Shielded (Sapling) transaction management",
+    no_args_is_help=True,
+    callback=_require_shielded,
 )
 
 app.add_typer(wallet_app, name="wallet")
@@ -181,12 +193,16 @@ async def wallet_create(
         w = await Wallet.from_mnemonic(name, mnemonic, network=network)
         key = await w.new_key()
 
+        z_line = ""
+        if SHIELDED_AVAILABLE:
+            z_line = f"[bold]z-receive:[/bold] {await w.z_address()}\n"
+
         console.print(
             Panel(
                 f"[bold]Name:[/bold]      {w.name}\n"
                 f"[bold]Network:[/bold]   {w.network.name}\n"
                 f"[bold]Receive:[/bold]   {key.address}\n"
-                f"[bold]z-receive:[/bold] {await w.z_address()}\n"  # always present on new wallets
+                f"{z_line}"
                 f"[bold]Mnemonic:[/bold]  {mnemonic}",
                 title="Wallet Created",
             )
@@ -212,10 +228,8 @@ async def wallet_restore(
         key = await w.new_key()
 
         z_line = ""
-        try:
+        if SHIELDED_AVAILABLE:
             z_line = f"[bold]z-receive:[/bold] {await w.z_address()}\n"
-        except WalletError:
-            pass
 
         console.print(
             Panel(
@@ -248,14 +262,14 @@ async def wallet_info(
 
         # Check for stored Sapling key
         z_addr_line = ""
-        try:
-            z_addr = await w.z_address()
-            # Truncate to fit panel (width - borders - label)
-            max_addr = console.width - 17
-            display = z_addr if len(z_addr) <= max_addr else z_addr[:max_addr - 1] + "…"
-            z_addr_line = f"\n[bold]z-receive:[/bold] {display}"
-        except WalletError:
-            pass
+        if SHIELDED_AVAILABLE:
+            try:
+                z_addr = await w.z_address()
+                max_addr = console.width - 17
+                display = z_addr if len(z_addr) <= max_addr else z_addr[:max_addr - 1] + "…"
+                z_addr_line = f"\n[bold]z-receive:[/bold] {display}"
+            except WalletError:
+                pass
 
         info = (
             f"[bold]Name:[/bold]      {w.name}\n"
