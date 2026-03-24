@@ -218,7 +218,8 @@ class FluxExplorerClient:
         indexer = _to_dict(indexer_raw)
         if not indexer:
             raise ClientError("No indexer data in /api/v1/status response")
-        height = _int_or_none(indexer, "currentHeight")
+        # Use chainHeight (from daemon) not currentHeight (indexer progress)
+        height = _int_or_none(indexer, "chainHeight")
         if height is None:
             raise ClientError("No currentHeight in /api/v1/status response")
         return height
