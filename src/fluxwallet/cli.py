@@ -614,9 +614,6 @@ async def tx_send(
         amount_sat = int(amount) if sat else value_to_satoshi(amount)
 
         w = await Wallet.open(wallet)
-        with console.status("Updating UTXOs..."):
-            await w.utxos_update()
-
         amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
 
         if not yes:
@@ -662,8 +659,6 @@ async def tx_sweep(
     """Sweep all funds to an address."""
     try:
         w = await Wallet.open(wallet)
-        with console.status("Updating UTXOs..."):
-            await w.utxos_update()
         balance = await w.balance(as_string=True)
 
         if not yes:
