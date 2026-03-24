@@ -2983,6 +2983,8 @@ class Wallet:
         ):
             if key.network_name in AUTH_ONLY_NETWORKS:
                 continue
+            if key.key_type in ("sapling", "sapling_address"):
+                continue
             addresslist.append(key.address)
         return addresslist
 
