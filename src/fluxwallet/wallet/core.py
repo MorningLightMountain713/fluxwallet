@@ -5050,7 +5050,7 @@ class Wallet:
 
         store = await _get_store()
         for k in store.keys.values():
-            if k.key_type == "sapling" and k.name == f"{self.name}_sapling":
+            if k.key_type == "sapling" and k.wallet_id == self.wallet_id:
                 if k.private is None:
                     raise WalletError(
                         f"Sapling key for '{self.name}' has no private key"
