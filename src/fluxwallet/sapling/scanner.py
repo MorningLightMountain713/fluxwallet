@@ -7,6 +7,11 @@ import httpx
 
 from fluxwallet.sapling import require_sapling
 from fluxwallet.sapling.notes import SaplingNote
+from fluxwallet.services.models import (
+    SaplingCommitment,
+    SaplingNullifier,
+    SaplingTreeState,
+)
 
 if TYPE_CHECKING:
     from fluxwallet.sapling.keys import SaplingIncomingViewingKey
@@ -18,7 +23,7 @@ class ScanResult:
 
     notes: list[SaplingNote]
     chain_height: int
-    commitments: list[dict[str, object]]
+    commitments: list[SaplingCommitment]
 
 
 class SaplingScanner:
@@ -48,12 +53,13 @@ class SaplingScanner:
             data = response.json()
 
         chain_height = data["chain_height"]
+        commitments = [SaplingCommitment(**c) for c in data["commitments"]]
 
-        for commitment in data["commitments"]:
-            cmu = bytes.fromhex(commitment["cmu"])
-            epk = bytes.fromhex(commitment["ephemeral_key"])
-            enc_ciphertext = bytes.fromhex(commitment["enc_ciphertext"])
-            height = commitment["block_height"]
+        for commitment in commitments:
+            cmu = bytes.fromhex(commitment.cmu)
+            epk = bytes.fromhex(commitment.ephemeral_key)
+            enc_ciphertext = bytes.fromhex(commitment.enc_ciphertext)
+            height = commitment.block_height
 
             result = self._ivk.try_decrypt(cmu, epk, enc_ciphertext, height)
             if result is not None:
@@ -61,15 +67,17 @@ class SaplingScanner:
                     value=result["value"],
                     rcm=result["rcm"],
                     address=result["address"],
-                    position=commitment.get("position", 0),
+                    position=commitment.position,
                     block_height=height,
-                    txid=commitment["txid"],
-                    output_index=commitment["output_index"],
+                    txid=commitment.txid,
+                    output_index=commitment.output_index,
                     nullifier=result["nullifier"],
                 )
                 notes.append(note)
 
-        return ScanResult(notes=notes, chain_height=chain_height, commitments=data["commitments"])
+        return ScanResult(
+            notes=notes, chain_height=chain_height, commitments=commitments,
+        )
 
     async def check_spent(
         self,
@@ -95,13 +103,14 @@ class SaplingScanner:
             response.raise_for_status()
             data = response.json()
 
-        for nf_entry in data["nullifiers"]:
-            nf_hex = nf_entry["nullifier"]
+        nullifiers = [SaplingNullifier(**nf) for nf in data["nullifiers"]]
+        for nf_entry in nullifiers:
+            nf_hex = nf_entry.nullifier
             if nf_hex in nullifier_map:
                 note = nullifier_map[nf_hex]
                 note.spent = True
-                note.spending_txid = nf_entry["txid"]
-                spent_txids.append(nf_entry["txid"])
+                note.spending_txid = nf_entry.txid
+                spent_txids.append(nf_entry.txid)
 
         return spent_txids
 
@@ -113,6 +122,6 @@ class SaplingScanner:
                 timeout=30.0,
             )
             response.raise_for_status()
-            data = response.json()
+            data = SaplingTreeState(**response.json())
 
-        return bytes.fromhex(data["root"])
+        return bytes.fromhex(data.root)

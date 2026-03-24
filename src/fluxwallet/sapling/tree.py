@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fluxwallet.sapling import fluxwallet_sapling, require_sapling
+from fluxwallet.services.models import SaplingCommitment
 
 
 class SaplingTree:
@@ -55,14 +56,14 @@ class SaplingTree:
         """Number of commitments in the tree."""
         return self._size
 
-    def add_commitments(self, commitments: list[dict[str, object]]) -> int:
+    def add_commitments(self, commitments: list[SaplingCommitment]) -> int:
         """Add pre-fetched commitments to the tree.
 
         Returns the count of commitments added.
         """
         count = 0
         for commitment in commitments:
-            cmu = bytes.fromhex(str(commitment["cmu"]))
+            cmu = bytes.fromhex(commitment.cmu)
             self.add_commitment(cmu)
             count += 1
         return count

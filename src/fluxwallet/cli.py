@@ -964,7 +964,7 @@ async def _broadcast_raw_tx(raw_tx: bytes) -> str:
     """Broadcast a raw transaction and return the txid."""
     srv = Service(network="flux")
     result = await srv.sendrawtransaction(raw_tx.hex())
-    return result.get("txid", raw_tx.hex()[:64])
+    return result.txid
 
 
 async def _new_z_address(wallet_name: str) -> tuple[str, int]:

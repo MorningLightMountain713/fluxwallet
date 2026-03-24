@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 #
-#    fluxwallet - Unit tests for FluxClient (Insight API)
+#    fluxwallet - Unit tests for InsightClient (Insight API)
 #
 
 import pytest
 import httpx
 from pytest_httpx import HTTPXMock
 
-from fluxwallet.services.runonflux import FluxClient, ClientError
+from fluxwallet.services.insight import InsightClient, ClientError
 
 # Valid-looking Flux test addresses (base58, correct length)
 ADDR1 = "t1RKat4ST1xNpMhE8b3iFjEZSFh2kiUMhC4"
@@ -17,11 +17,11 @@ ADDR3 = "t1N5jzMkfqEoGB5T3FHQwVk2SQz7x9tLQms"
 
 @pytest.fixture
 def client():
-    return FluxClient("flux", "https://explorer.runonflux.io", 100000000)
+    return InsightClient("flux", "https://explorer.runonflux.io", 100000000)
 
 
 @pytest.mark.asyncio
-async def test_blockcount(client: FluxClient, httpx_mock: HTTPXMock):
+async def test_blockcount(client: InsightClient, httpx_mock: HTTPXMock):
     httpx_mock.add_response(
         url="https://explorer.runonflux.io/api/sync",
         json={"height": 1500000, "status": "finished", "type": "from insight"},
@@ -31,7 +31,7 @@ async def test_blockcount(client: FluxClient, httpx_mock: HTTPXMock):
 
 
 @pytest.mark.asyncio
-async def test_getbalance(client: FluxClient, httpx_mock: HTTPXMock):
+async def test_getbalance(client: InsightClient, httpx_mock: HTTPXMock):
     httpx_mock.add_response(
         url="https://explorer.runonflux.io/api/addr/t1RKat4ST1xNpMhE8b3iFjEZSFh2kiUMhC4/balance",
         json=123456789,
@@ -41,7 +41,7 @@ async def test_getbalance(client: FluxClient, httpx_mock: HTTPXMock):
 
 
 @pytest.mark.asyncio
-async def test_getbalance_multiple(client: FluxClient, httpx_mock: HTTPXMock):
+async def test_getbalance_multiple(client: InsightClient, httpx_mock: HTTPXMock):
     httpx_mock.add_response(
         url=f"https://explorer.runonflux.io/api/addr/{ADDR2}/balance",
         json=100,
@@ -55,7 +55,7 @@ async def test_getbalance_multiple(client: FluxClient, httpx_mock: HTTPXMock):
 
 
 @pytest.mark.asyncio
-async def test_getutxos(client: FluxClient, httpx_mock: HTTPXMock):
+async def test_getutxos(client: InsightClient, httpx_mock: HTTPXMock):
     httpx_mock.add_response(
         url="https://explorer.runonflux.io/api/addr/t1RKat4ST1xNpMhE8b3iFjEZSFh2kiUMhC4/utxo",
         json=[
@@ -79,15 +79,15 @@ async def test_getutxos(client: FluxClient, httpx_mock: HTTPXMock):
     )
     utxos = await client.getutxos("t1RKat4ST1xNpMhE8b3iFjEZSFh2kiUMhC4")
     assert len(utxos) == 2
-    assert utxos[0]["txid"] == "ab" * 32
-    assert utxos[0]["output_n"] == 0
-    assert utxos[0]["value"] == 50000
-    assert utxos[1]["output_n"] == 1
-    assert utxos[1]["value"] == 75000
+    assert utxos[0].txid == "ab" * 32
+    assert utxos[0].output_n == 0
+    assert utxos[0].value == 50000
+    assert utxos[1].output_n == 1
+    assert utxos[1].value == 75000
 
 
 @pytest.mark.asyncio
-async def test_getutxos_with_limit(client: FluxClient, httpx_mock: HTTPXMock):
+async def test_getutxos_with_limit(client: InsightClient, httpx_mock: HTTPXMock):
     httpx_mock.add_response(
         url=f"https://explorer.runonflux.io/api/addr/{ADDR2}/utxo",
         json=[
@@ -101,7 +101,7 @@ async def test_getutxos_with_limit(client: FluxClient, httpx_mock: HTTPXMock):
 
 
 @pytest.mark.asyncio
-async def test_gettransaction(client: FluxClient, httpx_mock: HTTPXMock):
+async def test_gettransaction(client: InsightClient, httpx_mock: HTTPXMock):
     """Test gettransaction with metadata (fees, confirmations, block height)."""
     txid = "ab" * 32
 
@@ -132,17 +132,17 @@ async def test_gettransaction(client: FluxClient, httpx_mock: HTTPXMock):
 
 
 @pytest.mark.asyncio
-async def test_sendrawtransaction(client: FluxClient, httpx_mock: HTTPXMock):
+async def test_sendrawtransaction(client: InsightClient, httpx_mock: HTTPXMock):
     httpx_mock.add_response(
         url="https://explorer.runonflux.io/api/tx/send",
         json={"txid": "newtxid123"},
     )
     result = await client.sendrawtransaction("deadbeef")
-    assert result == {"txid": "newtxid123"}
+    assert result.txid == "newtxid123"
 
 
 @pytest.mark.asyncio
-async def test_sendrawtransaction_error(client: FluxClient, httpx_mock: HTTPXMock):
+async def test_sendrawtransaction_error(client: InsightClient, httpx_mock: HTTPXMock):
     httpx_mock.add_response(
         url="https://explorer.runonflux.io/api/tx/send",
         json={"error": "bad-txns"},
@@ -152,13 +152,13 @@ async def test_sendrawtransaction_error(client: FluxClient, httpx_mock: HTTPXMoc
 
 
 @pytest.mark.asyncio
-async def test_estimatefee(client: FluxClient):
+async def test_estimatefee(client: InsightClient):
     fee = await client.estimatefee()
     assert fee == 1000  # 1 sat/byte = 1000 sat/KB
 
 
 @pytest.mark.asyncio
-async def test_error_handling_http_error(client: FluxClient, httpx_mock: HTTPXMock):
+async def test_error_handling_http_error(client: InsightClient, httpx_mock: HTTPXMock):
     httpx_mock.add_response(
         url="https://explorer.runonflux.io/api/sync",
         status_code=404,
@@ -169,7 +169,7 @@ async def test_error_handling_http_error(client: FluxClient, httpx_mock: HTTPXMo
 
 
 @pytest.mark.asyncio
-async def test_error_handling_connection_error(client: FluxClient, httpx_mock: HTTPXMock):
+async def test_error_handling_connection_error(client: InsightClient, httpx_mock: HTTPXMock):
     httpx_mock.add_exception(
         httpx.ConnectError("Connection refused"),
         url="https://explorer.runonflux.io/api/sync",
@@ -179,7 +179,7 @@ async def test_error_handling_connection_error(client: FluxClient, httpx_mock: H
 
 
 @pytest.mark.asyncio
-async def test_getblockhash(client: FluxClient, httpx_mock: HTTPXMock):
+async def test_getblockhash(client: InsightClient, httpx_mock: HTTPXMock):
     httpx_mock.add_response(
         url="https://explorer.runonflux.io/api/block-index/100",
         json={"blockHash": "00000000abc123"},

@@ -17,7 +17,7 @@ from fluxwallet.flux_transaction import (
 )
 from fluxwallet.keys import BKeyError, Key
 from fluxwallet.scripts import Stack, decode_num, encode_num
-from fluxwallet.services.runonflux import FluxClient, _validate_address, _validate_utxo
+from fluxwallet.services.insight import InsightClient, _validate_address, _validate_utxo
 from fluxwallet.transactions import Output, TransactionError
 from fluxwallet.values import Value
 
@@ -116,11 +116,11 @@ class TestTransactionValueValidation(unittest.TestCase):
         self.assertEqual(tx.valueBalance, 0)
 
 
-class TestFluxClientSecurity:
+class TestInsightClientSecurity:
     @pytest.mark.asyncio
     async def test_client_rejects_http_url(self):
         with pytest.raises(ValueError):
-            FluxClient("flux", "http://explorer.runonflux.io", denominator=100000000)
+            InsightClient("flux", "http://explorer.runonflux.io", denominator=100000000)
 
     @pytest.mark.asyncio
     async def test_client_rejects_malicious_address(self):

@@ -25,6 +25,7 @@ dependencies = [
     "keyring>=25.7.0",
     "yarl>=1.0.0",
     "lmdb>=2.1.1",
+    "pydantic>=2.12.5",
 ]
 
 [project.scripts]

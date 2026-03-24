@@ -43,6 +43,7 @@ from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import Network, network_defined
 from fluxwallet.scripts import Script
 from fluxwallet.services.core import Service
+from fluxwallet.services.models import ProviderUtxo
 from fluxwallet.transactions import (
     FluxTransaction,
     Input,
@@ -3350,9 +3351,9 @@ class Wallet:
 
                 # Build lookup from network response
                 network_set: set[tuple[bytes, int]] = set()
-                network_lookup: dict[tuple[bytes, int], dict] = {}
+                network_lookup: dict[tuple[bytes, int], ProviderUtxo] = {}
                 for u in network_utxos:
-                    utxo_key = (bytes.fromhex(str(u["txid"])), int(u["output_n"]))
+                    utxo_key = (bytes.fromhex(u.txid), u.output_n)
                     network_set.add(utxo_key)
                     network_lookup[utxo_key] = u
 
@@ -3372,7 +3373,7 @@ class Wallet:
                         if utxo_key in network_set:
                             out.spent = False
                             net_u = network_lookup[utxo_key]
-                            tx.confirmations = int(net_u["confirmations"])
+                            tx.confirmations = net_u.confirmations
                             tx.status = "confirmed" if tx.confirmations else "unconfirmed"
                             store._dirty = True
                             matched.add(utxo_key)
@@ -3392,19 +3393,17 @@ class Wallet:
 
                 for utxo_key in network_set - matched:
                     u = network_lookup[utxo_key]
-                    skey = store.get_key(address=str(u["address"]))
+                    skey = store.get_key(address=u.address)
                     if not skey or skey.wallet_id != self.wallet_id:
                         continue
 
                     skey.used = True
-                    confirmations = int(u["confirmations"])
-                    status = "confirmed" if confirmations else "unconfirmed"
+                    status = "confirmed" if u.confirmations else "unconfirmed"
 
                     tx_record = store.get_transaction(
                         txid=utxo_key[0], wallet_id=self.wallet_id,
                     )
                     if tx_record is None:
-                        block_height = u.get("block_height")
                         tx_record = StoredTransaction(
                             id=0,
                             wallet_id=self.wallet_id,
@@ -3412,20 +3411,19 @@ class Wallet:
                             version=4 if network == "flux" else 1,
                             status=status,
                             is_complete=False,
-                            block_height=int(block_height) if block_height else None,
+                            block_height=u.block_height,
                             account_id=acct_id,
-                            confirmations=confirmations,
+                            confirmations=u.confirmations,
                             network_name=network,
                         )
                         store.add_transaction(tx_record)
 
-                    script_hex = str(u.get("script", ""))
                     tx_record.outputs.append(StoredTxOutput(
-                        output_n=int(u["output_n"]),
-                        value=int(u["value"]),
+                        output_n=u.output_n,
+                        value=u.value,
                         key_id=skey.id,
-                        address=str(u["address"]),
-                        script=bytes.fromhex(script_hex) if script_hex else b"",
+                        address=u.address,
+                        script=bytes.fromhex(u.script) if u.script else b"",
                         script_type=default_script_type,
                         spent=False,
                     ))

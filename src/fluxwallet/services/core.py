@@ -46,6 +46,7 @@ from fluxwallet.config import (
 )
 from fluxwallet.encoding import int_to_varbyteint, to_bytes, varstr
 from fluxwallet.networks import Network
+from fluxwallet.services.models import BroadcastResult, ProviderUtxo
 from fluxwallet.transactions import (
     FluxTransaction,
     transaction_update_spents,
@@ -65,10 +66,10 @@ class ProviderProtocol(Protocol):
     async def getbalance(self, addresslist: str | list[str]) -> int: ...
     async def getutxos(
         self, address: str, after_txid: str = "", limit: int = 0
-    ) -> list[dict[str, str | int | None]]: ...
+    ) -> list[ProviderUtxo]: ...
     async def getutxos_multi(
         self, addresslist: list[str], limit: int = 0
-    ) -> list[dict[str, str | int | None]]: ...
+    ) -> list[ProviderUtxo]: ...
     async def gettransaction(self, txid: str) -> FluxTransaction: ...
     async def gettransactions(
         self, address: str, after_txid: str = "", limit: int = 50
@@ -80,7 +81,7 @@ class ProviderProtocol(Protocol):
         self, address: str, after_tx_index: int = 0, limit: int = 0
     ) -> AsyncGenerator[list[FluxTransaction], None]: ...
     async def getrawtransaction(self, txid: str) -> str: ...
-    async def sendrawtransaction(self, rawtx: str) -> dict[str, str]: ...
+    async def sendrawtransaction(self, rawtx: str) -> BroadcastResult: ...
     async def estimatefee(self, blocks: int = 1) -> int: ...
     async def getblock(
         self,
@@ -410,7 +411,7 @@ class Service(metaclass=SingletonNetwork):
 
     async def getutxos(
         self, address: str, after_txid: str = "", limit: int = MAX_TRANSACTIONS
-    ) -> list[dict[str, str | int | None]]:
+    ) -> list[ProviderUtxo]:
         """
         Get list of unspent outputs (UTXO's) for specified address.
 
@@ -432,46 +433,44 @@ class Service(metaclass=SingletonNetwork):
         self.complete = True
 
         assert self.cache is not None
-        utxos_cache: list[dict[str, str | int | None]] = []
+        utxos_cache: list[ProviderUtxo] = []
         if self.min_providers <= 1:
-            utxos_cache_result: list[dict[str, str | int | None]] = (
+            raw_cache: list[dict[str, str | int | None]] = (
                 await self.cache.getutxos(address, bytes.fromhex(after_txid)) or []
             )
-            utxos_cache = utxos_cache_result
+            utxos_cache = [ProviderUtxo.model_validate(d) for d in raw_cache]
 
         if utxos_cache:
             self.results_cache_n = len(utxos_cache)
 
             # Last updated block does not always include spent info...
-            last_txid = utxos_cache[-1:][0]["txid"]
-            if isinstance(last_txid, str):
-                after_txid = last_txid
+            after_txid = utxos_cache[-1].txid
 
         utxos = await self._execute(lambda p: p.getutxos(address, after_txid, limit))
 
         # Update cache_transactions_node
         tasks = []
         for utxo in utxos:
-            tasks.append(self.cache.store_utxo(utxo["txid"], utxo["output_n"]))
+            tasks.append(self.cache.store_utxo(utxo.txid, utxo.output_n))
 
         await asyncio.gather(*tasks)
 
         if utxos and len(utxos) >= limit:
             self.complete = False
         elif not after_txid:
-            balance = sum(u["value"] for u in utxos if isinstance(u["value"], int))
+            balance = sum(u.value for u in utxos)
             await self.cache.store_address(address, balance=balance, n_utxos=len(utxos))
 
         return utxos_cache + utxos
 
     async def getutxos_multi(
         self, addresslist: list[str], limit: int = 0
-    ) -> list[dict[str, str | int]]:
+    ) -> list[ProviderUtxo]:
         """Get UTXOs for multiple addresses in a single API call.
 
         :param addresslist: List of address strings
         :param limit: Maximum UTXOs to return (0 = unlimited)
-        :returns: List of UTXO dicts
+        :returns: List of ProviderUtxo objects
         """
         if not addresslist:
             return []
@@ -665,14 +664,14 @@ class Service(metaclass=SingletonNetwork):
 
         return await self._execute(lambda p: p.getrawtransaction(txid))
 
-    async def sendrawtransaction(self, rawtx: str) -> dict[str, str]:
+    async def sendrawtransaction(self, rawtx: str) -> BroadcastResult:
         """
         Push a raw transaction to the network
 
         :param rawtx: Raw transaction as hexstring or bytes
         :type rawtx: str
 
-        :return dict: Send transaction result
+        :return BroadcastResult: Send transaction result
         """
         return await self._execute(lambda p: p.sendrawtransaction(rawtx))
 

@@ -11,7 +11,7 @@ import logging
 import re
 import ssl
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import certifi
 import httpx
@@ -19,6 +19,10 @@ import yarl
 
 from fluxwallet.config import TIMEOUT_REQUESTS
 from fluxwallet.networks import Network
+from fluxwallet.services.models import (
+    BroadcastResult,
+    ProviderUtxo,
+)
 from fluxwallet.transactions import FluxTransaction, Input, Output
 
 if TYPE_CHECKING:
@@ -26,7 +30,7 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-PROVIDERNAME = "flux_explorer"
+PROVIDERNAME = "fluxindexer"
 
 # Maximum batch size for transaction batch endpoint.
 _BATCH_SIZE = 100
@@ -105,7 +109,7 @@ def _validate_utxo(u: dict[str, object]) -> bool:
 
 
 class ClientError(Exception):
-    """Error raised by the FluxExplorer service client."""
+    """Error raised by the FluxIndexer service client."""
 
     def __init__(self, msg: str = "") -> None:
         self.msg: str = msg
@@ -115,7 +119,7 @@ class ClientError(Exception):
         return self.msg
 
 
-class FluxExplorerClient:
+class FluxIndexerClient:
     """Async client for the flux-blockchain-explorer API (v1).
 
     Uses the ClickHouse-backed FluxIndexer REST API. All methods are async.
@@ -142,7 +146,7 @@ class FluxExplorerClient:
         # Private/dev deployments (e.g. squidward) may use plain HTTP on a LAN.
         if parsed.scheme not in ("http", "https"):
             raise ValueError(
-                f"FluxExplorerClient requires HTTP(S), got: {self.base_url}"
+                f"FluxIndexerClient requires HTTP(S), got: {self.base_url}"
             )
         self.provider = PROVIDERNAME
         self.units = denominator
@@ -157,7 +161,7 @@ class FluxExplorerClient:
 
     # --- HTTP helpers ---
 
-    async def _get(self, path: str) -> dict[str, object] | list[object] | int | str:
+    async def _get(self, path: str) -> Any:
         """GET request to the FluxIndexer API.
 
         :param path: API path (appended to base_url/api/v1)
@@ -177,7 +181,7 @@ class FluxExplorerClient:
         except httpx.RequestError as e:
             raise ClientError(f"Request failed for {url}: {e}")
 
-    async def _post(self, path: str, data: dict[str, object]) -> dict[str, object]:
+    async def _post(self, path: str, data: dict[str, object]) -> Any:
         """POST request to the FluxIndexer API.
 
         :param path: API path (appended to base_url/api/v1)
@@ -267,13 +271,13 @@ class FluxExplorerClient:
         address: str,
         after_txid: str = "",
         limit: int = 0,
-    ) -> list[dict[str, str | int | None]]:
+    ) -> list[ProviderUtxo]:
         """Get unspent transaction outputs for an address.
 
         :param address: Flux address (t1... or t3...)
         :param after_txid: Only return UTXOs after this txid (unused, for API compat)
         :param limit: Maximum number of UTXOs to return (0 = unlimited)
-        :returns: List of UTXO dicts in wallet-expected format
+        :returns: List of ProviderUtxo objects
         """
         _validate_address(address)
         raw = await self._get(f"/addresses/{address}/utxos")
@@ -284,7 +288,7 @@ class FluxExplorerClient:
         if not isinstance(raw_utxos, list):
             raise ClientError(f"Unexpected utxos field type: {type(raw_utxos)}")
 
-        utxos: list[dict[str, str | int | None]] = []
+        utxos: list[ProviderUtxo] = []
         for u_raw in raw_utxos:
             u = _to_dict(u_raw)
             if not u:
@@ -294,15 +298,14 @@ class FluxExplorerClient:
             sats = _int_val(u, "valueSat", 0)
             block_height = _int_val(u, "blockHeight", 0)
             utxos.append(
-                {
-                    "address": address,
-                    "txid": _str_val(u, "txid"),
-                    "output_n": _int_val(u, "vout", 0),
-                    "value": sats,
-                    "script": "",
-                    "block_height": block_height,
-                    "confirmations": block_height,
-                }
+                ProviderUtxo(
+                    address=address,
+                    txid=_str_val(u, "txid"),
+                    output_n=_int_val(u, "vout", 0),
+                    value=sats,
+                    block_height=block_height,
+                    confirmations=block_height,
+                )
             )
             if limit and len(utxos) >= limit:
                 break
@@ -313,12 +316,12 @@ class FluxExplorerClient:
         self,
         addresslist: list[str],
         limit: int = 0,
-    ) -> list[dict[str, str | int | None]]:
+    ) -> list[ProviderUtxo]:
         """Get UTXOs for multiple addresses in a single batch call.
 
         :param addresslist: List of Flux addresses
         :param limit: Maximum UTXOs to return (0 = unlimited)
-        :returns: List of UTXO dicts in wallet-expected format
+        :returns: List of ProviderUtxo objects
         """
         if not addresslist:
             return []
@@ -328,7 +331,7 @@ class FluxExplorerClient:
 
         _ADDR_BATCH = 100
         _PAGE_SIZE = 1000
-        utxos: list[dict[str, str | int | None]] = []
+        utxos: list[ProviderUtxo] = []
 
         for i in range(0, len(addresslist), _ADDR_BATCH):
             batch = addresslist[i : i + _ADDR_BATCH]
@@ -365,15 +368,14 @@ class FluxExplorerClient:
                         else 0
                     )
                     utxos.append(
-                        {
-                            "address": _str_val(u, "address"),
-                            "txid": _str_val(u, "txid"),
-                            "output_n": _int_val(u, "vout", 0),
-                            "value": sats,
-                            "script": "",
-                            "block_height": block_height,
-                            "confirmations": confirmations,
-                        }
+                        ProviderUtxo(
+                            address=_str_val(u, "address"),
+                            txid=_str_val(u, "txid"),
+                            output_n=_int_val(u, "vout", 0),
+                            value=sats,
+                            block_height=block_height,
+                            confirmations=confirmations,
+                        )
                     )
                     if limit and len(utxos) >= limit:
                         return utxos
@@ -764,18 +766,18 @@ class FluxExplorerClient:
 
     # --- Broadcasting ---
 
-    async def sendrawtransaction(self, rawtx: str) -> dict[str, str]:
+    async def sendrawtransaction(self, rawtx: str) -> BroadcastResult:
         """Broadcast a raw transaction.
 
         :param rawtx: Transaction hex string
-        :returns: Dict with 'txid' key
+        :returns: BroadcastResult with txid
         :raises ClientError: If broadcast fails
         """
         result = await self._post("/transactions/broadcast", {"rawtx": rawtx})
         txid = result.get("txid")
         if not txid:
             raise ClientError(f"No txid in broadcast response: {result}")
-        return {"txid": str(txid)}
+        return BroadcastResult(txid=str(txid))
 
     # --- Fee estimation ---
 

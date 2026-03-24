@@ -1,8 +1,8 @@
 {
-  "flux": {
-    "provider": "runonflux",
+  "insight": {
+    "provider": "insight",
     "network": "flux",
-    "client_class": "FluxClient",
+    "client_class": "InsightClient",
     "provider_coin_id": "",
     "url": "https://explorer.runonflux.io",
     "api_key": "",
@@ -10,10 +10,10 @@
     "denominator": 100000000,
     "network_overrides": null
   },
-  "flux_explorer": {
-    "provider": "flux_explorer",
+  "fluxindexer": {
+    "provider": "fluxindexer",
     "network": "flux",
-    "client_class": "FluxExplorerClient",
+    "client_class": "FluxIndexerClient",
     "provider_coin_id": "",
     "url": "http://178.79.183.164:42067",
     "api_key": "",

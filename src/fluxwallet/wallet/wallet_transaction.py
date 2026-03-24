@@ -347,7 +347,7 @@ class WalletTransaction[T: TransactionMixin]:
 
         _logger.info(f"Successfully pushed transaction, result: {res}")
 
-        self.tx.txid = res["txid"]
+        self.tx.txid = res.txid
         self.status = "unconfirmed"
         self.pushed = True
 
