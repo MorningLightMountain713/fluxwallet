@@ -186,7 +186,7 @@ async def wallet_create(
                 f"[bold]Name:[/bold]      {w.name}\n"
                 f"[bold]Network:[/bold]   {w.network.name}\n"
                 f"[bold]Receive:[/bold]   {key.address}\n"
-                f"[bold]z-receive:[/bold] {await w.z_address()}\n"
+                f"[bold]z-receive:[/bold] {await w.z_address()}\n"  # always present on new wallets
                 f"[bold]Mnemonic:[/bold]  {mnemonic}",
                 title="Wallet Created",
             )
@@ -213,15 +213,15 @@ async def wallet_restore(
 
         z_line = ""
         try:
-            z_line = f"\n[bold]z-receive:[/bold] {await w.z_address()}"
-        except ValueError:
+            z_line = f"[bold]z-receive:[/bold] {await w.z_address()}\n"
+        except WalletError:
             pass
 
         console.print(
             Panel(
                 f"[bold]Name:[/bold]      {w.name}\n"
                 f"[bold]Network:[/bold]   {w.network.name}\n"
-                f"[bold]Receive:[/bold]   {key.address}"
+                f"[bold]Receive:[/bold]   {key.address}\n"
                 f"{z_line}",
                 title="Wallet Restored",
             )
@@ -254,7 +254,7 @@ async def wallet_info(
             max_addr = console.width - 17
             display = z_addr if len(z_addr) <= max_addr else z_addr[:max_addr - 1] + "…"
             z_addr_line = f"\n[bold]z-receive:[/bold] {display}"
-        except ValueError:
+        except WalletError:
             pass
 
         info = (
