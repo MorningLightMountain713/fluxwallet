@@ -173,8 +173,8 @@ class TestEncodingMethodsAddressConversion(unittest.TestCase):
         self.assertEqual(change_base('0000003acd8f60b766e48e9db32093b419c21de7e9b35f7e0d', 16, 58), '111GxfgFVyDW3zcFpUF1upSZoL7GCRiLk')
         self.assertEqual(change_base('1111GxfgFVyDW3zcFpUF1upSZoL7GCRiLk', 58, 256).hex(),
                          '000000003acd8f60b766e48e9db32093b419c21de7e9b35f7e0d')
-        self.assertRaisesRegex(EncodingError, "Invalid address hash160 length, should be 25 characters not",
-                                addr_base58_to_pubkeyhash, '1111GxfgFVyDW3zcFpUF1upSZoL7GCRiLk')
+        self.assertRaisesRegex(EncodingError, "checksum incorrect",
+                              addr_base58_to_pubkeyhash, '1111GxfgFVyDW3zcFpUF1upSZoL7GCRiLk')
 
 
 class TestEncodingMethodsStructures(unittest.TestCase):

@@ -755,34 +755,41 @@ def addr_base58_to_pubkeyhash(
     :return bytes, str: Public Key Hash
     """
 
-    try:
-        address_raw = change_base(address, 58, 256, 25)
-    except EncodingError as err:
-        raise EncodingError(f"Invalid address {address}: {err}")
-    if not isinstance(address_raw, bytes):
-        address_raw = (
-            str(address_raw).encode("ISO-8859-1")
-            if isinstance(address_raw, str)
-            else bytes(address_raw)
-            if isinstance(address_raw, list)
-            else address_raw.to_bytes((address_raw.bit_length() + 7) // 8, "big")
-        )
-    if len(address_raw) != 25:
+    # Bitcoin addresses are 25 bytes (1-byte prefix), Flux are 26 (2-byte prefix)
+    address_raw = None
+    for expected_len in (25, 26):
+        try:
+            raw = change_base(address, 58, 256, expected_len)
+            if not isinstance(raw, bytes):
+                raw = (
+                    str(raw).encode("ISO-8859-1")
+                    if isinstance(raw, str)
+                    else bytes(raw)
+                    if isinstance(raw, list)
+                    else raw.to_bytes((raw.bit_length() + 7) // 8, "big")
+                )
+            address_raw = raw
+            break
+        except EncodingError:
+            continue
+    if address_raw is None or len(address_raw) not in (25, 26):
         raise EncodingError(
-            "Invalid address hash160 length, should be 25 characters not %d"
-            % len(address_raw)
+            f"Invalid address {address}: could not decode to 25 or 26 bytes"
         )
     check: bytes = address_raw[-4:]
-    pkh: bytes = address_raw[:-4]
-    dsh = double_sha256(pkh)
+    payload: bytes = address_raw[:-4]  # prefix + hash160 (for checksum)
+    dsh = double_sha256(payload)
     checksum: bytes = dsh[:4] if isinstance(dsh, bytes) else dsh.encode()[:4]
     import hmac as _hmac
 
     if not _hmac.compare_digest(check, checksum):
-        raise ValueError("Invalid address, checksum incorrect")
+        raise EncodingError("Invalid address, checksum incorrect")
+    # Strip version prefix (1 byte for Bitcoin, 2 for Flux) to get 20-byte hash160
+    prefix_len = len(payload) - 20
+    hash160: bytes = payload[prefix_len:]
     if as_hex:
-        return pkh.hex()[2:]
-    return pkh[1:]
+        return hash160.hex()
+    return hash160
 
 
 def pubkeyhash_to_addr(
