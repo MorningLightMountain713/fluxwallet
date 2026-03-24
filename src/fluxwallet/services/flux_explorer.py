@@ -6,7 +6,6 @@ Primary endpoint: the FluxIndexer REST API (v1).
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
 import re
@@ -29,8 +28,6 @@ _logger = logging.getLogger(__name__)
 
 PROVIDERNAME = "flux_explorer"
 
-# Concurrency limit for parallel fetches.
-_CONCURRENCY = 10
 # Maximum batch size for transaction batch endpoint.
 _BATCH_SIZE = 100
 
@@ -315,10 +312,7 @@ class FluxExplorerClient:
         addresslist: list[str],
         limit: int = 0,
     ) -> list[dict[str, str | int | None]]:
-        """Get UTXOs for multiple addresses.
-
-        The explorer API does not have a multi-address UTXO endpoint,
-        so we query each address individually (concurrently).
+        """Get UTXOs for multiple addresses in a single batch call.
 
         :param addresslist: List of Flux addresses
         :param limit: Maximum UTXOs to return (0 = unlimited)
@@ -330,25 +324,52 @@ class FluxExplorerClient:
         for addr in addresslist:
             _validate_address(addr)
 
-        sem = asyncio.Semaphore(_CONCURRENCY)
-
-        async def _fetch(addr: str) -> list[dict[str, str | int | None]]:
-            async with sem:
-                return await self.getutxos(addr)
-
-        results = await asyncio.gather(
-            *[_fetch(addr) for addr in addresslist],
-            return_exceptions=True,
-        )
-
+        _ADDR_BATCH = 100
+        _PAGE_SIZE = 1000
         utxos: list[dict[str, str | int | None]] = []
-        for addr, result in zip(addresslist, results, strict=False):
-            if isinstance(result, BaseException):
-                _logger.warning("Failed to fetch UTXOs for %s: %s", addr, result)
-                continue
-            utxos.extend(result)
-            if limit and len(utxos) >= limit:
-                return utxos[:limit]
+
+        for i in range(0, len(addresslist), _ADDR_BATCH):
+            batch = addresslist[i : i + _ADDR_BATCH]
+            offset = 0
+
+            while True:
+                raw = await self._post(
+                    f"/addresses/utxos?limit={_PAGE_SIZE}&offset={offset}",
+                    {"addresses": batch},
+                )
+                if not isinstance(raw, dict):
+                    raise ClientError(
+                        f"Unexpected batch UTXO response: {type(raw)}"
+                    )
+                raw_utxos = raw.get("utxos", [])
+                if not isinstance(raw_utxos, list):
+                    raise ClientError(
+                        f"Unexpected utxos field: {type(raw_utxos)}"
+                    )
+
+                for u_raw in raw_utxos:
+                    u = _to_dict(u_raw)
+                    if not u:
+                        continue
+                    if not _validate_utxo(u):
+                        continue
+                    sats = _int_val(u, "valueSat", 0)
+                    utxos.append(
+                        {
+                            "address": _str_val(u, "address"),
+                            "txid": _str_val(u, "txid"),
+                            "output_n": _int_val(u, "vout", 0),
+                            "value": sats,
+                            "script": "",
+                            "confirmations": _int_val(u, "blockHeight", 0),
+                        }
+                    )
+                    if limit and len(utxos) >= limit:
+                        return utxos
+
+                if len(raw_utxos) < _PAGE_SIZE:
+                    break
+                offset += _PAGE_SIZE
 
         return utxos
 
