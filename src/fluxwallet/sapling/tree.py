@@ -61,7 +61,6 @@ class SaplingTree:
         self,
         explorer_url: str,
         from_height: int,
-        to_height: int,
     ) -> int:
         """Fetch all commitments in range and add to tree.
 
@@ -73,13 +72,13 @@ class SaplingTree:
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 f"{base_url}/api/v1/sapling/commitments",
-                params={"from": from_height, "to": to_height},
+                params={"from": from_height},
                 timeout=60.0,
             )
             response.raise_for_status()
-            commitments = response.json()
+            data = response.json()
 
-        for commitment in commitments:
+        for commitment in data["commitments"]:
             cmu = bytes.fromhex(commitment["cmu"])
             self.add_commitment(cmu)
             count += 1

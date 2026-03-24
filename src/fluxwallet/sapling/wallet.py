@@ -115,38 +115,33 @@ class ShieldedWallet:
     async def sync(self, up_to_height: int | None = None) -> int:
         """Scan for new notes from last scanned height.
 
+        If up_to_height is None, syncs to the explorer's chain tip.
         Returns the count of new notes found.
         """
-        if up_to_height is None:
-            raise ValueError(
-                "up_to_height is required (chain tip not auto-detected yet)"
-            )
-
-        if up_to_height <= self._last_scanned_height:
-            return 0
-
-        new_notes = await self._scanner.scan_range(
+        scan_result = await self._scanner.scan_range(
             self._last_scanned_height + 1,
-            up_to_height,
         )
+
+        chain_height = up_to_height or scan_result.chain_height
+        if chain_height <= self._last_scanned_height:
+            return 0
 
         await self._tree.sync_from_explorer(
             self._explorer_url,
             self._last_scanned_height + 1,
-            up_to_height,
         )
 
         if self._notes:
-            await self._scanner.check_spent(self._notes, up_to_height)
+            await self._scanner.check_spent(self._notes)
 
-        if new_notes:
-            await self._scanner.check_spent(new_notes, up_to_height)
+        if scan_result.notes:
+            await self._scanner.check_spent(scan_result.notes)
 
-        self._notes.extend(new_notes)
-        self._last_scanned_height = up_to_height
+        self._notes.extend(scan_result.notes)
+        self._last_scanned_height = chain_height
 
         await self._save_state()
-        return len(new_notes)
+        return len(scan_result.notes)
 
     def balance(self) -> int:
         """Sum of unspent note values in satoshis."""
