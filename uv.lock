@@ -367,7 +367,7 @@ requires-dist = [
     { name = "certifi", specifier = ">=2024.0.0" },
     { name = "coincurve", specifier = ">=21.0.0,<23" },
     { name = "cryptography", specifier = ">=46.0.0,<48" },
-    { name = "fluxwallet-sapling", marker = "extra == 'shielded'", editable = "../fluxwallet-sapling" },
+    { name = "fluxwallet-sapling", marker = "extra == 'shielded'", specifier = ">=0.1.0,<1" },
     { name = "httpx", specifier = ">=0.24.1,<1" },
     { name = "keyring", specifier = ">=25.7.0" },
     { name = "lmdb", specifier = ">=2.1.1" },
@@ -392,7 +392,14 @@ dev = [
 [[package]]
 name = "fluxwallet-sapling"
 version = "0.1.0"
-source = { editable = "../fluxwallet-sapling" }
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/98/32/c065e0db919bfeb4ab07e437fd240a45d0305c2027a25897d2119cfa5ffd/fluxwallet_sapling-0.1.0-cp313-cp313-macosx_14_0_arm64.whl", hash = "sha256:0d8909dd9098dae1ad169039288151cb1918eafce200ce1ee9ed5a4fc5b1479f", size = 53871818 },
+    { url = "https://files.pythonhosted.org/packages/b7/ea/19bb6d8c02a035d15f496e32b7cb478355e384c5e210cec6c17ca7283f50/fluxwallet_sapling-0.1.0-cp313-cp313-macosx_14_0_x86_64.whl", hash = "sha256:0451819984ec1e6e0d970fced27b5bba18335315cb7c467e04538e4127c351a1", size = 53496036 },
+    { url = "https://files.pythonhosted.org/packages/64/c9/1efa6b9912754552b19353d7d18201a2f4e6a85a4707a546aa28514085cc/fluxwallet_sapling-0.1.0-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:8f0252a5deac4c0e13079ca45b289b2bd90950650bbd0d67d91336927ac4b344", size = 53644443 },
+    { url = "https://files.pythonhosted.org/packages/9b/4c/e503c4104da3e196784bda1397f1bebd1f52dc0090614e5c91ffdf03ee77/fluxwallet_sapling-0.1.0-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:6c11586071cdce83ddced92c9df65041b0bc456da86c97108915b8375089d4d7", size = 53642175 },
+    { url = "https://files.pythonhosted.org/packages/0e/e3/88413ee42464f5c265d68cca375ef894c2475ce45bc97ba361501fc9b148/fluxwallet_sapling-0.1.0-cp313-cp313-win_amd64.whl", hash = "sha256:2c9df9669b70b8c069e281560d0ef6f2caad3031d08ba86ef4e26cee0f1f5312", size = 54343964 },
+]
 
 [[package]]
 name = "frozenlist"
