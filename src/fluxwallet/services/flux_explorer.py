@@ -348,7 +348,8 @@ class FluxExplorerClient:
                     raise ClientError(
                         f"Unexpected utxos field: {type(raw_utxos)}"
                     )
-                chain_height = int(raw.get("chain_height", 0))
+                raw_height = raw.get("chain_height", 0)
+                chain_height = int(raw_height) if isinstance(raw_height, (int, str)) else 0
 
                 for u_raw in raw_utxos:
                     u = _to_dict(u_raw)
