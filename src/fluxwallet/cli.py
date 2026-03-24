@@ -1092,7 +1092,8 @@ async def shielded_shield(
         sw = await w.open_shielded()
 
         amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
-        typer.confirm(f"Shield {amt_str} (fee: {fee} sat)?", abort=True)
+        fee_str = Value.from_satoshi(fee, network="flux").format_unit()
+        typer.confirm(f"Shield {amt_str} (fee: {fee_str})?", abort=True)
 
         transparent_inputs = await w.transparent_inputs_for_shielding(amount_sat, fee)
 
