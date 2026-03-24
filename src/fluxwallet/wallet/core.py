@@ -3,12 +3,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from itertools import groupby
 from operator import itemgetter
 from pathlib import Path
-from typing import Literal, overload
+from typing import TYPE_CHECKING, ClassVar, Literal, overload
 
 import msgpack
 
@@ -20,7 +22,13 @@ from fluxwallet.config import (
     MAX_TRANSACTIONS,
     WALLET_KEY_STRUCTURES,
 )
-from fluxwallet.encoding import int_to_varbyteint, to_bytes, to_hexstring, varstr
+from fluxwallet.encoding import (
+    addr_base58_to_pubkeyhash,
+    int_to_varbyteint,
+    to_bytes,
+    to_hexstring,
+    varstr,
+)
 from fluxwallet.keys import (
     Address,
     BKeyError,
@@ -52,6 +60,11 @@ from fluxwallet.values import Value, value_to_satoshi
 from fluxwallet.wallet import WalletTransaction
 from fluxwallet.wallet.errors import WalletError
 from fluxwallet.wallet.wallet_key import WalletKey
+from fluxwallet.wallet_file import (
+    store_key_in_keyring,
+    try_auto_unlock,
+    unwrap_master_key,
+)
 from fluxwallet.wallet_store import (
     StoredKey,
     StoredTransaction,
@@ -60,6 +73,10 @@ from fluxwallet.wallet_store import (
     StoredWallet,
     WalletStore,
 )
+
+if TYPE_CHECKING:
+    from fluxwallet.sapling.keys import SaplingSpendingKey
+    from fluxwallet.sapling.wallet import ShieldedWallet
 
 _logger = logging.getLogger(__name__)
 
@@ -87,17 +104,17 @@ class _StoreManager:
         if self.store is not None:
             return self.store
 
-        from fluxwallet.wallet_file import (
-            store_key_in_keyring,
-            try_auto_unlock,
-            unwrap_master_key,
-        )
-
         self.store = WalletStore()
         path = self.path or DEFAULT_WALLET_FILE
         if not Path(path).exists():
             self.path = Path(path)
             return self.store
+
+        # Prompt for password if auto-unlock will fail
+        if not self.password:
+            mk = try_auto_unlock(str(path), key_file=self.key_file)
+            if mk is None and Wallet._password_prompt:
+                self.password = Wallet._password_prompt()
 
         def _load() -> None:
             assert self.store is not None
@@ -173,6 +190,23 @@ type GenericKeyType = (
     | list[HDKey]
     | list[WalletKey]
 )
+
+
+@dataclass(frozen=True)
+class Utxo:
+    """An unspent transaction output available for spending."""
+
+    key_id: int
+    output_n: int
+    value: int
+    spent: bool
+    script: bytes | None
+    script_type: str
+    address: str
+    confirmations: int
+    txid: str
+    network_name: str
+    transaction_id: int
 
 
 def _resolve_single_key(
@@ -284,6 +318,92 @@ class Wallet:
     Each wallet name must be unique and can contain only one cointype and purpose, but practically unlimited
     accounts and addresses.
     """
+
+    _password_prompt: ClassVar[Callable[[], str] | None] = None
+
+    @classmethod
+    def set_password_prompt(cls, callback: Callable[[], str] | None) -> None:
+        """Register a UI callback for password prompting."""
+        cls._password_prompt = callback
+
+    @classmethod
+    def configure(cls, *, key_file: str | None = None) -> None:
+        """Set store unlock credentials before any wallet operations."""
+        _mgr.key_file = key_file
+
+    @classmethod
+    async def ensure_loaded(cls) -> None:
+        """Ensure the wallet store is loaded and decrypted."""
+        await _get_store()
+
+    @classmethod
+    async def list_all(cls, include_cosigners: bool = False) -> list[dict[str, str | int | None]]:
+        """List all wallets with metadata."""
+        store = await _get_store()
+        wallets: list[dict[str, str | int | None]] = []
+        for w in store.list_wallets():
+            if w.parent_id and not include_cosigners:
+                continue
+            wallets.append({
+                "id": w.id,
+                "name": w.name,
+                "owner": w.owner,
+                "network": w.network_name,
+                "purpose": w.purpose,
+                "scheme": w.scheme,
+                "main_key_id": w.main_key_id,
+                "parent_id": w.parent_id,
+            })
+        return wallets
+
+    @classmethod
+    async def exists(cls, ident: str | int) -> bool:
+        """Check if a wallet exists by name or ID."""
+        store = await _get_store()
+        if isinstance(ident, int) or (isinstance(ident, str) and ident.isdigit()):
+            return store.get_wallet(wallet_id=int(ident) if isinstance(ident, str) else ident) is not None
+        return store.get_wallet(name=str(ident)) is not None
+
+    @classmethod
+    async def delete(cls, ident: str | int, *, force: bool = False) -> bool:
+        """Delete a wallet and associated keys and transactions."""
+        store = await _get_store()
+        if isinstance(ident, int) or (isinstance(ident, str) and ident.isdigit()):
+            w = store.get_wallet(wallet_id=int(ident) if isinstance(ident, str) else ident)
+        else:
+            w = store.get_wallet(name=str(ident))
+        if not w:
+            raise WalletError(f"Wallet '{ident}' not found")
+        if not force:
+            keys = store.get_keys(w.id)
+            if any(k.balance and k.is_private for k in keys):
+                raise WalletError(
+                    "Wallet still has unspent outputs. Use force=True to delete."
+                )
+        store.delete_wallet(w.id)
+        await _save_store()
+        return True
+
+    @classmethod
+    async def empty(cls, ident: str | int) -> bool:
+        """Remove all generated keys and transactions, keeping the master key."""
+        store = await _get_store()
+        if isinstance(ident, int) or (isinstance(ident, str) and ident.isdigit()):
+            w = store.get_wallet(wallet_id=int(ident) if isinstance(ident, str) else ident)
+        else:
+            w = store.get_wallet(name=str(ident))
+        if not w:
+            raise WalletError(f"Wallet '{ident}' not found")
+        keys_to_remove = [
+            k for k in store.get_keys(w.id) if k.parent_id and k.parent_id != 0
+        ]
+        for k in keys_to_remove:
+            store._remove_key(k.id)
+        tx_ids = list(store._txs_by_wallet.get(w.id, []))
+        for tid in tx_ids:
+            store._remove_transaction(tid)
+        await _save_store()
+        return True
 
     @classmethod
     async def _create(
@@ -1071,6 +1191,101 @@ class Wallet:
         await wallet._sync_from_store()
 
         return wallet
+
+    @classmethod
+    async def list_all(
+        cls, include_cosigners: bool = False
+    ) -> list[dict[str, str | int | None]]:
+        """List all wallets. Returns list of dicts with id, name, owner, network, etc."""
+        store = await _get_store()
+        wallets: list[dict[str, str | int | None]] = []
+        for w in store.list_wallets():
+            if w.parent_id and not include_cosigners:
+                continue
+            wallets.append(
+                {
+                    "id": w.id,
+                    "name": w.name,
+                    "owner": w.owner,
+                    "network": w.network_name,
+                    "purpose": w.purpose,
+                    "scheme": w.scheme,
+                    "main_key_id": w.main_key_id,
+                    "parent_id": w.parent_id,
+                }
+            )
+        return wallets
+
+    @classmethod
+    async def exists(cls, wallet: str | int) -> bool:
+        """Check if a wallet exists by name or ID."""
+        store = await _get_store()
+        if isinstance(wallet, str):
+            return store.wallet_exists(wallet)
+        return store.get_wallet(wallet_id=wallet) is not None
+
+    @classmethod
+    async def delete(
+        cls, wallet: str | int, *, force: bool = False
+    ) -> bool:
+        """Delete wallet and associated keys and transactions."""
+        store = await _get_store()
+
+        if isinstance(wallet, int) or (isinstance(wallet, str) and wallet.isdigit()):
+            w = store.get_wallet(
+                wallet_id=int(wallet) if isinstance(wallet, str) else wallet
+            )
+        else:
+            w = store.get_wallet(name=str(wallet))
+
+        if not w:
+            raise WalletError(f"Wallet '{wallet}' not found")
+
+        wallet_id = w.id
+
+        if not force:
+            keys = store.get_keys(wallet_id)
+            if any(k.balance and k.is_private for k in keys):
+                raise WalletError(
+                    "Wallet still has unspent outputs. Use 'force=True' to delete this wallet"
+                )
+
+        store.delete_wallet(wallet_id)
+        await _save_store()
+
+        _logger.info(f"Wallet '{wallet}' deleted")
+        return True
+
+    @classmethod
+    async def empty(cls, wallet: str | int) -> bool:
+        """Remove all generated keys and transactions from wallet, keeping the masterkey."""
+        store = await _get_store()
+
+        if isinstance(wallet, int) or (isinstance(wallet, str) and wallet.isdigit()):
+            w = store.get_wallet(
+                wallet_id=int(wallet) if isinstance(wallet, str) else wallet
+            )
+        else:
+            w = store.get_wallet(name=str(wallet))
+
+        if not w:
+            raise WalletError(f"Wallet '{wallet}' not found")
+
+        wallet_id = w.id
+
+        keys_to_remove = [
+            k for k in store.get_keys(wallet_id) if k.parent_id and k.parent_id != 0
+        ]
+        for k in keys_to_remove:
+            store._remove_key(k.id)
+
+        tx_ids = list(store._txs_by_wallet.get(wallet_id, []))
+        for tid in tx_ids:
+            store._remove_transaction(tid)
+
+        await _save_store()
+        _logger.info(f"All keys and transactions from wallet '{wallet}' deleted")
+        return True
 
     def __enter__(self) -> Wallet:
         return self
@@ -3268,7 +3483,7 @@ class Wallet:
         network: str | None = None,
         min_confirms: int = 0,
         key_id: int | list[int] | None = None,
-    ) -> list[dict[str, str | int | bool | bytes]]:
+    ) -> list[Utxo]:
         """Get UTXO's from store."""
         first_key_id: int | None = (
             key_id
@@ -3308,23 +3523,21 @@ class Wallet:
                 if not k:
                     continue
 
-                u = {
-                    "key_id": out.key_id,
-                    "output_n": out.output_n,
-                    "value": out.value,
-                    "spent": out.spent,
-                    "script": out.script,
-                    "script_type": out.script_type,
-                    "address": k.address,
-                    "confirmations": int(tx.confirmations),
-                    "txid": tx.txid.hex(),
-                    "network_name": tx.network_name,
-                    "transaction_id": tx.id,
-                }
-                res.append(u)
+                res.append(Utxo(
+                    key_id=out.key_id,
+                    output_n=out.output_n,
+                    value=out.value,
+                    spent=out.spent,
+                    script=out.script,
+                    script_type=out.script_type,
+                    address=k.address,
+                    confirmations=int(tx.confirmations),
+                    txid=tx.txid.hex(),
+                    network_name=tx.network_name,
+                    transaction_id=tx.id,
+                ))
 
-        # Sort by confirmations descending
-        res.sort(key=lambda x: x["confirmations"], reverse=True)
+        res.sort(key=lambda x: x.confirmations, reverse=True)
         return res
 
     async def utxo_add(
@@ -4691,13 +4904,12 @@ class Wallet:
         if not utxos:
             raise WalletError("Cannot sweep wallet, no UTXO's found")
         for utxo in utxos:
-            u_value = int(utxo["value"])
-            if u_value <= self.network.dust_amount:
+            if utxo.value <= self.network.dust_amount:
                 continue
             input_arr.append(
-                (str(utxo["txid"]), int(utxo["output_n"]), int(utxo["key_id"]), u_value)
+                (utxo.txid, utxo.output_n, utxo.key_id, utxo.value)
             )
-            total_amount += u_value
+            total_amount += utxo.value
         srv = Service(
             network=network,
             providers=self.providers,
@@ -4833,6 +5045,79 @@ class Wallet:
             data = msgpack.unpack(f, raw=False)
         t = FluxTransaction.from_dict(data)
         return await self.transaction_import(t)
+
+    async def sapling_spending_key(self) -> SaplingSpendingKey:
+        """Load the Sapling spending key for this wallet."""
+        from fluxwallet.sapling.keys import SaplingSpendingKey
+
+        store = await _get_store()
+        for k in store.keys.values():
+            if k.key_type == "sapling" and k.name == f"{self.name}_sapling":
+                if k.private is None:
+                    raise WalletError(
+                        f"Sapling key for '{self.name}' has no private key"
+                    )
+                return SaplingSpendingKey(k.private, k.public or b"", b"")
+        raise WalletError(
+            f"No Sapling key found for wallet '{self.name}'. "
+            "Recreate the wallet from its mnemonic to enable shielded support."
+        )
+
+    async def z_address(self, change: int = 0) -> str:
+        """Get the latest Sapling z-address for this wallet."""
+        store = await _get_store()
+        addrs = store.get_keys(
+            wallet_id=self.wallet_id, key_type="sapling_address", change=change,
+        )
+        if not addrs:
+            raise WalletError(f"No z-address for wallet '{self.name}'")
+        addrs.sort(key=lambda k: k.address_index, reverse=True)
+        return addrs[0].address
+
+    async def open_shielded(self, explorer_url: str) -> ShieldedWallet:
+        """Create a ShieldedWallet backed by this wallet's Sapling key."""
+        from fluxwallet.sapling.wallet import ShieldedWallet
+
+        if self.multisig:
+            raise WalletError(
+                "Shielded transactions not supported for multisig wallets."
+            )
+        sk = await self.sapling_spending_key()
+        store = await _get_store()
+        sw = store.get_wallet(name=self.name)
+        if sw is None:
+            raise WalletError(f"Wallet '{self.name}' not found in store")
+        return ShieldedWallet(sk, explorer_url, self.wallet_id, store, sw, save_callback=_save_store)
+
+    async def transparent_inputs_for_shielding(
+        self, amount: int, fee: int,
+    ) -> list[dict[str, bytes | int]]:
+        """Select UTXOs and return transparent inputs for a shielding transaction."""
+        store = await _get_store()
+        utxo_list = await self.utxos()
+        total_needed = amount + fee
+        inputs: list[dict[str, bytes | int]] = []
+        gathered = 0
+        for utxo in utxo_list:
+            if gathered >= total_needed:
+                break
+            k = store.get_key(key_id=utxo.key_id)
+            if k is None or k.private is None:
+                continue
+            addr_hash = addr_base58_to_pubkeyhash(k.address)
+            inputs.append({
+                "txid": bytes.fromhex(utxo.txid),
+                "vout": utxo.output_n,
+                "address_hash": addr_hash,
+                "value": utxo.value,
+                "secret_key": k.private,
+            })
+            gathered += utxo.value
+        if gathered < total_needed:
+            raise WalletError(
+                f"Insufficient transparent balance: need {total_needed}, have {gathered}"
+            )
+        return inputs
 
     async def info(self, detail: int = 3) -> None:
         """Prints wallet information to standard output."""

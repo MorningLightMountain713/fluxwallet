@@ -33,7 +33,6 @@ from fluxwallet.networks import Network
 from fluxwallet.services.relay import RelayError, SSPRelayClient
 from fluxwallet.type_guards import is_hdkey, is_wallet_key
 from fluxwallet.wallet import Wallet, WalletError
-from fluxwallet.wallet.core import _get_store
 
 _logger = logging.getLogger(__name__)
 
@@ -96,7 +95,7 @@ class SSPWallet:
         :param network: Network name (default: 'flux')
         :returns: SSPWallet instance ready for pairing
         """
-        await _get_store()
+        await Wallet.ensure_loaded()
 
         if isinstance(keys, str) and len(keys.split()) > 1:
             seed = Mnemonic().to_seed(keys)

@@ -49,9 +49,7 @@ async def main():
     if utxos:
         print(f"UTXOs ({len(utxos)}):")
         for u in utxos:
-            txid = u["txid"]
-            assert isinstance(txid, str), "txid must be a string"
-            print(f"  {txid[:16]}... idx={u['output_n']} value={u['value']}")
+            print(f"  {u.txid[:16]}... idx={u.output_n} value={u.value}")
     else:
         print("No UTXOs found.")
 

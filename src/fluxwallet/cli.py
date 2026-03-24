@@ -16,12 +16,7 @@ import io
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, TypeVar
-
-if TYPE_CHECKING:
-    from fluxwallet.sapling.keys import SaplingSpendingKey
-    from fluxwallet.sapling.wallet import ShieldedWallet
-    from fluxwallet.wallet_store import StoredKey
+from typing import Annotated, TypeVar
 
 import qrcode
 import typer
@@ -33,7 +28,7 @@ from fluxwallet.config import DEFAULT_WALLET_FILE
 from fluxwallet.services import Service
 from fluxwallet.type_guards import is_hdkey, is_wallet_key
 from fluxwallet.wallet import Wallet, WalletError
-from fluxwallet.wallet.core import _get_store
+from fluxwallet.wallet.core import AUTH_ONLY_NETWORKS
 from fluxwallet.wallet_file import change_password as _change_wallet_password
 from fluxwallet.wallet_file import is_wallet_file
 
@@ -84,7 +79,7 @@ def _print_qr(data: str) -> None:
 
 async def _ensure_encrypted() -> None:
     """Ensure wallet store is loaded."""
-    await _get_store()
+    await Wallet.ensure_loaded()
 
 
 # ---------------------------------------------------------------------------
@@ -105,9 +100,8 @@ def _global_options(
     ] = None,
 ) -> None:
     _cli.key_file = key_file
-    from fluxwallet.wallet.core import _mgr
-
-    _mgr.key_file = key_file
+    Wallet.configure(key_file=key_file)
+    Wallet.set_password_prompt(lambda: typer.prompt("Wallet password", hide_input=True))
 
 
 app = typer.Typer(
@@ -143,9 +137,7 @@ app.add_typer(shielded_app, name="shielded")
 @async_command
 async def wallet_list() -> None:
     """List all wallets."""
-    from fluxwallet.wallets import wallets_list
-
-    wallets = await wallets_list()
+    wallets = await Wallet.list_all()
     if not wallets:
         console.print("No wallets found.")
         return
@@ -194,7 +186,7 @@ async def wallet_create(
                 f"[bold]Name:[/bold]      {w.name}\n"
                 f"[bold]Network:[/bold]   {w.network.name}\n"
                 f"[bold]Receive:[/bold]   {key.address}\n"
-                f"[bold]z-receive:[/bold] {await _get_z_address(w.name)}\n"
+                f"[bold]z-receive:[/bold] {await w.z_address()}\n"
                 f"[bold]Mnemonic:[/bold]  {mnemonic}",
                 title="Wallet Created",
             )
@@ -221,7 +213,7 @@ async def wallet_restore(
 
         z_line = ""
         try:
-            z_line = f"\n[bold]z-receive:[/bold] {await _get_z_address(w.name)}"
+            z_line = f"\n[bold]z-receive:[/bold] {await w.z_address()}"
         except ValueError:
             pass
 
@@ -257,7 +249,7 @@ async def wallet_info(
         # Check for stored Sapling key
         z_addr_line = ""
         try:
-            z_addr = await _get_z_address(w.name)
+            z_addr = await w.z_address()
             # Truncate to fit panel (width - borders - label)
             max_addr = console.width - 17
             display = z_addr if len(z_addr) <= max_addr else z_addr[:max_addr - 1] + "…"
@@ -398,8 +390,6 @@ async def key_list(
     limit: Annotated[int, typer.Option("--limit", "-n", help="Max keys to show")] = 0,
 ) -> None:
     """List wallet keys and addresses."""
-    from fluxwallet.wallet.core import AUTH_ONLY_NETWORKS
-
     try:
         w = await Wallet.open(wallet)
         keys = await w.keys()
@@ -553,14 +543,14 @@ async def tx_utxos(
         from fluxwallet.values import Value
 
         for u in utxos:
-            txid = str(u.get("txid", ""))
-            value = Value.from_satoshi(int(u["value"]), network="flux")
+            txid = u.txid
+            value = Value.from_satoshi(u.value, network="flux")
             table.add_row(
                 txid[:16] + "..." if len(txid) > 16 else txid,
-                str(u.get("output_n", "")),
-                str(u.get("address", "")),
+                str(u.output_n),
+                u.address,
                 str(value),
-                str(u.get("confirmations", "")),
+                str(u.confirmations),
             )
 
         console.print(table)
@@ -956,66 +946,6 @@ FLUX_EXPLORER_URL = "http://178.79.183.164:42067"
 FLUX_COIN_TYPE = 19167
 
 
-async def _find_sapling_master(wallet_name: str) -> StoredKey:
-    """Find the master Sapling key (spending/viewing material) for a wallet."""
-    from fluxwallet.wallet.core import _get_store
-
-    store = await _get_store()
-    for k in store.keys.values():
-        if k.key_type == "sapling" and k.name == f"{wallet_name}_sapling":
-            return k
-    raise ValueError(
-        f"No Sapling key found for wallet '{wallet_name}'. "
-        "Recreate the wallet from its mnemonic to enable shielded support."
-    )
-
-
-async def _load_sapling_key(wallet_name: str) -> SaplingSpendingKey:
-    """Load the stored Sapling spending key for a wallet."""
-    from fluxwallet.sapling.keys import SaplingSpendingKey
-
-    k = await _find_sapling_master(wallet_name)
-    if k.private is None:
-        raise ValueError(f"Sapling key for '{wallet_name}' has no private key")
-    # Master key has no address — pass empty bytes for default_addr
-    return SaplingSpendingKey(k.private, k.public or b"", b"")
-
-
-async def _get_z_address(wallet_name: str) -> str:
-    """Get the latest receive z-address for a wallet."""
-    from fluxwallet.wallet.core import _get_store
-
-    w = await Wallet.open(wallet_name)
-    store = await _get_store()
-    addrs = store.get_keys(
-        wallet_id=w.wallet_id, key_type="sapling_address", change=0
-    )
-    if not addrs:
-        raise ValueError(f"No z-address for wallet '{wallet_name}'")
-    addrs.sort(key=lambda k: k.address_index, reverse=True)
-    return addrs[0].address
-
-
-async def _open_shielded_wallet(
-    wallet_name: str, explorer: str
-) -> tuple[ShieldedWallet, Wallet]:
-    """Open a wallet and create its ShieldedWallet with persisted state."""
-    from fluxwallet.sapling.wallet import ShieldedWallet
-
-    w = await Wallet.open(wallet_name)
-    if w.multisig:
-        raise ValueError(
-            "Shielded transactions are not supported for multisig wallets. "
-            "Sapling uses a single spending key, not M-of-N."
-        )
-    sk = await _load_sapling_key(wallet_name)
-    store = await _get_store()
-    sw_stored = store.get_wallet(name=wallet_name)
-    if sw_stored is None:
-        raise ValueError(f"Wallet '{wallet_name}' not found in store")
-    return ShieldedWallet(sk, explorer, w.wallet_id, store, sw_stored), w
-
-
 async def _broadcast_raw_tx(raw_tx: bytes) -> str:
     """Broadcast a raw transaction and return the txid."""
     srv = Service(network="flux")
@@ -1045,7 +975,8 @@ async def shielded_address(
         return
 
     try:
-        z_address = await _get_z_address(wallet)
+        w = await Wallet.open(wallet)
+        z_address = await w.z_address()
 
         console.print(
             Panel(
@@ -1107,7 +1038,8 @@ async def shielded_balance(
     from fluxwallet.values import Value
 
     try:
-        sw, _ = await _open_shielded_wallet(wallet, explorer)
+        w = await Wallet.open(wallet)
+        sw = await w.open_shielded(explorer)
 
         balance_sat = sw.balance()
         balance_str = Value.from_satoshi(balance_sat, network="flux").format_unit()
@@ -1145,7 +1077,8 @@ async def shielded_sync(
 
 
     try:
-        sw, _ = await _open_shielded_wallet(wallet, explorer)
+        w = await Wallet.open(wallet)
+        sw = await w.open_shielded(explorer)
 
         with console.status("Scanning shielded transactions..."):
             new_count = await sw.sync(up_to_height=up_to)
@@ -1182,62 +1115,16 @@ async def shielded_shield(
         )
         return
 
-    from fluxwallet.encoding import addr_base58_to_pubkeyhash
     from fluxwallet.values import Value
-    from fluxwallet.wallet.core import _get_store
 
     try:
-        sw, w = await _open_shielded_wallet(wallet, explorer)
+        w = await Wallet.open(wallet)
+        sw = await w.open_shielded(explorer)
 
         amt_str = Value.from_satoshi(amount, network="flux").format_unit()
         typer.confirm(f"Shield {amt_str} (fee: {fee} sat)?", abort=True)
 
-        store = await _get_store()
-        utxo_list = await w.utxos()
-
-        total_needed = amount + fee
-        transparent_inputs: list[dict[str, bytes | int]] = []
-        gathered = 0
-        for utxo in utxo_list:
-            if gathered >= total_needed:
-                break
-            key_id = utxo["key_id"]
-            if not isinstance(key_id, int):
-                continue
-            k = store.get_key(key_id=key_id)
-            if k is None or k.private is None:
-                continue
-            addr = utxo["address"]
-            if not isinstance(addr, str):
-                continue
-            txid_hex = utxo["txid"]
-            if not isinstance(txid_hex, str):
-                continue
-            output_n = utxo["output_n"]
-            if not isinstance(output_n, int):
-                continue
-            utxo_value = utxo["value"]
-            if not isinstance(utxo_value, int):
-                continue
-
-            pkh = addr_base58_to_pubkeyhash(addr)
-            transparent_inputs.append(
-                {
-                    "txid": bytes.fromhex(txid_hex),
-                    "vout": output_n,
-                    "address_hash": pkh,
-                    "value": utxo_value,
-                    "secret_key": k.private,
-                }
-            )
-            gathered += utxo_value
-
-        if gathered < total_needed:
-            console.print(
-                f"[red]Insufficient transparent balance: "
-                f"need {total_needed}, have {gathered}[/red]"
-            )
-            raise typer.Exit(1)
+        transparent_inputs = await w.transparent_inputs_for_shielding(amount, fee)
 
         with console.status("Building shielding transaction..."):
             raw_tx = await sw.shield(transparent_inputs, amount, fee=fee)
@@ -1282,7 +1169,8 @@ async def shielded_send(
     from fluxwallet.values import Value
 
     try:
-        sw, _ = await _open_shielded_wallet(wallet, explorer)
+        w = await Wallet.open(wallet)
+        sw = await w.open_shielded(explorer)
 
         from fluxwallet.encoding import bech32_decode
 
@@ -1330,7 +1218,8 @@ async def shielded_deshield(
     from fluxwallet.values import Value
 
     try:
-        sw, _ = await _open_shielded_wallet(wallet, explorer)
+        w = await Wallet.open(wallet)
+        sw = await w.open_shielded(explorer)
 
         amt_str = Value.from_satoshi(amount, network="flux").format_unit()
         typer.confirm(f"Deshield {amt_str} to {address}?", abort=True)

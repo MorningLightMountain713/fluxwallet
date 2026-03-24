@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
 from fluxwallet.encoding import addr_base58_to_pubkeyhash
 from fluxwallet.sapling import fluxwallet_sapling, require_sapling
 from fluxwallet.sapling.notes import SaplingNote
@@ -66,8 +69,10 @@ class ShieldedWallet:
         wallet_id: int,
         store: WalletStore,
         stored_wallet: StoredWallet,
+        save_callback: Callable[[], Awaitable[None]],
     ) -> None:
         require_sapling()
+        self._save = save_callback
         self._spending_key = spending_key
         self._explorer_url = explorer_url.rstrip("/")
         self._wallet_id = wallet_id
@@ -91,8 +96,6 @@ class ShieldedWallet:
 
     async def _save_state(self) -> None:
         """Persist tree, notes, and scan height to the store."""
-        from fluxwallet.wallet.core import _save_store
-
         # Update wallet-level state
         self._stored_wallet.sapling_last_scanned_height = self._last_scanned_height
         self._stored_wallet.sapling_tree = self._tree.serialize()
@@ -107,7 +110,7 @@ class ShieldedWallet:
             stored = _note_to_stored(note, self._wallet_id)
             self._store.add_sapling_note(stored)
 
-        await _save_store()
+        await self._save()
 
     async def sync(self, up_to_height: int | None = None) -> int:
         """Scan for new notes from last scanned height.
