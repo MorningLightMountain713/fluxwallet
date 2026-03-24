@@ -341,10 +341,6 @@ class WalletTransaction[T: TransactionMixin]:
             self.error = f"Cannot send transaction. {srv.errors}"
             return
 
-        if "txid" not in res:
-            self.error = "Transaction not sent, unknown response from service providers"
-            return
-
         _logger.info(f"Successfully pushed transaction, result: {res}")
 
         self.tx.txid = res.txid
