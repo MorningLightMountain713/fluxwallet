@@ -71,7 +71,7 @@ class Mnemonic:
             result = str(result)
         return result[: len(data) * 8 // 32]
 
-    _VALID_LANGUAGES: frozenset[str] = frozenset(
+    VALID_LANGUAGES: frozenset[str] = frozenset(
         {
             "english",
             "chinese_simplified",
@@ -86,7 +86,7 @@ class Mnemonic:
     )
 
     def change_language(self, language: str) -> None:
-        if language not in self._VALID_LANGUAGES or "/" in language or "\\" in language:
+        if language not in self.VALID_LANGUAGES or "/" in language or "\\" in language:
             raise ValueError(f"Invalid language: {language}")
         wordlist_path = Path(FW_INSTALL_DIR) / f"wordlist/{language}.txt"
         self._ingest_wordlist(wordlist_path)
@@ -267,8 +267,8 @@ class Mnemonic:
 
         return ent_bytes
 
-    @staticmethod
-    def detect_language(words: str | list[str]) -> str:
+    @classmethod
+    def detect_language(cls, words: str | list[str]) -> str:
         """
         Detect language of given phrase
 
@@ -286,17 +286,16 @@ class Mnemonic:
         words_list: list[str] = words_str.split(" ")
 
         wlcount: dict[str, int] = {}
-        for fn in Path(FW_INSTALL_DIR, "wordlist").iterdir():
-            if fn.suffix == ".txt":
-                with open(
-                    os.path.join(str(FW_INSTALL_DIR), "wordlist", fn), encoding="utf-8"
-                ) as f:
-                    wordlist: list[str] = [w.strip() for w in f.readlines()]
-                    language: str = fn.name.split(".")[0]
-                    wlcount[language] = 0
-                    for word in words_list:
-                        if word in wordlist:
-                            wlcount[language] += 1
+        for language in Mnemonic.VALID_LANGUAGES:
+            wl_path = Path(FW_INSTALL_DIR, "wordlist", f"{language}.txt")
+            if not wl_path.is_file():
+                continue
+            with wl_path.open(encoding="utf-8") as f:
+                wordlist: list[str] = [w.strip() for w in f.readlines()]
+                wlcount[language] = 0
+                for word in words_list:
+                    if word in wordlist:
+                        wlcount[language] += 1
         detlang = max(wlcount.keys(), key=(lambda key: wlcount[key]))
         if not wlcount[detlang]:
             raise ValueError(
