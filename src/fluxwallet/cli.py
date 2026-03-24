@@ -1075,7 +1075,7 @@ async def shielded_balance(
 @async_command
 async def shielded_sync(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    up_to: Annotated[int, typer.Option("--up-to", help="Scan up to this block height")],
+    up_to: Annotated[int | None, typer.Option("--up-to", help="Scan up to this block height")] = None,
     explorer: Annotated[
         str, typer.Option("--explorer", help="Explorer API URL")
     ] = FLUX_EXPLORER_URL,
