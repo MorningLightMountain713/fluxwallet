@@ -292,6 +292,7 @@ class FluxExplorerClient:
             if not _validate_utxo(u):
                 continue
             sats = _int_val(u, "valueSat", 0)
+            block_height = _int_val(u, "blockHeight", 0)
             utxos.append(
                 {
                     "address": address,
@@ -299,7 +300,8 @@ class FluxExplorerClient:
                     "output_n": _int_val(u, "vout", 0),
                     "value": sats,
                     "script": "",
-                    "confirmations": _int_val(u, "blockHeight", 0),
+                    "block_height": block_height,
+                    "confirmations": block_height,
                 }
             )
             if limit and len(utxos) >= limit:
@@ -346,6 +348,7 @@ class FluxExplorerClient:
                     raise ClientError(
                         f"Unexpected utxos field: {type(raw_utxos)}"
                     )
+                chain_height = int(raw.get("chain_height", 0))
 
                 for u_raw in raw_utxos:
                     u = _to_dict(u_raw)
@@ -354,6 +357,12 @@ class FluxExplorerClient:
                     if not _validate_utxo(u):
                         continue
                     sats = _int_val(u, "valueSat", 0)
+                    block_height = _int_val(u, "blockHeight", 0)
+                    confirmations = (
+                        max(chain_height - block_height, 0)
+                        if chain_height and block_height
+                        else 0
+                    )
                     utxos.append(
                         {
                             "address": _str_val(u, "address"),
@@ -361,7 +370,8 @@ class FluxExplorerClient:
                             "output_n": _int_val(u, "vout", 0),
                             "value": sats,
                             "script": "",
-                            "confirmations": _int_val(u, "blockHeight", 0),
+                            "block_height": block_height,
+                            "confirmations": confirmations,
                         }
                     )
                     if limit and len(utxos) >= limit:

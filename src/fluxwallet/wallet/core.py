@@ -3295,198 +3295,158 @@ class Wallet:
         key_id: int | None = None,
         depth: int | None = None,
         change: int | None = None,
-        utxos: list[dict[str, str | int | bool]] | None = None,
         update_balance: bool = True,
         max_utxos: int = MAX_TRANSACTIONS,
-        rescan_all: bool = True,
     ) -> int:
-        """Update UTXO's for addresses/keys in this wallet using Service providers."""
+        """Sync UTXO state from the network. The network is the source of truth."""
         _, account_id, _ = await self._get_account_defaults("", account_id, key_id)
 
         store = await _get_store()
-        single_key = None
         if key_id:
             single_key = store.get_key(key_id=key_id)
             if not single_key:
                 raise WalletError(f"Key with id {key_id} not found")
             networks = [single_key.network_name]
             account_id = single_key.account_id
-            rescan_all = False
 
         if networks is None:
             networks = await self.network_list()
-
         elif not isinstance(networks, list):
             networks = [networks]
-        elif len(networks) != 1 and utxos is not None:
-            raise WalletError("Please specify maximum 1 network when passing utxo's")
 
-        count_utxos = 0
+        count_new = 0
         for network in networks:
-            # Remove current UTXO's
-            if rescan_all:
-                txs = store.get_transactions(
-                    wallet_id=self.wallet_id,
-                    account_id=account_id,
-                    network_name=network,
-                )
-                for tx in txs:
-                    for out in tx.outputs:
-                        if not out.spent:
-                            out.spent = True
-                            store._dirty = True
-                await _save_store()
-
             if account_id is None and not self.multisig:
                 accounts = await self.accounts(network=network)
             else:
                 accounts = [account_id]
 
-            for account_id in accounts:
-                if depth is None:
-                    depth = self.key_depth
-                if utxos is None:
-                    addresslist = await self.addresslist(
-                        account_id=account_id,
-                        used=used,
-                        network=network,
-                        key_id=key_id,
-                        change=change,
-                        depth=depth,
+            for acct_id in accounts:
+                d = depth if depth is not None else self.key_depth
+                addresslist = await self.addresslist(
+                    account_id=acct_id,
+                    used=used,
+                    network=network,
+                    key_id=key_id,
+                    change=change,
+                    depth=d,
+                )
+
+                srv = Service(
+                    network=network,
+                    providers=self.providers,
+                    cache_uri=self.db_cache_uri,
+                )
+                network_utxos = await srv.getutxos_multi(
+                    addresslist, limit=max_utxos,
+                )
+                if network_utxos is False:
+                    raise WalletError(
+                        "No response from any service provider. "
+                        f"Errors: {srv.errors}"
                     )
 
-                    srv = Service(
-                        network=network,
-                        providers=self.providers,
-                        cache_uri=self.db_cache_uri,
+                self.last_updated = datetime.now()
+
+                # Build lookup from network response
+                network_set: set[tuple[bytes, int]] = set()
+                network_lookup: dict[tuple[bytes, int], dict] = {}
+                for u in network_utxos:
+                    utxo_key = (bytes.fromhex(str(u["txid"])), int(u["output_n"]))
+                    network_set.add(utxo_key)
+                    network_lookup[utxo_key] = u
+
+                # Reconcile stored outputs against network
+                matched: set[tuple[bytes, int]] = set()
+                stored_txs = store.get_transactions(
+                    wallet_id=self.wallet_id,
+                    account_id=acct_id,
+                    network_name=network,
+                )
+
+                for tx in stored_txs:
+                    for out in tx.outputs:
+                        if out.key_id is None:
+                            continue
+                        utxo_key = (tx.txid, out.output_n)
+                        if utxo_key in network_set:
+                            out.spent = False
+                            net_u = network_lookup[utxo_key]
+                            tx.confirmations = int(net_u["confirmations"])
+                            tx.status = "confirmed" if tx.confirmations else "unconfirmed"
+                            store._dirty = True
+                            matched.add(utxo_key)
+                        elif not out.spent:
+                            out.spent = True
+                            store._dirty = True
+
+                # Create stubs for network UTXOs not yet in store
+                default_script_type = (
+                    script_type_default(
+                        self.witness_type,
+                        multisig=self.multisig,
+                        locking_script=True,
                     )
+                    or "p2pkh"
+                )
 
-                    utxos = await srv.getutxos_multi(addresslist, limit=max_utxos)
-
-                    if utxos is False:
-                        raise WalletError(
-                            "No response from any service provider, could not update UTXO's. "
-                            f"Errors: {srv.errors}"
-                        )
-
-                    self.last_updated = datetime.now()
-
-                for utxo in utxos:
-                    skey = single_key
-
-                    if not single_key:
-                        skey = store.get_key(address=str(utxo["address"]))
-
+                for utxo_key in network_set - matched:
+                    u = network_lookup[utxo_key]
+                    skey = store.get_key(address=str(u["address"]))
                     if not skey or skey.wallet_id != self.wallet_id:
-                        raise WalletError(
-                            "Key with address {} not found in this wallet".format(utxo["address"])
-                        )
+                        continue
 
                     skey.used = True
-                    store._dirty = True
-                    status = "unconfirmed"
-                    if utxo["confirmations"]:
-                        status = "confirmed"
+                    confirmations = int(u["confirmations"])
+                    status = "confirmed" if confirmations else "unconfirmed"
 
-                    # Find existing transaction
                     tx_record = store.get_transaction(
-                        txid=bytes.fromhex(str(utxo["txid"])),
-                        wallet_id=self.wallet_id,
+                        txid=utxo_key[0], wallet_id=self.wallet_id,
                     )
-
-                    # Find existing utxo output
-                    utxo_record = None
-                    if tx_record:
-                        for out in tx_record.outputs:
-                            if out.output_n == utxo["output_n"]:
-                                utxo_record = out
-                                break
-
-                    # Check if spent
-                    is_spent = False
-                    all_wallet_txs = store.get_transactions(wallet_id=self.wallet_id)
-                    for wtx in all_wallet_txs:
-                        for inp in wtx.inputs:
-                            if (
-                                inp.prev_txid == bytes.fromhex(str(utxo["txid"]))
-                                and inp.output_n == utxo["output_n"]
-                            ):
-                                is_spent = True
-                                break
-                        if is_spent:
-                            break
-
-                    if utxo_record is not None:
-                        if not utxo_record.key_id:
-                            count_utxos += 1
-                        utxo_record.key_id = skey.id
-                        utxo_record.spent = is_spent
-                        store._dirty = True
-
-                        if tx_record is not None:
-                            tx_record.confirmations = int(utxo["confirmations"])
-                            tx_record.status = status
-                            store._dirty = True
-                    else:
-                        if tx_record is None:
-                            block_height = None
-                            if "block_height" in utxo and utxo["block_height"]:
-                                block_height = utxo["block_height"]
-
-                            version = 4 if network == "flux" else 1
-
-                            new_tx = StoredTransaction(
-                                id=0,
-                                wallet_id=self.wallet_id,
-                                txid=bytes.fromhex(str(utxo["txid"])),
-                                version=version,
-                                status=status,
-                                is_complete=False,
-                                block_height=int(block_height)
-                                if block_height
-                                else None,
-                                account_id=account_id,
-                                confirmations=int(utxo["confirmations"]),
-                                network_name=network,
-                            )
-                            store.add_transaction(new_tx)
-                            tx_record = new_tx
-
-                        script_type = (
-                            script_type_default(
-                                self.witness_type,
-                                multisig=self.multisig,
-                                locking_script=True,
-                            )
-                            or "p2pkh"
+                    if tx_record is None:
+                        block_height = u.get("block_height")
+                        tx_record = StoredTransaction(
+                            id=0,
+                            wallet_id=self.wallet_id,
+                            txid=utxo_key[0],
+                            version=4 if network == "flux" else 1,
+                            status=status,
+                            is_complete=False,
+                            block_height=int(block_height) if block_height else None,
+                            account_id=acct_id,
+                            confirmations=confirmations,
+                            network_name=network,
                         )
-                        new_utxo = StoredTxOutput(
-                            output_n=int(utxo["output_n"]),
-                            value=int(utxo["value"]),
-                            key_id=skey.id,
-                            address=str(utxo["address"]),
-                            script=bytes.fromhex(str(utxo["script"])),
-                            script_type=script_type,
-                            spent=is_spent,
-                        )
-                        tx_record.outputs.append(new_utxo)
-                        store._dirty = True
-                        count_utxos += 1
+                        store.add_transaction(tx_record)
 
-                    await _save_store()
+                    script_hex = str(u.get("script", ""))
+                    tx_record.outputs.append(StoredTxOutput(
+                        output_n=int(u["output_n"]),
+                        value=int(u["value"]),
+                        key_id=skey.id,
+                        address=str(u["address"]),
+                        script=bytes.fromhex(script_hex) if script_hex else b"",
+                        script_type=default_script_type,
+                        spent=False,
+                    ))
+                    store._dirty = True
+                    count_new += 1
 
                 _logger.info(
-                    "Got %d new UTXOs for account %s" % (count_utxos, account_id)
+                    f"UTXO sync: {len(network_set)} from network, "
+                    f"{len(matched)} matched, {count_new} new"
                 )
+
                 if update_balance:
                     await self._balance_update(
-                        account_id=account_id,
+                        account_id=acct_id,
                         network=network,
                         key_id=key_id,
                         min_confirms=0,
                     )
-                utxos = None
-        return count_utxos
+
+        await _save_store()
+        return count_new
 
     async def utxos(
         self,
@@ -3559,21 +3519,55 @@ class Wallet:
         output_n: int,
         confirmations: int = 1,
         script: str = "",
-    ) -> int:
-        """Add a single UTXO to the wallet store."""
+    ) -> None:
+        """Add a single UTXO to the wallet store without affecting existing UTXOs."""
         if isinstance(txid, bytes):
-            txid = txid.hex()
+            txid_bytes = txid
         elif isinstance(txid, int):
-            txid = format(txid, "064x")
-        utxo = {
-            "address": address,
-            "script": script,
-            "confirmations": confirmations,
-            "output_n": output_n,
-            "txid": txid,
-            "value": value,
-        }
-        return await self.utxos_update(utxos=[utxo])
+            txid_bytes = bytes.fromhex(format(txid, "064x"))
+        else:
+            txid_bytes = bytes.fromhex(txid)
+
+        store = await _get_store()
+        skey = store.get_key(address=address)
+        if not skey or skey.wallet_id != self.wallet_id:
+            raise WalletError(f"Key with address {address} not found in this wallet")
+
+        skey.used = True
+        status = "confirmed" if confirmations else "unconfirmed"
+
+        tx_record = store.get_transaction(txid=txid_bytes, wallet_id=self.wallet_id)
+        if tx_record is None:
+            tx_record = StoredTransaction(
+                id=0,
+                wallet_id=self.wallet_id,
+                txid=txid_bytes,
+                version=4,
+                status=status,
+                is_complete=False,
+                confirmations=confirmations,
+                network_name=self.network.name,
+                account_id=skey.account_id,
+            )
+            store.add_transaction(tx_record)
+
+        script_type = (
+            script_type_default(
+                self.witness_type, multisig=self.multisig, locking_script=True,
+            )
+            or "p2pkh"
+        )
+        tx_record.outputs.append(StoredTxOutput(
+            output_n=output_n,
+            value=value,
+            key_id=skey.id,
+            address=address,
+            script=bytes.fromhex(script) if script else b"",
+            script_type=script_type,
+            spent=False,
+        ))
+        store._dirty = True
+        await _save_store()
 
     async def utxo_last(self, address: str) -> str:
         """Get transaction ID for latest utxo for given address."""
