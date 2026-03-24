@@ -18,6 +18,7 @@ class ScanResult:
 
     notes: list[SaplingNote]
     chain_height: int
+    commitments: list[dict[str, object]]
 
 
 class SaplingScanner:
@@ -68,7 +69,7 @@ class SaplingScanner:
                 )
                 notes.append(note)
 
-        return ScanResult(notes=notes, chain_height=chain_height)
+        return ScanResult(notes=notes, chain_height=chain_height, commitments=data["commitments"])
 
     async def check_spent(
         self,

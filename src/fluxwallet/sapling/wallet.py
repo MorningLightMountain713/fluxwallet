@@ -126,10 +126,7 @@ class ShieldedWallet:
         if chain_height <= self._last_scanned_height:
             return 0
 
-        await self._tree.sync_from_explorer(
-            self._explorer_url,
-            self._last_scanned_height + 1,
-        )
+        self._tree.add_commitments(scan_result.commitments)
 
         if self._notes:
             await self._scanner.check_spent(self._notes)

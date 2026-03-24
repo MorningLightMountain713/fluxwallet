@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import httpx
-
 from fluxwallet.sapling import fluxwallet_sapling, require_sapling
 
 
@@ -57,30 +55,14 @@ class SaplingTree:
         """Number of commitments in the tree."""
         return self._size
 
-    async def sync_from_explorer(
-        self,
-        explorer_url: str,
-        from_height: int,
-    ) -> int:
-        """Fetch all commitments in range and add to tree.
+    def add_commitments(self, commitments: list[dict[str, object]]) -> int:
+        """Add pre-fetched commitments to the tree.
 
         Returns the count of commitments added.
         """
-        base_url = explorer_url.rstrip("/")
         count = 0
-
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"{base_url}/api/v1/sapling/commitments",
-                params={"from": from_height},
-                timeout=60.0,
-            )
-            response.raise_for_status()
-            data = response.json()
-
-        for commitment in data["commitments"]:
-            cmu = bytes.fromhex(commitment["cmu"])
+        for commitment in commitments:
+            cmu = bytes.fromhex(str(commitment["cmu"]))
             self.add_commitment(cmu)
             count += 1
-
         return count
