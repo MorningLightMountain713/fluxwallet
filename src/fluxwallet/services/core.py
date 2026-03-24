@@ -144,6 +144,42 @@ class ServiceError(Exception):
         return self.msg
 
 
+def provider_url_for_capability(capability: str, network: str = DEFAULT_NETWORK) -> str:
+    """Get the URL of the highest-priority provider with a given capability."""
+    providers_defined = None
+    for base_dir in (FW_DATA_DIR, Path(FW_INSTALL_DIR, "data")):
+        fn = Path(base_dir, "providers.json")
+        if fn.exists():
+            try:
+                with fn.open("r") as f:
+                    providers_defined = json.loads(f.read())
+            except json.decoder.JSONDecodeError as e:
+                raise ServiceError(
+                    f"Error reading provider definitions from {fn}: {e}"
+                )
+            break
+
+    if providers_defined is None:
+        raise ServiceError(
+            "providers.json not found in user config or bundled data"
+        )
+
+    matches = [
+        pdef
+        for pdef in providers_defined.values()
+        if (pdef.get("network") == network or pdef.get("network") == "")
+        and capability in pdef.get("capabilities", [])
+    ]
+
+    if not matches:
+        raise ServiceError(
+            f"No provider with capability '{capability}' found for network {network}"
+        )
+
+    matches.sort(key=lambda p: p.get("priority", 999))
+    return matches[0]["url"]
+
+
 class Service(metaclass=SingletonNetwork):
     """
     Class to connect to various cryptocurrency service providers. Use to receive network and blockchain information,

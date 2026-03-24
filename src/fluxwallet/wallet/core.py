@@ -42,7 +42,7 @@ from fluxwallet.main import get_encoding_from_witness, script_type_default
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import Network, network_defined
 from fluxwallet.scripts import Script
-from fluxwallet.services.core import Service
+from fluxwallet.services.core import Service, provider_url_for_capability
 from fluxwallet.services.models import ProviderUtxo
 from fluxwallet.transactions import (
     FluxTransaction,
@@ -5084,9 +5084,12 @@ class Wallet:
         addrs.sort(key=lambda k: k.address_index, reverse=True)
         return addrs[0].address
 
-    async def open_shielded(self, explorer_url: str) -> ShieldedWallet:
+    async def open_shielded(self, explorer_url: str | None = None) -> ShieldedWallet:
         """Create a ShieldedWallet backed by this wallet's Sapling key."""
         from fluxwallet.sapling.wallet import ShieldedWallet
+
+        if explorer_url is None:
+            explorer_url = provider_url_for_capability("shielded")
 
         if self.multisig:
             raise WalletError(

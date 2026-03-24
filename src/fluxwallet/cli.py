@@ -25,9 +25,11 @@ from rich.panel import Panel
 from rich.table import Table
 
 from fluxwallet.config import DEFAULT_WALLET_FILE
+from fluxwallet.encoding import bech32_decode
 from fluxwallet.sapling import SHIELDED_AVAILABLE
 from fluxwallet.services import Service
 from fluxwallet.type_guards import is_hdkey, is_wallet_key
+from fluxwallet.values import Value, value_to_satoshi
 from fluxwallet.wallet import Wallet, WalletError
 from fluxwallet.wallet.core import AUTH_ONLY_NETWORKS
 from fluxwallet.wallet_file import change_password as _change_wallet_password
@@ -567,8 +569,6 @@ async def tx_utxos(
         table.add_column("Value", justify="right")
         table.add_column("Confirmations", justify="right")
 
-        from fluxwallet.values import Value
-
         for u in utxos:
             txid = u.txid
             value = Value.from_satoshi(u.value, network="flux")
@@ -620,8 +620,6 @@ async def tx_send(
     ] = 300,
 ) -> None:
     """Send a transaction. Automatically uses SSP co-signing for multisig wallets."""
-    from fluxwallet.values import Value, value_to_satoshi
-
     ssp = None
     try:
         amount_sat = int(amount) if sat else value_to_satoshi(amount)
@@ -964,7 +962,6 @@ async def db_migrate(
 # ---------------------------------------------------------------------------
 
 
-FLUX_EXPLORER_URL = "http://178.79.183.164:42067"
 FLUX_COIN_TYPE = 19167
 
 
@@ -988,14 +985,6 @@ async def shielded_address(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
 ) -> None:
     """Show the current Sapling z-address for this wallet."""
-    from fluxwallet.sapling import SHIELDED_AVAILABLE
-
-    if not SHIELDED_AVAILABLE:
-        _handle_error(
-            Exception("Shielded support not installed. Install fluxwallet-sapling.")
-        )
-        return
-
     try:
         w = await Wallet.open(wallet)
         z_address = await w.z_address()
@@ -1017,14 +1006,6 @@ async def shielded_new_address(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
 ) -> None:
     """Generate a new diversified Sapling receive z-address."""
-    from fluxwallet.sapling import SHIELDED_AVAILABLE
-
-    if not SHIELDED_AVAILABLE:
-        _handle_error(
-            Exception("Shielded support not installed. Install fluxwallet-sapling.")
-        )
-        return
-
     try:
         z_address, diversifier = await _new_z_address(wallet)
 
@@ -1044,24 +1025,11 @@ async def shielded_new_address(
 @async_command
 async def shielded_balance(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    explorer: Annotated[
-        str, typer.Option("--explorer", help="Explorer API URL")
-    ] = FLUX_EXPLORER_URL,
 ) -> None:
     """Show shielded balance for this wallet."""
-    from fluxwallet.sapling import SHIELDED_AVAILABLE
-
-    if not SHIELDED_AVAILABLE:
-        _handle_error(
-            Exception("Shielded support not installed. Install fluxwallet-sapling.")
-        )
-        return
-
-    from fluxwallet.values import Value
-
     try:
         w = await Wallet.open(wallet)
-        sw = await w.open_shielded(explorer)
+        sw = await w.open_shielded()
 
         balance_sat = sw.balance()
         balance_str = Value.from_satoshi(balance_sat, network="flux").format_unit()
@@ -1084,23 +1052,11 @@ async def shielded_balance(
 async def shielded_sync(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     up_to: Annotated[int | None, typer.Option("--up-to", help="Scan up to this block height")] = None,
-    explorer: Annotated[
-        str, typer.Option("--explorer", help="Explorer API URL")
-    ] = FLUX_EXPLORER_URL,
 ) -> None:
     """Scan the blockchain for shielded notes belonging to this wallet."""
-    from fluxwallet.sapling import SHIELDED_AVAILABLE
-
-    if not SHIELDED_AVAILABLE:
-        _handle_error(
-            Exception("Shielded support not installed. Install fluxwallet-sapling.")
-        )
-        return
-
-
     try:
         w = await Wallet.open(wallet)
-        sw = await w.open_shielded(explorer)
+        sw = await w.open_shielded()
 
         with console.status("Scanning shielded transactions..."):
             new_count = await sw.sync(up_to_height=up_to)
@@ -1122,34 +1078,26 @@ async def shielded_sync(
 @async_command
 async def shielded_shield(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    amount: Annotated[int, typer.Argument(help="Amount in satoshis to shield")],
+    amount: Annotated[
+        str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")
+    ],
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
-    explorer: Annotated[
-        str, typer.Option("--explorer", help="Explorer API URL")
-    ] = FLUX_EXPLORER_URL,
+    sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
 ) -> None:
     """Shield transparent funds (t->z transaction)."""
-    from fluxwallet.sapling import SHIELDED_AVAILABLE
-
-    if not SHIELDED_AVAILABLE:
-        _handle_error(
-            Exception("Shielded support not installed. Install fluxwallet-sapling.")
-        )
-        return
-
-    from fluxwallet.values import Value
-
     try:
-        w = await Wallet.open(wallet)
-        sw = await w.open_shielded(explorer)
+        amount_sat = int(amount) if sat else value_to_satoshi(amount)
 
-        amt_str = Value.from_satoshi(amount, network="flux").format_unit()
+        w = await Wallet.open(wallet)
+        sw = await w.open_shielded()
+
+        amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
         typer.confirm(f"Shield {amt_str} (fee: {fee} sat)?", abort=True)
 
-        transparent_inputs = await w.transparent_inputs_for_shielding(amount, fee)
+        transparent_inputs = await w.transparent_inputs_for_shielding(amount_sat, fee)
 
         with console.status("Building shielding transaction..."):
-            raw_tx = await sw.shield(transparent_inputs, amount, fee=fee)
+            raw_tx = await sw.shield(transparent_inputs, amount_sat, fee=fee)
 
         with console.status("Broadcasting..."):
             txid = await _broadcast_raw_tx(raw_tx)
@@ -1169,40 +1117,31 @@ async def shielded_shield(
 async def shielded_send(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     address: Annotated[str, typer.Argument(help="Destination z-address")],
-    amount: Annotated[int, typer.Argument(help="Amount in satoshis")],
+    amount: Annotated[
+        str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")
+    ],
     memo: Annotated[
         str, typer.Option("--memo", help="Encrypted memo (max 512 bytes)")
     ] = "",
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
-    explorer: Annotated[
-        str, typer.Option("--explorer", help="Explorer API URL")
-    ] = FLUX_EXPLORER_URL,
+    sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
 ) -> None:
     """Send shielded funds (z->z transaction)."""
-    from fluxwallet.sapling import SHIELDED_AVAILABLE
-
-    if not SHIELDED_AVAILABLE:
-        _handle_error(
-            Exception("Shielded support not installed. Install fluxwallet-sapling.")
-        )
-        return
-
     from fluxwallet.sapling.keys import SaplingPaymentAddress
-    from fluxwallet.values import Value
 
     try:
-        w = await Wallet.open(wallet)
-        sw = await w.open_shielded(explorer)
+        amount_sat = int(amount) if sat else value_to_satoshi(amount)
 
-        from fluxwallet.encoding import bech32_decode
+        w = await Wallet.open(wallet)
+        sw = await w.open_shielded()
 
         addr_bytes = bech32_decode(address, prefix="za")
         dest = SaplingPaymentAddress(addr_bytes)
-        amt_str = Value.from_satoshi(amount, network="flux").format_unit()
+        amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
         typer.confirm(f"Send {amt_str} to {address[:20]}...?", abort=True)
 
         with console.status("Building shielded transaction..."):
-            raw_tx = await sw.send(dest, amount, fee=fee, memo=memo.encode())
+            raw_tx = await sw.send(dest, amount_sat, fee=fee, memo=memo.encode())
 
         with console.status("Broadcasting..."):
             txid = await _broadcast_raw_tx(raw_tx)
@@ -1222,32 +1161,24 @@ async def shielded_send(
 async def shielded_deshield(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     address: Annotated[str, typer.Argument(help="Destination t-address")],
-    amount: Annotated[int, typer.Argument(help="Amount in satoshis")],
+    amount: Annotated[
+        str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")
+    ],
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
-    explorer: Annotated[
-        str, typer.Option("--explorer", help="Explorer API URL")
-    ] = FLUX_EXPLORER_URL,
+    sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
 ) -> None:
     """Deshield funds to a transparent address (z->t transaction)."""
-    from fluxwallet.sapling import SHIELDED_AVAILABLE
-
-    if not SHIELDED_AVAILABLE:
-        _handle_error(
-            Exception("Shielded support not installed. Install fluxwallet-sapling.")
-        )
-        return
-
-    from fluxwallet.values import Value
-
     try:
-        w = await Wallet.open(wallet)
-        sw = await w.open_shielded(explorer)
+        amount_sat = int(amount) if sat else value_to_satoshi(amount)
 
-        amt_str = Value.from_satoshi(amount, network="flux").format_unit()
+        w = await Wallet.open(wallet)
+        sw = await w.open_shielded()
+
+        amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
         typer.confirm(f"Deshield {amt_str} to {address}?", abort=True)
 
         with console.status("Building deshielding transaction..."):
-            raw_tx = await sw.deshield(address, amount, fee=fee)
+            raw_tx = await sw.deshield(address, amount_sat, fee=fee)
 
         with console.status("Broadcasting..."):
             txid = await _broadcast_raw_tx(raw_tx)

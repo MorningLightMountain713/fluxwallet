@@ -8,7 +8,8 @@
     "api_key": "",
     "priority": 10,
     "denominator": 100000000,
-    "network_overrides": null
+    "network_overrides": null,
+    "capabilities": ["transparent"]
   },
   "fluxindexer": {
     "provider": "fluxindexer",
@@ -19,6 +20,7 @@
     "api_key": "",
     "priority": 20,
     "denominator": 100000000,
-    "network_overrides": null
+    "network_overrides": null,
+    "capabilities": ["transparent", "shielded"]
   }
 }
