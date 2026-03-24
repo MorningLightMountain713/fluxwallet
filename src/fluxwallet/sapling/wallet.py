@@ -193,6 +193,7 @@ class ShieldedWallet:
         transparent_inputs: list[dict[str, bytes | int]],
         value: int,
         fee: int = 10000,
+        change_address_hash: bytes | None = None,
     ) -> bytes:
         """Create t->z shielding transaction. Returns raw tx bytes."""
         _ensure_params_loaded()
@@ -206,6 +207,21 @@ class ShieldedWallet:
             },
         ]
 
+        total_in = sum(int(inp["value"]) for inp in transparent_inputs)
+        change = total_in - value - fee
+
+        transparent_outputs: list[dict[str, bytes | int | str]] | None = None
+        if change > 0:
+            if change_address_hash is None:
+                change_address_hash = transparent_inputs[0]["address_hash"]
+            transparent_outputs = [
+                {
+                    "address_hash": change_address_hash,
+                    "address_type": "p2pkh",
+                    "value": change,
+                },
+            ]
+
         anchor = self._tree.root()
 
         result = fluxwallet_sapling.build_shielded_transaction(
@@ -215,6 +231,7 @@ class ShieldedWallet:
             anchor_bytes=anchor,
             fee=fee,
             transparent_inputs=transparent_inputs,
+            transparent_outputs=transparent_outputs,
         )
 
         return bytes(result["raw_tx"])
