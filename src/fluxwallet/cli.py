@@ -1097,8 +1097,11 @@ async def shielded_shield(
 
         transparent_inputs = await w.transparent_inputs_for_shielding(amount_sat, fee)
 
+        srv = Service(network="flux")
+        chain_height = await srv.blockcount()
+
         with console.status("Building shielding transaction..."):
-            raw_tx = await sw.shield(transparent_inputs, amount_sat, fee=fee)
+            raw_tx = await sw.shield(transparent_inputs, amount_sat, chain_height, fee=fee)
 
         with console.status("Broadcasting..."):
             txid = await _broadcast_raw_tx(raw_tx)
@@ -1141,8 +1144,11 @@ async def shielded_send(
         amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
         typer.confirm(f"Send {amt_str} to {address[:20]}...?", abort=True)
 
+        srv = Service(network="flux")
+        chain_height = await srv.blockcount()
+
         with console.status("Building shielded transaction..."):
-            raw_tx = await sw.send(dest, amount_sat, fee=fee, memo=memo.encode())
+            raw_tx = await sw.send(dest, amount_sat, chain_height, fee=fee, memo=memo.encode())
 
         with console.status("Broadcasting..."):
             txid = await _broadcast_raw_tx(raw_tx)
@@ -1178,8 +1184,11 @@ async def shielded_deshield(
         amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
         typer.confirm(f"Deshield {amt_str} to {address}?", abort=True)
 
+        srv = Service(network="flux")
+        chain_height = await srv.blockcount()
+
         with console.status("Building deshielding transaction..."):
-            raw_tx = await sw.deshield(address, amount_sat, fee=fee)
+            raw_tx = await sw.deshield(address, amount_sat, chain_height, fee=fee)
 
         with console.status("Broadcasting..."):
             txid = await _broadcast_raw_tx(raw_tx)

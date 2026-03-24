@@ -192,6 +192,7 @@ class ShieldedWallet:
         self,
         transparent_inputs: list[dict[str, bytes | int]],
         value: int,
+        target_height: int,
         fee: int = 10000,
         change_address_hash: bytes | None = None,
     ) -> bytes:
@@ -232,6 +233,7 @@ class ShieldedWallet:
             fee=fee,
             transparent_inputs=transparent_inputs,
             transparent_outputs=transparent_outputs,
+            target_height=target_height,
         )
 
         return bytes(result["raw_tx"])
@@ -240,6 +242,7 @@ class ShieldedWallet:
         self,
         to_address: SaplingPaymentAddress,
         value: int,
+        target_height: int,
         fee: int = 10000,
         memo: bytes = b"",
     ) -> bytes:
@@ -277,6 +280,7 @@ class ShieldedWallet:
             outputs=outputs,
             anchor_bytes=anchor,
             fee=fee,
+            target_height=target_height,
         )
 
         return bytes(result["raw_tx"])
@@ -285,6 +289,7 @@ class ShieldedWallet:
         self,
         to_address: str,
         value: int,
+        target_height: int,
         fee: int = 10000,
     ) -> bytes:
         """Create z->t deshielding transaction. Returns raw tx bytes."""
@@ -326,6 +331,7 @@ class ShieldedWallet:
             anchor_bytes=anchor,
             fee=fee,
             transparent_outputs=transparent_outputs,
+            target_height=target_height,
         )
 
         return bytes(result["raw_tx"])
