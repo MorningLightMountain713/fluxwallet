@@ -5067,7 +5067,11 @@ class Wallet:
                     raise WalletError(
                         f"Sapling key for '{self.name}' has no private key"
                     )
-                return SaplingSpendingKey(k.private, k.public or b"", b"")
+                if not k.public:
+                    raise WalletError(
+                        f"Sapling key for '{self.name}' has no viewing key"
+                    )
+                return SaplingSpendingKey(k.private, k.public)
         raise WalletError(
             f"No Sapling key found for wallet '{self.name}'. "
             "Recreate the wallet from its mnemonic to enable shielded support."

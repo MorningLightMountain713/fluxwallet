@@ -21,26 +21,23 @@ class SaplingSpendingKey:
         return cls(
             result["spending_key"],
             result["full_viewing_key"],
-            result["default_address"],
         )
 
     def __init__(
         self,
         sk_bytes: bytes,
         fvk_bytes: bytes,
-        default_addr_bytes: bytes,
     ) -> None:
         self._sk = sk_bytes
         self._fvk = fvk_bytes
-        self._default_addr = default_addr_bytes
 
     def full_viewing_key(self) -> SaplingFullViewingKey:
         """Derive the full viewing key from this spending key."""
         return SaplingFullViewingKey(self._fvk)
 
     def default_address(self) -> SaplingPaymentAddress:
-        """Return the default (diversifier-index-0) payment address."""
-        return SaplingPaymentAddress(self._default_addr)
+        """Derive the default (diversifier-index-0) payment address."""
+        return self.full_viewing_key().derive_address(0)
 
     def raw_bytes(self) -> bytes:
         """Return the raw spending key bytes."""
