@@ -95,7 +95,7 @@ class SaplingIncomingViewingKey:
         on success, or None if the note is not ours.
         """
         require_sapling()
-        return fluxwallet_sapling.try_sapling_note_decryption(
+        return fluxwallet_sapling.try_decrypt_note(
             self._ivk, cmu, epk, enc_ciphertext, height
         )
 
