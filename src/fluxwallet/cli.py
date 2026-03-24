@@ -303,6 +303,19 @@ async def wallet_rename(
         _handle_error(e)
 
 
+@wallet_app.command("find")
+@async_command
+async def wallet_find(
+    address: Annotated[str, typer.Argument(help="Address to look up")],
+) -> None:
+    """Find which wallet owns an address."""
+    w = await Wallet.find_by_address(address)
+    if w:
+        console.print(f"[bold]{w.name}[/bold] (id={w.wallet_id})")
+    else:
+        console.print("Address not found in any wallet.")
+
+
 @wallet_app.command("delete")
 @async_command
 async def wallet_delete(

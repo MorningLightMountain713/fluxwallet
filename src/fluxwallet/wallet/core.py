@@ -364,6 +364,18 @@ class Wallet:
         return store.get_wallet(name=str(ident)) is not None
 
     @classmethod
+    async def find_by_address(cls, address: str) -> Wallet | None:
+        """Find the wallet that owns an address, or None."""
+        store = await _get_store()
+        key = store.get_key(address=address)
+        if not key:
+            return None
+        w = store.get_wallet(wallet_id=key.wallet_id)
+        if not w:
+            return None
+        return await cls.open(w.name)
+
+    @classmethod
     async def delete(cls, ident: str | int, *, force: bool = False) -> bool:
         """Delete a wallet and associated keys and transactions."""
         store = await _get_store()
@@ -1214,14 +1226,6 @@ class Wallet:
                 }
             )
         return wallets
-
-    @classmethod
-    async def exists(cls, wallet: str | int) -> bool:
-        """Check if a wallet exists by name or ID."""
-        store = await _get_store()
-        if isinstance(wallet, str):
-            return store.wallet_exists(wallet)
-        return store.get_wallet(wallet_id=wallet) is not None
 
     @classmethod
     async def delete(
