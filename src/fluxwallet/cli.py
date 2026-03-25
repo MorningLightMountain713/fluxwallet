@@ -61,6 +61,25 @@ def async_command(f: _F) -> _F:
     return wrapper  # type: ignore[return-value]
 
 
+def _print_decoded_tx(wt: object) -> None:
+    """Print decoded transaction details."""
+    tx = wt.tx  # type: ignore[attr-defined]
+    fee_str = Value.from_satoshi(tx.fee or 0, network="flux").format_unit()
+    lines = [
+        f"[bold]TxID:[/bold]    {tx.txid}",
+        f"[bold]Size:[/bold]    {tx.size} bytes",
+        f"[bold]Fee:[/bold]     {fee_str}",
+        f"[bold]Inputs:[/bold]  {len(tx.inputs)}",
+    ]
+    for i, inp in enumerate(tx.inputs):
+        lines.append(f"  [{i}] {inp.prev_txid.hex()[:16]}... vout={inp.output_n}")
+    lines.append(f"[bold]Outputs:[/bold] {len(tx.outputs)}")
+    for i, out in enumerate(tx.outputs):
+        out_val = Value.from_satoshi(out.value, network="flux").format_unit()
+        lines.append(f"  [{i}] {out.address or '(unknown)'} {out_val}")
+    console.print(Panel("\n".join(lines), title="Transaction"))
+
+
 def _handle_error(e: Exception) -> None:
     from fluxwallet.services.core import ServiceError
 
@@ -619,7 +638,8 @@ async def tx_send(
     sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
     fee: Annotated[int | None, typer.Option("--fee", help="Fee in satoshis")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
-    offline: Annotated[bool, typer.Option("--offline", help="Output raw tx hex without broadcasting")] = False,
+    broadcast: Annotated[bool, typer.Option("--broadcast", "-b", help="Broadcast transaction")] = False,
+    decode: Annotated[bool, typer.Option("--decode", "-d", help="Show decoded transaction")] = False,
     relay: Annotated[
         str, typer.Option("--relay", help="SSP relay server URL")
     ] = "relay.sspwallet.io",
@@ -627,7 +647,7 @@ async def tx_send(
         int, typer.Option("--timeout", help="SSP Key approval timeout in seconds")
     ] = 300,
 ) -> None:
-    """Send a transaction. Automatically uses SSP co-signing for multisig wallets."""
+    """Create and sign a transaction. Outputs raw hex by default."""
     ssp = None
     try:
         amount_sat = int(amount) if sat else value_to_satoshi(amount)
@@ -651,16 +671,18 @@ async def tx_send(
                 )
             )
         else:
-            wt = await w.send([(address, amount_sat)], fee=fee, offline=offline)
-            if offline:
-                console.print(wt.tx.raw_hex())
-            else:
+            wt = await w.send([(address, amount_sat)], fee=fee, offline=not broadcast)
+            if decode:
+                _print_decoded_tx(wt)
+            elif broadcast:
                 console.print(
                     Panel(
                         f"[bold]TxID:[/bold] {wt.tx.txid}",
                         title="Transaction Sent",
                     )
                 )
+            else:
+                console.print(wt.tx.raw_hex())
     except Exception as e:
         _handle_error(e)
     finally:
@@ -675,9 +697,10 @@ async def tx_sweep(
     address: Annotated[str, typer.Argument(help="Destination address")],
     fee: Annotated[int | None, typer.Option("--fee", help="Fee in satoshis")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
-    offline: Annotated[bool, typer.Option("--offline", help="Output raw tx hex without broadcasting")] = False,
+    broadcast: Annotated[bool, typer.Option("--broadcast", "-b", help="Broadcast transaction")] = False,
+    decode: Annotated[bool, typer.Option("--decode", "-d", help="Show decoded transaction")] = False,
 ) -> None:
-    """Sweep all funds to an address."""
+    """Sweep all funds to an address. Outputs raw hex by default."""
     try:
         w = await Wallet.open(wallet)
         balance = await w.balance(as_string=True)
@@ -685,16 +708,18 @@ async def tx_sweep(
         if not yes:
             typer.confirm(f"Sweep {balance} to {address}?", abort=True)
 
-        wt = await w.sweep(address, fee=fee, offline=offline)
-        if offline:
-            console.print(wt.tx.raw_hex())
-        else:
+        wt = await w.sweep(address, fee=fee, offline=not broadcast)
+        if decode:
+            _print_decoded_tx(wt)
+        elif broadcast:
             console.print(
                 Panel(
                     f"[bold]TxID:[/bold] {wt.tx.txid}",
                     title="Sweep Sent",
                 )
             )
+        else:
+            console.print(wt.tx.raw_hex())
     except (WalletError, Exception) as e:
         _handle_error(e)
 
@@ -1111,9 +1136,9 @@ async def shielded_send(
     ] = "",
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
     sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
-    offline: Annotated[bool, typer.Option("--offline", help="Output raw tx hex without broadcasting")] = False,
+    broadcast: Annotated[bool, typer.Option("--broadcast", "-b", help="Broadcast transaction")] = False,
 ) -> None:
-    """Send shielded funds (z->z transaction)."""
+    """Create a shielded transaction (z->z). Outputs raw hex by default."""
     from fluxwallet.sapling.keys import SaplingPaymentAddress
 
     try:
@@ -1133,9 +1158,7 @@ async def shielded_send(
         with console.status("Building shielded transaction..."):
             raw_tx = await sw.send(dest, amount_sat, chain_height, fee=fee, memo=memo.encode())
 
-        if offline:
-            console.print(raw_tx.hex())
-        else:
+        if broadcast:
             with console.status("Broadcasting..."):
                 txid = await _broadcast_raw_tx(raw_tx)
             console.print(
@@ -1144,6 +1167,8 @@ async def shielded_send(
                     title="Shielded Transaction Sent",
                 )
             )
+        else:
+            console.print(raw_tx.hex())
     except Exception as e:
         _handle_error(e)
 
@@ -1158,9 +1183,9 @@ async def shielded_deshield(
     ],
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
     sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
-    offline: Annotated[bool, typer.Option("--offline", help="Output raw tx hex without broadcasting")] = False,
+    broadcast: Annotated[bool, typer.Option("--broadcast", "-b", help="Broadcast transaction")] = False,
 ) -> None:
-    """Deshield funds to a transparent address (z->t transaction)."""
+    """Create a deshielding transaction (z->t). Outputs raw hex by default."""
     try:
         amount_sat = int(amount) if sat else value_to_satoshi(amount)
 
@@ -1176,9 +1201,7 @@ async def shielded_deshield(
         with console.status("Building deshielding transaction..."):
             raw_tx = await sw.deshield(address, amount_sat, chain_height, fee=fee)
 
-        if offline:
-            console.print(raw_tx.hex())
-        else:
+        if broadcast:
             with console.status("Broadcasting..."):
                 txid = await _broadcast_raw_tx(raw_tx)
             console.print(
@@ -1186,7 +1209,9 @@ async def shielded_deshield(
                     f"[bold]txid:[/bold] {txid}",
                     title="Deshielding Transaction Sent",
                 )
-        )
+            )
+        else:
+            console.print(raw_tx.hex())
     except Exception as e:
         _handle_error(e)
 
