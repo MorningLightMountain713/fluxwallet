@@ -136,8 +136,13 @@ class SingletonNetwork(type):
 
 
 class ServiceError(Exception):
-    def __init__(self, msg: str = "") -> None:
+    def __init__(
+        self,
+        msg: str = "",
+        provider_errors: dict[str, str] | None = None,
+    ) -> None:
         self.msg: str = msg
+        self.provider_errors: dict[str, str] = provider_errors or {}
         _logger.error(msg)
 
     def __str__(self) -> str:
@@ -393,7 +398,8 @@ class Service(metaclass=SingletonNetwork):
 
         if not self.resultcount:
             raise ServiceError(
-                f"No successful response from any serviceprovider: {list(self.providers.keys())}"
+                "No successful response from any provider",
+                provider_errors=dict(self.errors),
             )
 
         return list(self.results.values())[0]

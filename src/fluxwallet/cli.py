@@ -62,7 +62,14 @@ def async_command(f: _F) -> _F:
 
 
 def _handle_error(e: Exception) -> None:
-    console.print(f"[bold red]Error:[/bold red] {e}")
+    from fluxwallet.services.core import ServiceError
+
+    if isinstance(e, ServiceError) and e.provider_errors:
+        console.print(f"[bold red]Error:[/bold red] {e.msg}")
+        for provider, err in e.provider_errors.items():
+            console.print(f"  [bold]{provider}:[/bold] {err}")
+    else:
+        console.print(f"[bold red]Error:[/bold red] {e}")
     raise typer.Exit(1)
 
 
