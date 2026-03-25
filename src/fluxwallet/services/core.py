@@ -77,7 +77,7 @@ class ProviderProtocol(Protocol):
     async def gettransactions_by_txids(
         self, txids: list[str]
     ) -> tuple[list[FluxTransaction], list[str]]: ...
-    async def get_transactions_by_address(
+    def get_transactions_by_address(
         self, address: str, after_tx_index: int = 0, limit: int = 0
     ) -> AsyncGenerator[list[FluxTransaction], None]: ...
     async def getrawtransaction(self, txid: str) -> str: ...
@@ -654,11 +654,26 @@ class Service(metaclass=SingletonNetwork):
             if isinstance(last_block, int) and last_block >= await self.blockcount():
                 cache_up_to_date = True
 
-        # if our cache isn't up to date with the latest block, go out to service provider and get more
+        # if our cache isn't up to date with the latest block, go out to service provider
         if not cache_up_to_date or not caching_enabled:
-            tx_generator = await self._execute(
-                lambda p: p.get_transactions_by_address(address, after_tx_index, limit)
-            )
+            for sp in self._provider_order():
+                if self._should_skip(sp):
+                    continue
+                try:
+                    provider = self._get_provider(sp)
+                    tx_generator = provider.get_transactions_by_address(
+                        address, after_tx_index, limit
+                    )
+                    break
+                except Exception as e:
+                    err = e.msg if isinstance(e, ServiceError) else str(e)
+                    self.errors[sp] = err
+            else:
+                if self.errors:
+                    raise ServiceError(
+                        "No successful response from any provider",
+                        provider_errors=dict(self.errors),
+                    )
 
         if not tx_generator:
             return
