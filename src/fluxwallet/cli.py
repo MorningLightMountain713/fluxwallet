@@ -1114,7 +1114,14 @@ async def shielded_sync(
 
 @shielded_app.command("shield")
 @async_command
-async def shielded_shield() -> None:
+async def shielded_shield(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    amount: Annotated[
+        str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")
+    ],
+    fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
+    sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
+) -> None:
     """Shield transparent funds (t->z transaction)."""
     console.print(
         "[bold red]Error:[/bold red] Shielding (t→z) is not supported on the Flux network.\n"
