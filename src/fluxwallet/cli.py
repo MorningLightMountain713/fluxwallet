@@ -35,6 +35,7 @@ from fluxwallet.encoding import bech32_decode
 from fluxwallet.keys import HDKey
 from fluxwallet.sapling import SHIELDED_AVAILABLE
 from fluxwallet.services import Service
+from fluxwallet.services.core import ServiceError
 from fluxwallet.type_guards import is_hdkey, is_wallet_key
 from fluxwallet.values import Value, value_to_satoshi
 from fluxwallet.wallet import Wallet, WalletError
@@ -107,8 +108,6 @@ def _print_decoded_raw(raw_tx: bytes) -> None:
 
 
 def _handle_error(e: Exception) -> None:
-    from fluxwallet.services.core import ServiceError
-
     if isinstance(e, ServiceError) and e.provider_errors:
         console.print(f"[bold red]Error:[/bold red] {e.msg}")
         for provider, err in e.provider_errors.items():
@@ -214,11 +213,11 @@ app = typer.Typer(
     add_completion=False,
     callback=_global_options,
 )
-wallet_app = typer.Typer(help="Wallet management", no_args_is_help=True)
-address_app = typer.Typer(help="Address and key management", no_args_is_help=True)
-tx_app = typer.Typer(help="Transactions", no_args_is_help=True)
-multisig_app = typer.Typer(help="2-of-2 multisig co-signing", no_args_is_help=True)
-db_app = typer.Typer(help="Database operations", no_args_is_help=True)
+wallet_app = typer.Typer(help="Wallet management.", no_args_is_help=True)
+address_app = typer.Typer(help="Address and key management.", no_args_is_help=True)
+tx_app = typer.Typer(help="Transactions.", no_args_is_help=True)
+multisig_app = typer.Typer(help="2-of-2 multisig co-signing.", no_args_is_help=True)
+db_app = typer.Typer(help="Database operations.", no_args_is_help=True)
 
 
 
@@ -359,7 +358,7 @@ async def wallet_create(
             )
         )
         console.print("[yellow]Write down your mnemonic and store it safely![/yellow]")
-    except WalletError as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -391,7 +390,7 @@ async def wallet_restore(
                 title="Wallet Restored",
             )
         )
-    except WalletError as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -455,7 +454,7 @@ async def wallet_info(
             info += "\n[bold]Multisig:[/bold] paired"
 
         console.print(Panel(info, title=w.name))
-    except WalletError as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -470,7 +469,7 @@ async def wallet_rename(
         w = await Wallet.open(wallet)
         await w.set_name(new_name)
         console.print(f"Renamed '{wallet}' to '{new_name}'.")
-    except WalletError as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -482,7 +481,7 @@ async def wallet_find(
     """Find which wallet owns an address."""
     w = await Wallet.find_by_address(address)
     if w:
-        console.print(f"[bold]{w.name}[/bold] (id={w.wallet_id})")
+        console.print(Panel(f"[bold]Wallet:[/bold] {w.name}\n[bold]ID:[/bold]     {w.wallet_id}", title="Address Found"))
     else:
         console.print("Address not found in any wallet.")
 
@@ -503,7 +502,7 @@ async def wallet_delete(
     try:
         await _wallet_delete(wallet, force=True)
         console.print(f"Wallet '{wallet}' deleted.")
-    except WalletError as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -519,17 +518,17 @@ async def wallet_balance(
             await w.utxos_update()
         balance = await w.balance(as_string=True)
 
-        shielded_str = ""
+        shielded_line = ""
         if SHIELDED_AVAILABLE:
             try:
                 sw = await w.open_shielded()
                 shielded_bal = Value.from_satoshi(sw.balance(), network="flux").format_unit()
-                shielded_str = f"  Shielded: {shielded_bal}"
+                shielded_line = f"\n[bold]Shielded:[/bold] {shielded_bal}"
             except Exception:
                 pass
 
-        console.print(f"{balance}{shielded_str}")
-    except WalletError as e:
+        console.print(Panel(f"[bold]Balance:[/bold]  {balance}{shielded_line}", title=wallet))
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -545,19 +544,19 @@ async def wallet_scan(
             await w.scan()
         balance = await w.balance(as_string=True)
 
-        shielded_info = ""
+        shielded_line = ""
         if SHIELDED_AVAILABLE:
             try:
                 sw = await w.open_shielded()
                 with console.status("Scanning shielded transactions..."):
                     new_count = await sw.sync()
                 shielded_bal = Value.from_satoshi(sw.balance(), network="flux").format_unit()
-                shielded_info = f"  Shielded: {shielded_bal} ({new_count} new notes)"
+                shielded_line = f"\n[bold]Shielded:[/bold] {shielded_bal} ({new_count} new notes)"
             except Exception:
                 pass
 
-        console.print(f"Scan complete. Balance: {balance}{shielded_info}")
-    except WalletError as e:
+        console.print(Panel(f"[bold]Balance:[/bold] {balance}{shielded_line}", title="Scan Complete"))
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -581,19 +580,22 @@ async def wallet_export(
             if w.multisig:
                 wifs = w.wif_multisig(is_private=True)
                 for i, wif in enumerate(wifs):
-                    console.print(f"[bold]Cosigner {i}:[/bold] {wif}")
+                    console.print(Panel(wif, title=f"Private Key (Cosigner {i})", border_style="red"))
             else:
                 wif = w.wif(is_private=True, account_id=account)
                 if wif is None:
                     _handle_error(WalletError("Private key not available"))
-                console.print(wif)
+                console.print(Panel(str(wif), title="Private Key", border_style="red"))
         else:
-            pm = await w.public_master(account_id=account)
-            if isinstance(pm, list):
-                for i, k in enumerate(pm):
-                    console.print(f"[bold]Cosigner {i}:[/bold] {k.wif}")
+            if w.multisig:
+                wifs = w.wif_multisig(is_private=False)
+                for i, wif in enumerate(wifs):
+                    console.print(Panel(wif, title=f"Public Key (Cosigner {i})"))
             else:
-                console.print(pm.wif)
+                xpub = w.wif(is_private=False, account_id=account)
+                if xpub is None:
+                    _handle_error(WalletError("Public key not available"))
+                console.print(Panel(str(xpub), title="Public Key"))
     except (WalletError, Exception) as e:
         _handle_error(e)
 
@@ -672,7 +674,7 @@ async def address_list(
         console.print(f"[bold]Change:[/bold]  {change.address}")
         if qr:
             _print_qr(receive.address)
-    except WalletError as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -694,15 +696,17 @@ async def address_new(
         if shielded:
             _require_shielded()
             addr_key = await w.new_sapling_key(change=1 if change else 0)
-            console.print(addr_key.address)
+            label = "z-change" if change else "z-receive"
+            console.print(Panel(addr_key.address, title=f"New Address ({label})"))
             if qr:
                 _print_qr(addr_key.address)
         else:
             key = await w.new_key(change=1 if change else 0)
-            console.print(key.address)
+            label = "change" if change else "receive"
+            console.print(Panel(key.address, title=f"New Address ({label})"))
             if qr:
                 _print_qr(key.address)
-    except WalletError as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -719,8 +723,8 @@ async def address_import(
         if wk is None:
             console.print("Key already exists in wallet.")
         else:
-            console.print(f"Imported: {wk.address}")
-    except WalletError as e:
+            console.print(Panel(f"[bold]Address:[/bold] {wk.address}", title="Key Imported"))
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -854,7 +858,7 @@ async def tx_list(
             )
 
         console.print(table)
-    except WalletError as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -920,7 +924,7 @@ async def tx_utxos(
                 )
 
             console.print(table)
-    except WalletError as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -936,7 +940,7 @@ async def tx_update(
             await w.utxos_update()
         balance = await w.balance(as_string=True)
         console.print(f"Updated. Balance: {balance}")
-    except WalletError as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -1394,7 +1398,7 @@ async def multisig_info(
             info += "\n[bold]Paired:[/bold]    no"
 
         console.print(Panel(info, title=f"Multisig — {w.name}"))
-    except WalletError as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
