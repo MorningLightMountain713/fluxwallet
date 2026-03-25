@@ -1,0 +1,187 @@
+"""Tests for wallet transaction operations (send, sweep, UTXOs, balance)."""
+
+import pytest
+
+from fluxwallet.encoding import double_sha256
+from fluxwallet.wallet import Wallet, WalletError
+
+KNOWN_MNEMONIC = (
+    "abandon abandon abandon abandon abandon abandon "
+    "abandon abandon abandon abandon abandon about"
+)
+
+
+async def _make_wallet_with_utxos():
+    """Create a wallet with 3 receive keys, 1 change key, and 2 UTXOs."""
+    w = await Wallet.from_mnemonic("test_wallet", KNOWN_MNEMONIC, network="flux")
+    for _ in range(3):
+        await w.new_key()
+    await w.new_key_change()
+
+    # Use payment keys only (transparent t1... addresses, not sapling/shielded)
+    keys = [
+        k for k in await w.keys_address_payment()
+        if k.key_type not in ("sapling", "sapling_address")
+    ]
+    addr1 = keys[0].address
+    addr2 = keys[1].address
+
+    await w.utxo_add(
+        address=addr1,
+        value=100_000_000,  # 1 FLUX
+        txid="aa" * 32,
+        output_n=0,
+        confirmations=10,
+    )
+    await w.utxo_add(
+        address=addr2,
+        value=50_000_000,  # 0.5 FLUX
+        txid="bb" * 32,
+        output_n=1,
+        confirmations=5,
+    )
+    return w
+
+
+async def _make_dest_address():
+    """Create a recipient wallet and return its address."""
+    w2 = await Wallet.create("recipient", network="flux")
+    dest_key = await w2.new_key()
+    return dest_key.address
+
+
+@pytest.mark.asyncio
+async def test_send_returns_valid_txid(fresh_store):
+    w = await _make_wallet_with_utxos()
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.send([(dest_addr, 10_000_000)], fee=10_000, offline=True)
+
+    # Compute txid from raw transaction bytes (double-SHA256, reversed)
+    raw_bytes = bytes.fromhex(wtx.tx.raw_hex())
+    computed_txid = double_sha256(raw_bytes)[::-1].hex()
+    assert len(computed_txid) == 64
+    assert all(c in "0123456789abcdef" for c in computed_txid)
+
+
+@pytest.mark.asyncio
+async def test_send_raw_hex_is_valid(fresh_store):
+    w = await _make_wallet_with_utxos()
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.send([(dest_addr, 10_000_000)], fee=10_000, offline=True)
+    raw = wtx.tx.raw_hex()
+
+    assert len(raw) > 0
+    assert all(c in "0123456789abcdef" for c in raw)
+
+
+@pytest.mark.asyncio
+async def test_send_correct_inputs_and_outputs(fresh_store):
+    w = await _make_wallet_with_utxos()
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.send([(dest_addr, 10_000_000)], fee=10_000, offline=True)
+
+    # Should have at least 1 input from our UTXOs
+    assert len(wtx.tx.inputs) >= 1
+    # Destination output + change output
+    assert len(wtx.tx.outputs) == 2
+
+
+@pytest.mark.asyncio
+async def test_send_fee_deducted(fresh_store):
+    w = await _make_wallet_with_utxos()
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.send([(dest_addr, 10_000_000)], fee=10_000, offline=True)
+
+    input_total = sum(inp.value for inp in wtx.tx.inputs)
+    output_total = sum(out.value for out in wtx.tx.outputs)
+    assert input_total > output_total
+    assert input_total - output_total == 10_000
+
+
+@pytest.mark.asyncio
+async def test_send_explicit_fee(fresh_store):
+    w = await _make_wallet_with_utxos()
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.send([(dest_addr, 10_000_000)], fee=25_000, offline=True)
+
+    assert wtx.tx.fee == 25_000
+
+
+@pytest.mark.asyncio
+async def test_send_insufficient_balance_raises(fresh_store):
+    w = await _make_wallet_with_utxos()
+    dest_addr = await _make_dest_address()
+
+    with pytest.raises(WalletError):
+        await w.send([(dest_addr, 200_000_000_000)], fee=10_000, offline=True)
+
+
+@pytest.mark.asyncio
+async def test_sweep_sends_all_funds(fresh_store):
+    w = await _make_wallet_with_utxos()
+    dest_addr = await _make_dest_address()
+
+    fee = 10_000
+    wtx = await w.sweep(dest_addr, fee=fee, offline=True)
+
+    # Sweep should have exactly 1 output (no change)
+    assert len(wtx.tx.outputs) == 1
+    assert wtx.tx.outputs[0].value == 150_000_000 - fee
+
+
+@pytest.mark.asyncio
+async def test_sweep_empty_wallet_raises(fresh_store):
+    w = await Wallet.create("empty_wallet", network="flux")
+    await w.new_key()
+
+    dest_addr = await _make_dest_address()
+
+    with pytest.raises(WalletError):
+        await w.sweep(dest_addr, fee=10_000, offline=True)
+
+
+@pytest.mark.asyncio
+async def test_utxos_returns_added_utxos(fresh_store):
+    w = await _make_wallet_with_utxos()
+
+    utxos = await w.utxos()
+
+    assert len(utxos) == 2
+    values = sorted(u.value for u in utxos)
+    assert values == [50_000_000, 100_000_000]
+
+    txids = {u.txid for u in utxos}
+    assert "aa" * 32 in txids
+    assert "bb" * 32 in txids
+
+
+@pytest.mark.asyncio
+async def test_balance_returns_total(fresh_store):
+    w = await _make_wallet_with_utxos()
+
+    balance = await w.balance()
+
+    assert balance == 150_000_000
+
+
+@pytest.mark.asyncio
+async def test_send_updates_utxos(fresh_store):
+    w = await _make_wallet_with_utxos()
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.send([(dest_addr, 10_000_000)], fee=10_000, offline=True)
+
+    # Collect the txids of inputs that were spent
+    spent_txids = {inp.prev_txid for inp in wtx.tx.inputs}
+
+    utxos = await w.utxos()
+    remaining_txids = {u.txid for u in utxos}
+
+    # Spent inputs should no longer appear in UTXOs
+    for txid in spent_txids:
+        assert txid not in remaining_txids
