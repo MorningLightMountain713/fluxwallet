@@ -214,7 +214,10 @@ class ShieldedWallet:
         transparent_outputs: list[dict[str, bytes | int | str]] | None = None
         if change > 0:
             if change_address_hash is None:
-                change_address_hash = transparent_inputs[0]["address_hash"]
+                raw_hash = transparent_inputs[0]["address_hash"]
+                if not isinstance(raw_hash, bytes):
+                    raise ValueError("address_hash must be bytes")
+                change_address_hash = raw_hash
             transparent_outputs = [
                 {
                     "address_hash": change_address_hash,
