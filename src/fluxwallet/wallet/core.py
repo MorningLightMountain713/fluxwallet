@@ -2172,7 +2172,14 @@ class Wallet:
                     )
                 )
 
-            results: list[set[str]] = await asyncio.gather(*scan_tasks)
+            raw_results = await asyncio.gather(*scan_tasks, return_exceptions=True)
+
+            results: list[set[str]] = []
+            for r in raw_results:
+                if isinstance(r, BaseException):
+                    _logger.warning("scan_key failed: %s", r)
+                else:
+                    results.append(r)
 
             if not any(results):
                 break
@@ -2182,7 +2189,7 @@ class Wallet:
 
         await self.update_input_output_key_ids(account_id, network)
         await self._balance_update(account_id, network)
-        await asyncio.gather(*background_tasks)
+        await asyncio.gather(*background_tasks, return_exceptions=True)
 
         return new_transactions
 
