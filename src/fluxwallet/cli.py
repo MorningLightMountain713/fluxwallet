@@ -20,8 +20,13 @@ from typing import Annotated, TypeVar
 
 import qrcode
 import typer
+from typer import rich_utils
+
+rich_utils.STYLE_HELPTEXT = ""  # type: ignore[assignment]
+
 from rich.console import Console
 from rich.panel import Panel
+from rich.prompt import Confirm
 from rich.table import Table
 
 from fluxwallet.config import DEFAULT_WALLET_FILE
@@ -112,6 +117,13 @@ def _handle_error(e: Exception) -> None:
     raise typer.Exit(1)
 
 
+def _confirm(message: str) -> None:
+    """Rich-styled confirmation prompt. Aborts on 'no'."""
+    console.print(Panel(message, border_style="yellow"))
+    if not Confirm.ask("[bold]Continue?[/bold]", console=console, default=False):
+        raise typer.Abort()
+
+
 def _print_qr(data: str) -> None:
     qr = qrcode.QRCode(
         version=None,
@@ -177,7 +189,7 @@ def _global_options(
 
 app = typer.Typer(
     name="fluxwallet",
-    help="Flux blockchain wallet CLI",
+    help="Flux blockchain wallet CLI\n\nUnlock: stdin pipe > --key-file > OS keychain > password prompt.",
     no_args_is_help=True,
     add_completion=False,
     callback=_global_options,
@@ -410,7 +422,7 @@ async def wallet_delete(
     from fluxwallet.wallets import wallet_delete as _wallet_delete
 
     if not yes:
-        typer.confirm(f"Delete wallet '{wallet}'?", abort=True)
+        _confirm(f"Delete wallet '{wallet}'?")
     try:
         await _wallet_delete(wallet, force=True)
         console.print(f"Wallet '{wallet}' deleted.")
@@ -603,10 +615,7 @@ async def key_export(
         w = await Wallet.open(wallet)
 
         if private:
-            typer.confirm(
-                "This will display your PRIVATE KEY. Anyone with this key can spend your funds. Continue?",
-                abort=True,
-            )
+            _confirm("This will display your PRIVATE KEY. Anyone with this key can spend your funds.")
             if w.multisig:
                 wifs = w.wif_multisig(is_private=True)
                 for i, wif in enumerate(wifs):
@@ -853,7 +862,7 @@ async def tx_send(
         amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
 
         if not yes:
-            typer.confirm(f"Send {amt_str} to {address}?", abort=True)
+            _confirm(f"Send {amt_str} to {address}?")
 
         if w.multisig and w.ssp_peer_pubkey:
             from fluxwallet.ssp import SSPWallet
@@ -903,7 +912,7 @@ async def tx_sweep(
         balance = await w.balance(as_string=True)
 
         if not yes:
-            typer.confirm(f"Sweep {balance} to {address}?", abort=True)
+            _confirm(f"Sweep {balance} to {address}?")
 
         wt = await w.sweep(address, fee=fee, offline=not broadcast)
         if decode:
@@ -958,7 +967,7 @@ async def tx_broadcast(
     """Broadcast a raw transaction to the network."""
     try:
         if not yes:
-            typer.confirm("Broadcast this transaction?", abort=True)
+            _confirm("Broadcast this transaction?")
 
         srv = Service(network="flux")
         with console.status("Broadcasting..."):
@@ -1169,6 +1178,30 @@ async def db_info() -> None:
         f"[bold]Encrypted:[/bold] {'yes' if encrypted else 'n/a'}"
     )
     console.print(Panel(info, title="Wallet File"))
+
+
+@db_app.command("export-key")
+@async_command
+async def db_export_key() -> None:
+    """Export the master encryption key for use with --key-file or stdin."""
+    from fluxwallet.wallet_file import unwrap_master_key
+
+    wallet_path = str(DEFAULT_WALLET_FILE)
+    if not Path(wallet_path).exists():
+        console.print("No wallet file found.")
+        raise typer.Exit(1)
+
+    _confirm(
+        "This will display your master encryption key. "
+        "Anyone with this key can decrypt your wallet."
+    )
+
+    password = typer.prompt("Wallet password", hide_input=True)
+    try:
+        mk = unwrap_master_key(wallet_path, password)
+        console.print(Panel(mk.hex(), title="Master Key", border_style="red"))
+    except Exception:
+        _handle_error(Exception("Wrong password or corrupted wallet file."))
 
 
 @db_app.command("change-password")
@@ -1409,7 +1442,7 @@ async def shielded_send(
         dest = SaplingPaymentAddress(addr_bytes)
         amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
         if not yes:
-            typer.confirm(f"Send {amt_str} to {address[:20]}...?", abort=True)
+            _confirm(f"Send {amt_str} to {address[:20]}...?")
 
         srv = Service(network="flux")
         chain_height = await srv.blockcount()
@@ -1457,7 +1490,7 @@ async def shielded_deshield(
 
         amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
         if not yes:
-            typer.confirm(f"Deshield {amt_str} to {address}?", abort=True)
+            _confirm(f"Deshield {amt_str} to {address}?")
 
         srv = Service(network="flux")
         chain_height = await srv.blockcount()
