@@ -3146,3 +3146,27 @@ def verify_message(
         return recovered_hash == addr_hash
 
     return False
+
+
+def derive_identity_key(
+    master_key: HDKey,
+    type_index: int = 11,
+) -> HDKey:
+    """Derive a FluxID identity key from a wallet master key.
+
+    Uses the BTC identity chain (coin_type=0) at BIP48 path
+    ``m/48'/0'/0'/0'`` then ``child(type_index)/child(0)``, producing a
+    Bitcoin P2PKH address usable as a FluxID for FluxOS authentication.
+
+    :param master_key: HD master key (depth 0, with private key)
+    :param type_index: 10 for internal (relay auth), 11 for external (public FluxID)
+    :returns: Identity HDKey with Bitcoin-network address
+    """
+    account_key = master_key.subkey_for_path("m/48'/0'/0'/0'")
+    identity_key = account_key.subkey_for_path(f"{type_index}/0")
+
+    return HDKey(
+        key=identity_key.private_byte,
+        chain=identity_key.chain,
+        network="bitcoin",
+    )

@@ -27,7 +27,7 @@ import hashlib
 import logging
 
 from fluxwallet.encoding import change_base, pubkeyhash_to_addr_bech32
-from fluxwallet.keys import HDKey
+from fluxwallet.keys import HDKey, derive_identity_key
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import Network
 from fluxwallet.services.relay import RelayError, SSPRelayClient
@@ -548,23 +548,7 @@ def _derive_identity_key(
 ) -> HDKey:
     """Derive the SSP identity key.
 
-    SSP always uses the **BTC identity chain** (``identityChain = 'btc'``,
-    coin_type=0) for identity, regardless of which blockchain is being
-    used. The identity is derived from the BTC xpub at
-    ``m/48'/0'/0'/0'`` → ``child(typeIndex)/child(0)``, producing a
-    Bitcoin P2PKH address.
-
-    :param master_key: HD master key (depth 0, with private key)
-    :param type_index: 10 for internal identity, 11 for external (public FluxID)
-    :returns: Identity HDKey with Bitcoin-network address
+    SSP uses type_index=10 for internal relay auth by default.
+    Delegates to :func:`fluxwallet.keys.derive_identity_key`.
     """
-    # Always BTC coin_type=0 for identity
-    account_key = master_key.subkey_for_path("m/48'/0'/0'/0'")
-    identity_key = account_key.subkey_for_path(f"{type_index}/0")
-
-    # Re-wrap on Bitcoin network for P2PKH address format
-    return HDKey(
-        key=identity_key.private_byte,
-        chain=identity_key.chain,
-        network="bitcoin",
-    )
+    return derive_identity_key(master_key, type_index=type_index)
