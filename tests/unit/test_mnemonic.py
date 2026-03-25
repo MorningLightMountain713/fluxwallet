@@ -45,7 +45,7 @@ class TestMnemonics(unittest.TestCase):
 
     # From Copyright (c) 2013 Pavol Rusnak <https://github.com/trezor/python-mnemonic>
     def test_vectors(self):
-        workdir = os.path.dirname(__file__)
+        workdir = os.path.dirname(os.path.dirname(__file__))
         with open('%s/%s' % (workdir, 'mnemonics_tests.json')) as f:
             vectors = json.load(f)
         for lang in vectors.keys():

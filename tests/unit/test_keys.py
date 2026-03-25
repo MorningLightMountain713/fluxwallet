@@ -651,7 +651,7 @@ class TestHDKeys(unittest.TestCase):
 
 class TestBip38(unittest.TestCase):
     def setUp(self):
-        workdir = os.path.dirname(__file__)
+        workdir = os.path.dirname(os.path.dirname(__file__))
         with open("%s/%s" % (workdir, "bip38_protected_key_tests.json"), "r") as f:
             self.vectors = json.load(f)
 
