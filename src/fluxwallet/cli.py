@@ -137,6 +137,7 @@ app = typer.Typer(
     name="fluxwallet",
     help="Flux blockchain wallet CLI",
     no_args_is_help=True,
+    add_completion=False,
     callback=_global_options,
 )
 wallet_app = typer.Typer(help="Wallet management", no_args_is_help=True)
