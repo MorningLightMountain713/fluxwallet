@@ -34,6 +34,7 @@ from cryptography.hazmat.primitives.ciphers import algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt as ScryptKDF
 
+from fluxwallet.exceptions import FluxWalletError
 from fluxwallet.type_guards import is_bytes, is_str
 
 if TYPE_CHECKING:
@@ -42,14 +43,8 @@ if TYPE_CHECKING:
 _logger: logging.Logger = logging.getLogger(__name__)
 
 
-class EncodingError(Exception):
+class EncodingError(FluxWalletError):
     """Log and raise encoding errors."""
-
-    def __init__(self, msg: str = "") -> None:
-        self.msg: str = msg
-
-    def __str__(self) -> str:
-        return self.msg
 
 
 bytesascii: bytes = b""
@@ -968,7 +963,8 @@ def bip38_decrypt(encrypted_privkey: str, password: str) -> tuple[bytes, bytes, 
         compressed = True
     else:
         raise EncodingError("Unrecognised password protected key format. Flagbyte incorrect.")
-    password_bytes: bytes = password.encode("utf-8") if isinstance(password, str) else password.encode("utf-8")
+    password = unicodedata.normalize("NFC", password)
+    password_bytes: bytes = password.encode("utf-8")
     addresshash: bytes = d[0:4]
     d = d[4:-4]
     kdf: ScryptKDF = ScryptKDF(salt=addresshash, length=64, n=16384, r=8, p=8)
@@ -983,9 +979,7 @@ def bip38_decrypt(encrypted_privkey: str, password: str) -> tuple[bytes, bytes, 
     decryptedhalf1: bytes = decryptor.update(encryptedhalf1)
     priv: bytes = decryptedhalf1 + decryptedhalf2
     priv = (int.from_bytes(priv, "big") ^ int.from_bytes(derivedhalf1, "big")).to_bytes(32, "big")
-    # if compressed:
-    #     # FIXME: This works but does probably not follow the BIP38 standards (was before: priv = b'\0' + priv)
-    #     priv += b'\1'
+    # Compression flag is returned separately; the caller (Key import) handles WIF encoding
     return priv, addresshash, compressed
 
 
@@ -1005,8 +999,9 @@ def bip38_encrypt(private_hex: str, address: str, password: str, flagbyte: bytes
 
     :return str: BIP38 password encrypted private key
     """
-    address_bytes: bytes = address.encode("utf-8") if isinstance(address, str) else address.encode("utf-8")
-    password_bytes: bytes = password.encode("utf-8") if isinstance(password, str) else password.encode("utf-8")
+    address_bytes: bytes = address.encode("utf-8")
+    password = unicodedata.normalize("NFC", password)
+    password_bytes: bytes = password.encode("utf-8")
     dsh = double_sha256(address_bytes)
     addresshash: bytes = dsh[:4] if isinstance(dsh, bytes) else dsh.encode()[:4]
     kdf: ScryptKDF = ScryptKDF(salt=addresshash, length=64, n=16384, r=8, p=8)

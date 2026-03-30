@@ -59,6 +59,7 @@ from fluxwallet.encoding import (
     to_bytes,
     to_hexstring,
 )
+from fluxwallet.exceptions import FluxWalletError
 from fluxwallet.main import get_encoding_from_witness, script_type_default
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import (
@@ -122,14 +123,8 @@ class RFC6979:
             v = hmac.new(k, v, self.hash_func).digest()
 
 
-class BKeyError(Exception):
+class BKeyError(FluxWalletError):
     """Handle Key class Exceptions."""
-
-    def __init__(self, msg: str = "") -> None:
-        self.msg = msg
-
-    def __str__(self) -> str:
-        return self.msg
 
 
 def check_network_and_key(
@@ -2048,7 +2043,8 @@ class HDKey(Key):
                 if index < 0:
                     raise BKeyError("Could not parse path. Index must be a positive integer.")
                 if first_public or not key.is_private:
-                    key = key.child_public(index=index, network=network)  # TODO hardened=hardened key?
+                    # Public keys cannot derive hardened children (requires private key)
+                    key = key.child_public(index=index, network=network)
                     first_public = False
                 else:
                     key = key.child_private(index=index, hardened=hardened, network=network)

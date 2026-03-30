@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 from fluxwallet.config import SIGHASH_ALL
 from fluxwallet.config.opcodes import op, opcodenames
 from fluxwallet.encoding import hash160, ripemd160
+from fluxwallet.exceptions import FluxWalletError
 from fluxwallet.keys import HDKey, Key, Signature
 
 if TYPE_CHECKING:
@@ -81,23 +82,15 @@ SCRIPT_TYPES: dict[str, tuple[str, list[int | str], list[int]]] = {
         ["locktime_cltv", op.op_checklocktimeverify, op.op_drop],
         [],
     ),
-    "locktime_csv": (
-        "unlocking",
-        ["locktime_csv", op.op_checksequenceverify, op.op_drop],
-        [],
-    ),
 }
 
 
-class ScriptError(Exception):
-    """Handle Key class Exceptions."""
+class ScriptError(FluxWalletError):
+    """Handle Script class Exceptions."""
 
     def __init__(self, msg: str = "") -> None:
-        self.msg: str = msg
         _logger.error(msg)
-
-    def __str__(self) -> str:
-        return self.msg
+        super().__init__(msg)
 
 
 def _get_script_types(blueprint: list[int | str]) -> list[str]:
@@ -432,25 +425,22 @@ class Script:
                 elif data_type == "key_object":
                     keys.append(data)
                     blueprint.append("key")
-                elif data_type[:4] == "data":
-                    # FIXME: This is arbitrary
-                    blueprint.append(f"data-{len(data)}")
-                elif len(commands) >= 2 and commands[-2] == op.op_return:
+                elif (
+                    data_type.startswith("data")
+                    or (len(commands) >= 2 and commands[-2] == op.op_return)
+                    or _level >= 1
+                ):
                     blueprint.append(f"data-{len(data)}")
                 else:
-                    # FIXME: Only parse sub-scripts if script is expected
                     try:
-                        if _level >= 1:
-                            blueprint.append(f"data-{len(data)}")
-                        else:
-                            s2: Script = Script.parse_bytes(data, _level=_level + 1, strict=strict)
-                            commands.pop()
-                            commands += s2.commands
-                            blueprint += s2.blueprint
-                            keys += s2.keys
-                            signatures += s2.signatures
-                            redeemscript = s2.redeemscript
-                            sigs_required = s2.sigs_required
+                        s2: Script = Script.parse_bytes(data, _level=_level + 1, strict=strict)
+                        commands.pop()
+                        commands += s2.commands
+                        blueprint += s2.blueprint
+                        keys += s2.keys
+                        signatures += s2.signatures
+                        redeemscript = s2.redeemscript
+                        sigs_required = s2.sigs_required
                     except (ScriptError, IndexError):
                         blueprint.append(f"data-{len(data)}")
             else:  # Other opcode
@@ -605,7 +595,6 @@ class Script:
 
     @property
     def blueprint(self) -> list[int | str]:
-        # TODO: create blueprint from commands if empty
         return self._blueprint
 
     @property
@@ -764,7 +753,10 @@ class Stack(list):
         return self
 
     def as_ints(self) -> Stack:
-        """Return the Stack as list of integers.
+        """Return the Stack as list of integers, skipping items larger than 4 bytes (hashes, pubkeys).
+
+        Script numbers are limited to 4 bytes per BIP62. Larger items are data pushes
+        (hashes, public keys) that cannot be meaningfully decoded as integers.
 
         >>> st = Stack.from_ints([1, 2])
         >>> st.as_ints()
@@ -772,8 +764,7 @@ class Stack(list):
 
         :return list of int:
         """
-        # TODO: What to do with data/hashes?
-        return Stack([decode_num(x) for x in self])
+        return Stack([decode_num(x) for x in self if len(x) <= 4])
 
     def pop_as_number(self) -> int:
         """Pop the latest item from the list and decode as number.
@@ -1179,7 +1170,6 @@ class Stack(list):
         :type tx_locktime: int
         :return bool:
         """
-        # TODO: Check, add to Script/Transaction and add unittests
         if not tx_locktime:
             return False
         if sequence == 0xFFFFFFFF:
@@ -1192,28 +1182,17 @@ class Stack(list):
         return not tx_locktime < locktime
 
     def op_checksequenceverify(self, sequence: int, version: int) -> bool:
-        """Implements CHECKSEQUENCEVERIFY opcode (CSV) as defined in BIP112.
+        """OP_CHECKSEQUENCEVERIFY is not supported on the Flux network.
 
-        CSV is a relative timelock and is added to an output locking script. It locks an output for a certain number of
-        blocks or time.
+        Flux never activated BIP112 — OP_NOP3 remains a no-op in fluxd.
 
         :param sequence: Sequence value from the transaction
         :type sequence: int
-        :param version: Transaction verion. Must be 2 or higher
+        :param version: Transaction version
         :type version: int
         :return bool:
         """
-        # TODO: Implement
-        # if sequence == 0xffffffff:
-        #     return False
-        # locktime = decode_num(self[-1])
-        # if locktime < 0:
-        #     return False
-        # if locktime != 0xffffffff:
-        #     if version < 2:
-        #         return False
-        # return True
-        raise NotImplementedError("OP_CHECKSEQUENCEVERIFY not yet implemented")
+        raise ScriptError("OP_CHECKSEQUENCEVERIFY is not supported on the Flux network")
 
     def op_nop4(self) -> bool:
         return True

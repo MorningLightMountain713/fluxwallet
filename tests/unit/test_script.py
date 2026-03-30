@@ -5,6 +5,7 @@
 #
 
 import unittest
+from datetime import datetime
 
 from fluxwallet.encoding import varstr
 from fluxwallet.scripts import (
@@ -598,26 +599,32 @@ class TestStack(unittest.TestCase):
         for n in [None, 1] + list(range(4, 11)):
             self.assertTrue(getattr(Stack(), "op_nop%s" % (str(n) if n else ""))())
 
-    # TODO: Add
-    # def test_op_checklocktimeverify(self):
-    # cur_timestamp = int(datetime.now().timestamp())
-    # st = Stack([encode_num(500)])
-    # self.assertTrue(st.op_checklocktimeverify(tx_locktime=1000, sequence=1))
-    # self.assertFalse(st.op_checklocktimeverify(tx_locktime=1000, sequence=0xffffffff))
-    # self.assertFalse(st.op_checklocktimeverify(tx_locktime=499, sequence=1))
-    # self.assertTrue(st.op_checklocktimeverify(tx_locktime=500, sequence=1))
-    # self.assertFalse(st.op_checklocktimeverify(tx_locktime=cur_timestamp, sequence=1))
-    #
-    # st = Stack([encode_num(cur_timestamp-100)])
-    # self.assertTrue(st.op_checklocktimeverify(sequence=0xfffffffe, tx_locktime=cur_timestamp))
-    # self.assertFalse(st.op_checklocktimeverify(sequence=0xfffffffe, tx_locktime=660600))
-    #
-    # cur_timestamp = int(datetime.now().timestamp())
-    # st = Stack([encode_num(cur_timestamp+100)])
-    # self.assertFalse(st.op_checklocktimeverify(sequence=0xfffffffe, tx_locktime=cur_timestamp))
+    def test_op_checklocktimeverify(self):
+        cur_timestamp = int(datetime.now().timestamp())
 
-    # TODO: Add
-    # def test_op_checksequenceverify(self):
+        # Block-height locktime (< 500_000_000 threshold)
+        st = Stack([encode_num(500)])
+        self.assertTrue(st.op_checklocktimeverify(tx_locktime=1000, sequence=1))
+        self.assertFalse(st.op_checklocktimeverify(tx_locktime=1000, sequence=0xFFFFFFFF))
+        self.assertFalse(st.op_checklocktimeverify(tx_locktime=499, sequence=1))
+        self.assertTrue(st.op_checklocktimeverify(tx_locktime=500, sequence=1))
+        # Block-height locktime vs timestamp locktime — type mismatch must fail
+        self.assertFalse(st.op_checklocktimeverify(tx_locktime=cur_timestamp, sequence=1))
+
+        # Timestamp locktime (>= 500_000_000 threshold)
+        st = Stack([encode_num(cur_timestamp - 100)])
+        self.assertTrue(st.op_checklocktimeverify(sequence=0xFFFFFFFE, tx_locktime=cur_timestamp))
+        # Timestamp vs block-height — type mismatch must fail
+        self.assertFalse(st.op_checklocktimeverify(sequence=0xFFFFFFFE, tx_locktime=660600))
+
+        # Future timestamp must fail
+        st = Stack([encode_num(cur_timestamp + 100)])
+        self.assertFalse(st.op_checklocktimeverify(sequence=0xFFFFFFFE, tx_locktime=cur_timestamp))
+
+    def test_op_checksequenceverify_not_supported(self):
+        st = Stack([encode_num(1)])
+        with self.assertRaises(ScriptError):
+            st.op_checksequenceverify(sequence=1, version=2)
 
     def test_op_if(self):
         s = Script(

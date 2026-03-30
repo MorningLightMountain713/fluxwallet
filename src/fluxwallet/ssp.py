@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from typing import Self
 
 from fluxwallet.encoding import change_base, pubkeyhash_to_addr_bech32
 from fluxwallet.keys import HDKey, derive_identity_key
@@ -71,6 +72,17 @@ class SSPWallet:
         self._peer_btc_identity_pubkey: str | None = None
         self._wallet_name: str = ""
         self._network: str = "flux"
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object,
+    ) -> None:
+        await self.close()
 
     # --- Construction ---
 

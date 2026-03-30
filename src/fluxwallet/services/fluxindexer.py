@@ -10,13 +10,14 @@ import logging
 import re
 import ssl
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import certifi
 import httpx
 import yarl
 
 from fluxwallet.config import TIMEOUT_REQUESTS
+from fluxwallet.exceptions import ClientError as ClientError
 from fluxwallet.networks import Network
 from fluxwallet.services.models import (
     BroadcastResult,
@@ -106,16 +107,6 @@ def _validate_utxo(u: dict[str, object]) -> bool:
     return True
 
 
-class ClientError(Exception):
-    """Error raised by the FluxIndexer service client."""
-
-    def __init__(self, msg: str = "") -> None:
-        self.msg: str = msg
-        _logger.warning(msg)
-
-    def __str__(self) -> str:
-        return self.msg
-
 
 class FluxIndexerClient:
     """Async client for the flux-blockchain-explorer API (v1).
@@ -154,6 +145,17 @@ class FluxIndexerClient:
             timeout=timeout,
             headers={"Accept": "application/json"},
         )
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object,
+    ) -> None:
+        await self.close()
 
     # --- HTTP helpers ---
 

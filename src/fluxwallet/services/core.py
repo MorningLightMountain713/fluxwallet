@@ -40,6 +40,7 @@ from fluxwallet.config import (
     TIMEOUT_REQUESTS,
     TYPE_TEXT,
 )
+from fluxwallet.exceptions import ServiceError as ServiceError
 from fluxwallet.networks import Network
 from fluxwallet.services.cache import ServiceCache
 from fluxwallet.services.models import BroadcastResult, ProviderUtxo
@@ -102,19 +103,6 @@ class SingletonNetwork(type):
 
         return cls._instances[key]
 
-
-class ServiceError(Exception):
-    def __init__(
-        self,
-        msg: str = "",
-        provider_errors: dict[str, str] | None = None,
-    ) -> None:
-        self.msg: str = msg
-        self.provider_errors: dict[str, str] = provider_errors or {}
-        _logger.error(msg)
-
-    def __str__(self) -> str:
-        return self.msg
 
 
 def provider_url_for_capability(capability: str, network: str = DEFAULT_NETWORK) -> str:
@@ -327,8 +315,8 @@ class Service(metaclass=SingletonNetwork):
                 break
             if self._should_skip(sp):
                 continue
+            provider = self._get_provider(sp)
             try:
-                provider = self._get_provider(sp)
                 res = await caller(provider)
                 if res is False:
                     self.errors[sp] = "Received empty response"
@@ -344,6 +332,8 @@ class Service(metaclass=SingletonNetwork):
                     if self.results:
                         return list(self.results.values())[0]
                     raise ServiceError(f"Max errors exceeded: {list(self.errors.keys())}") from e
+            finally:
+                await provider.close()
 
         if not self.resultcount:
             raise ServiceError(
@@ -586,6 +576,7 @@ class Service(metaclass=SingletonNetwork):
                 cache_up_to_date = True
 
         # if our cache isn't up to date with the latest block, go out to service provider
+        provider: ProviderProtocol | None = None
         if not cache_up_to_date or not caching_enabled:
             for sp in self._provider_order():
                 if self._should_skip(sp):
@@ -609,26 +600,30 @@ class Service(metaclass=SingletonNetwork):
 
         last_block = await self.blockcount()
 
-        new_tx_count = 0
-        async for txs in tx_generator:
-            new_tx_count += len(txs)
+        try:
+            new_tx_count = 0
+            async for txs in tx_generator:
+                new_tx_count += len(txs)
 
-            txs = transaction_update_spents(txs, address)
+                txs = transaction_update_spents(txs, address)
+
+                if caching_enabled:
+                    # speed this up
+                    for t in txs:
+                        await self._cache.store_transaction(t)
+
+                yield txs
 
             if caching_enabled:
-                # speed this up
-                for t in txs:
-                    await self._cache.store_transaction(t)
-
-            yield txs
-
-        if caching_enabled:
-            await self._cache.store_address(
-                address,
-                last_block,
-                last_tx_index=new_tx_count + after_tx_index,
-                txs_complete=True,
-            )
+                await self._cache.store_address(
+                    address,
+                    last_block,
+                    last_tx_index=new_tx_count + after_tx_index,
+                    txs_complete=True,
+                )
+        finally:
+            if provider is not None:
+                await provider.close()
 
     async def getrawtransaction(self, txid: str) -> str:
         """Get a raw transaction by its transaction hash.

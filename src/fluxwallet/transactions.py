@@ -36,7 +36,6 @@ from fluxwallet.config import (
     DEFAULT_NETWORK,
     FW_DATA_DIR,
     SEQUENCE_LOCKTIME_DISABLE_FLAG,
-    SEQUENCE_LOCKTIME_MASK,
     SEQUENCE_LOCKTIME_TYPE_FLAG,
     SEQUENCE_REPLACE_BY_FEE,
     SIGHASH_ALL,
@@ -51,6 +50,7 @@ from fluxwallet.encoding import (
     varbyteint_to_int,
     varstr,
 )
+from fluxwallet.exceptions import FluxWalletError
 from fluxwallet.flux_transaction import (
     MAX_MONEY,
     MAX_STANDARD_TX_SIGOPS,
@@ -91,14 +91,6 @@ def script_add_locktime_cltv(locktime_cltv: int, script: bytes) -> bytes:
     return varstr(locktime_cltv.to_bytes(4, "little")) + lockbytes + script
 
 
-def script_add_locktime_csv(locktime_csv: int, script: bytes) -> bytes:
-    _op_cltv: int = op.op_checklocktimeverify
-    _op_drop: int = op.op_drop
-    lockbytes = bytes([_op_cltv, _op_drop])
-    if script and len(script) > 6 and script[4:6] == lockbytes:
-        return script
-    return varstr(locktime_csv.to_bytes(4, "little")) + lockbytes + script
-
 
 def dust_threshold(output_size: int = 34, min_relay_fee_per_kb: int = 1000) -> int:
     """Calculate dust threshold per daemon rules.
@@ -124,15 +116,12 @@ def _count_script_sigops(script_bytes: bytes) -> int:
     return count
 
 
-class TransactionError(Exception):
+class TransactionError(FluxWalletError):
     """Handle Transaction class Exceptions."""
 
     def __init__(self, msg: str = "") -> None:
-        self.msg = msg
         _logger.error(msg)
-
-    def __str__(self) -> str:
-        return self.msg
+        super().__init__(msg)
 
 
 def get_unlocking_script_type(locking_script_type: str, witness_type: str = "legacy", multisig: bool = False) -> str:
@@ -280,7 +269,6 @@ class TransactionProtocol(Protocol):
         value: int | None = None,
         double_spend: bool = False,
         locktime_cltv: int | None = None,
-        locktime_csv: int | None = None,
         key_path: str | list[int] = "",
         witness_type: str | None = None,
         witnesses: list[bytes] | list[str] | bytes | None = None,
@@ -346,7 +334,6 @@ class Input:
         value: int | Value | str = 0,
         double_spend: bool = False,
         locktime_cltv: int | None = None,
-        locktime_csv: int | None = None,
         key_path: str | list[int] = "",
         witness_type: str | None = None,
         witnesses: list[bytes] | list[str] | bytes | None = None,
@@ -401,8 +388,6 @@ class Input:
         :param locktime_cltv: Check Lock Time Verify value. Script level absolute time
             lock for this input
         :type locktime_cltv: int
-        :param locktime_csv: Check Sequence Verify value
-        :type locktime_csv: int
         :param key_path: Key path of input key as BIP32 string or list
         :type key_path: str, list
         :param witness_type: Specify witness/signature position: 'segwit' or 'legacy'.
@@ -483,7 +468,6 @@ class Input:
             raise TransactionError("Non-coinbase input has null prevout")
         self.double_spend: bool = double_spend
         self.locktime_cltv: int | None = locktime_cltv
-        self.locktime_csv: int | None = locktime_csv
         self.witness_type: str | None = witness_type
         if encoding is None:
             self.encoding = "base58"
@@ -717,9 +701,6 @@ class Input:
                 self.locktime_cltv, self.unlocking_script_unsigned
             )
             self.unlocking_script = script_add_locktime_cltv(self.locktime_cltv, self.unlocking_script)
-        elif self.locktime_csv:
-            self.unlocking_script_unsigned = script_add_locktime_csv(self.locktime_csv, self.unlocking_script_unsigned)
-            self.unlocking_script = script_add_locktime_csv(self.locktime_csv, self.unlocking_script)
         return True
 
     def verify(self, transaction_hash: bytes) -> bool:
@@ -788,7 +769,6 @@ class Input:
             "signatures": [s.hex() for s in self.signatures],
             "sigs_required": self.sigs_required,
             "locktime_cltv": self.locktime_cltv,
-            "locktime_csv": self.locktime_csv,
             "public_hash": self.public_hash.hex(),
             "script_code": self.script_code.hex(),
             "unlocking_script": self.unlocking_script.hex(),
@@ -1052,66 +1032,6 @@ class Output:
             strict=strict,
             network=network,
         )
-
-    # TODO: Write and rewrite locktime methods
-    # def set_locktime - CLTV (BIP65)
-    # def set_locktime_blocks
-    # def set_locktime_time
-
-    def set_locktime_relative(self, locktime: int) -> None:
-        """Set relative timelock using CHECKSEQUENCEVERIFY (CSV/BIP112)."""
-        if locktime < 0:
-            raise TransactionError("Relative locktime cannot be negative")
-        if locktime > SEQUENCE_LOCKTIME_MASK:
-            raise TransactionError(f"Relative locktime {locktime} exceeds maximum {SEQUENCE_LOCKTIME_MASK}")
-        self.sequence = locktime
-
-    def set_locktime_relative_blocks(self, blocks: int) -> None:
-        """Set nSequence relative locktime for this transaction input. The transaction will only be valid if the
-        specified number of blocks has been mined since the previous UTXO is confirmed.
-
-        Maximum number of blocks is 65535 as defined in BIP-0068, which is around 455 days.
-
-        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so
-        existing signatures for this input will be removed.
-
-        :param blocks: The blocks value is the number of blocks since the previous transaction output has been
-            confirmed.
-        :type blocks: int
-        :return None:
-        """
-        # if blocks == 0 or blocks == 0xffffffff:
-        #     self.sequence = 0xffffffff
-        #     return
-        # if blocks > SEQUENCE_LOCKTIME_MASK:
-        #     raise TransactionError("Number of nSequence timelock blocks exceeds %d" % SEQUENCE_LOCKTIME_MASK)
-        # self.sequence = blocks
-        # self.signatures = []
-
-    def set_locktime_relative_time(self, seconds: int) -> None:
-        """Set nSequence relative locktime for this transaction input. The transaction will only be valid if the
-        specified amount of seconds have been passed since the previous UTXO is confirmed.
-
-        Number of seconds will be rounded to the nearest 512 seconds. Any value below 512 will be interpreted as 512
-        seconds.
-
-        Maximum number of seconds is 33553920 (512 * 65535), which equals 384 days. See BIP-0068 definition.
-
-        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so
-        existing signatures for this input will be removed.
-
-        :param seconds: Number of seconds since the related previous transaction output has been confirmed.
-        :return:
-        """
-        # if seconds == 0 or seconds == 0xffffffff:
-        #     self.sequence = 0xffffffff
-        #     return
-        # if seconds < 512:
-        #     seconds = 512
-        # if (seconds // 512) > SEQUENCE_LOCKTIME_MASK:
-        #     raise TransactionError("Number of relative nSeqence timelock seconds exceeds %d" % SEQUENCE_LOCKTIME_MASK)
-        # self.sequence = seconds // 512 + SEQUENCE_LOCKTIME_TYPE_FLAG
-        # self.signatures = []
 
     def as_dict(self) -> dict[str, str | int | bool | list[str] | None]:
         """Get transaction output information in json format.
@@ -1450,7 +1370,6 @@ class TransactionMixin:
                 value=_id_int("value", 0),
                 double_spend=_id_bool("double_spend", False),
                 locktime_cltv=_id_int_or_none("locktime_cltv"),
-                locktime_csv=_id_int_or_none("locktime_csv"),
                 witness_type=_id_str_or_none("witness_type"),
                 encoding=_id_str_or_none("encoding"),
                 strict=False,
@@ -1683,23 +1602,12 @@ class TransactionMixin:
             )
             if ti.sequence <= SEQUENCE_REPLACE_BY_FEE:
                 replace_by_fee = True
-            if ti.sequence <= SEQUENCE_LOCKTIME_DISABLE_FLAG:
-                if ti.sequence & SEQUENCE_LOCKTIME_TYPE_FLAG:
-                    print(f"  Relative timelock for {512 * (ti.sequence - SEQUENCE_LOCKTIME_TYPE_FLAG)} seconds")
-                else:
-                    print(f"  Relative timelock for {ti.sequence} blocks")
             if ti.locktime_cltv:
                 if ti.locktime_cltv & SEQUENCE_LOCKTIME_TYPE_FLAG:
                     cltv_seconds = 512 * (ti.locktime_cltv - SEQUENCE_LOCKTIME_TYPE_FLAG)
                     print(f"  Check Locktime Verify (CLTV) for {cltv_seconds} seconds")
                 else:
                     print(f"  Check Locktime Verify (CLTV) for {ti.locktime_cltv} blocks")
-            if ti.locktime_csv:
-                if ti.locktime_csv & SEQUENCE_LOCKTIME_TYPE_FLAG:
-                    csv_seconds = 512 * (ti.locktime_csv - SEQUENCE_LOCKTIME_TYPE_FLAG)
-                    print(f"  Check Sequence Verify Timelock (CSV) for {csv_seconds} seconds")
-                else:
-                    print(f"  Check Sequence Verify Timelock (CSV) for {ti.locktime_csv} blocks")
 
         print("Outputs")
         for to in self.outputs:
@@ -1725,62 +1633,6 @@ class TransactionMixin:
         print(f"Fee: {self.fee}")
         print(f"Confirmations: {self.confirmations}")
         print(f"Block: {self.block_height}")
-
-    def set_locktime_relative_blocks(self, blocks: int, input_index_n: int = 0) -> None:
-        """Set nSequence relative locktime for this transaction. The transaction will only be valid if the specified
-        number of blocks has been mined since the previous UTXO is confirmed.
-
-        Maximum number of blocks is 65535 as defined in BIP-0068, which is around 455 days.
-
-        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so
-        existing signatures for this input will be removed.
-
-        :param blocks: The blocks value is the number of blocks since the previous transaction output has been
-            confirmed.
-        :type blocks: int
-        :param input_index_n: Index number of input for nSequence locktime
-        :type input_index_n: int
-        :return:
-        """
-        if blocks == 0 or blocks == 0xFFFFFFFF:
-            self.inputs[input_index_n].sequence = 0xFFFFFFFF
-            self.sign(index_n=input_index_n, replace_signatures=True)
-            return
-        if blocks > SEQUENCE_LOCKTIME_MASK:
-            raise TransactionError(f"Number of nSequence timelock blocks exceeds {SEQUENCE_LOCKTIME_MASK}")
-        self.inputs[input_index_n].sequence = blocks
-        self.version_int = 2
-        self.sign_and_update(index_n=input_index_n)
-
-    def set_locktime_relative_time(self, seconds: int, input_index_n: int = 0) -> None:
-        """Set nSequence relative locktime for this transaction. The transaction will only be valid if the specified
-        amount of seconds have been passed since the previous UTXO is confirmed.
-
-        Number of seconds will be rounded to the nearest 512 seconds. Any value below 512 will be interpreted as 512
-        seconds.
-
-        Maximum number of seconds is 33553920 (512 * 65535), which equals 384 days. See BIP-0068 definition.
-
-        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so
-        existing signatures for this input will be removed.
-
-        :param seconds: Number of seconds since the related previous transaction output has been confirmed.
-        :type seconds: int
-        :param input_index_n: Index number of input for nSequence locktime
-        :type input_index_n: int
-        :return:
-        """
-        if seconds == 0 or seconds == 0xFFFFFFFF:
-            self.inputs[input_index_n].sequence = 0xFFFFFFFF
-            self.sign(index_n=input_index_n, replace_signatures=True)
-            return
-        if seconds < 512:
-            seconds = 512
-        elif (seconds // 512) > SEQUENCE_LOCKTIME_MASK:
-            raise TransactionError(f"Number of relative nSeqence timelock seconds exceeds {SEQUENCE_LOCKTIME_MASK}")
-        self.inputs[input_index_n].sequence = seconds // 512 + SEQUENCE_LOCKTIME_TYPE_FLAG
-        self.version_int = 2
-        self.sign_and_update(index_n=input_index_n)
 
     def set_locktime_blocks(self, blocks: int) -> None:
         """Set nLocktime, a transaction level absolute lock time in blocks using the transaction sequence field.
@@ -2033,7 +1885,6 @@ class TransactionMixin:
         value: int | None = None,
         double_spend: bool = False,
         locktime_cltv: int | None = None,
-        locktime_csv: int | None = None,
         key_path: str | list[int] = "",
         witness_type: str | None = None,
         witnesses: list[bytes] | list[str] | bytes | None = None,
@@ -2056,7 +1907,7 @@ class TransactionMixin:
         :type public_hash: bytes
         :param unlocking_script: Unlocking script (scriptSig) to prove ownership. Optional
         :type unlocking_script: bytes, hexstring
-        :param unlocking_script_unsigned: TODO: find better name...
+        :param unlocking_script_unsigned: Unsigned version of the unlocking script, used as the signing template
         :type unlocking_script_unsigned: bytes, str
         :param script_type: Type of unlocking script used, i.e. p2pkh or p2sh_multisig. Default is p2pkh
         :type script_type: str
@@ -2079,8 +1930,6 @@ class TransactionMixin:
         :type double_spend: bool
         :param locktime_cltv: Check Lock Time Verify value. Script level absolute time lock for this input
         :type locktime_cltv: int
-        :param locktime_csv: Check Sequency Verify value.
-        :type locktime_csv: int
         :param key_path: Key path of input key as BIP32 string or list
         :type key_path: str, list
         :param witness_type: Specify witness/signature position: 'segwit' or 'legacy'. Determine
@@ -2129,7 +1978,6 @@ class TransactionMixin:
             value=value if value is not None else 0,
             double_spend=double_spend,
             locktime_cltv=locktime_cltv,
-            locktime_csv=locktime_csv,
             key_path=key_path,
             witness_type=witness_type,
             witnesses=witnesses,
@@ -2242,7 +2090,7 @@ class TransactionMixin:
         # if self.input_total and self.output_total + self.fee == self.input_total:
         #     add_change_output = False
         est_size: int = 10
-        # TODO: if no inputs assume 1 input
+        # Default to one standard p2pkh input when estimating before inputs are added
         if not self.inputs:
             est_size += 125
         for inp in self.inputs:

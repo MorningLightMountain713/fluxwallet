@@ -344,9 +344,8 @@ class Block:
                 break
             t: FluxTransaction = FluxTransaction.parse_bytesio(raw, strict=False)
             transactions.append(t)
-            # TODO: verify transactions, need input value from previous txs
-            # if verify and not t.verify():
-            #     raise ValueError("Could not verify transaction %s in block %s" % (t.txid, block_hash))
+            # Transaction verification requires input values from prior transactions,
+            # which aren't available during standalone block parsing.
 
         if parse_transactions and limit == 0 and tx_count != len(transactions):
             raise ValueError(
@@ -566,7 +565,7 @@ class Block:
                 tx["version"][::-1] + raw_n_inputs + inputs_raw + raw_n_outputs + outputs_raw + tx_locktime
             )[::-1]
             tx["size"] = len(tx["rawtx"])
-            # TODO: tx['vsize'] = len(tx['rawtx'])
+            # Flux has no segwit, so vsize always equals size
             return tx
         return False
 

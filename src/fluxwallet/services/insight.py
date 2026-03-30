@@ -11,13 +11,14 @@ import logging
 import re
 import ssl
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 import certifi
 import httpx
 import yarl
 
 from fluxwallet.config import TIMEOUT_REQUESTS
+from fluxwallet.exceptions import ClientError as ClientError
 from fluxwallet.networks import Network
 from fluxwallet.services.models import BroadcastResult, ProviderUtxo
 from fluxwallet.services.retry import retry_with_backoff
@@ -61,16 +62,6 @@ def _validate_utxo(u: dict) -> bool:
     return True
 
 
-class ClientError(Exception):
-    """Error raised by the Flux service client."""
-
-    def __init__(self, msg: str = "") -> None:
-        self.msg: str = msg
-        _logger.warning(msg)
-
-    def __str__(self) -> str:
-        return self.msg
-
 
 class InsightClient:
     """Async client for the Flux Insight API.
@@ -108,6 +99,17 @@ class InsightClient:
             timeout=timeout,
             headers={"Accept": "application/json"},
         )
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object,
+    ) -> None:
+        await self.close()
 
     # --- HTTP helpers ---
 

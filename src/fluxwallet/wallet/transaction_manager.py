@@ -339,7 +339,6 @@ class WalletTransactionManager:
         else:
             for inp in input_arr:
                 locktime_cltv = None
-                locktime_csv = None
                 unlocking_script_unsigned = None
                 unlocking_script_type = ""
                 if isinstance(inp, Input):
@@ -354,7 +353,6 @@ class WalletTransactionManager:
                     address = inp.address
                     sequence = inp.sequence
                     locktime_cltv = inp.locktime_cltv
-                    locktime_csv = inp.locktime_csv
                 else:
                     prev_txid = inp[0]
                     output_n = inp[1]
@@ -424,7 +422,6 @@ class WalletTransactionManager:
                     unlocking_script_unsigned=unlocking_script_unsigned,
                     sequence=sequence,
                     locktime_cltv=locktime_cltv,
-                    locktime_csv=locktime_csv,
                     witness_type=self._wallet.witness_type,
                     key_path=key.path,
                 )

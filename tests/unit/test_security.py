@@ -14,7 +14,7 @@ from fluxwallet.flux_transaction import (
     SaplingTx,
 )
 from fluxwallet.keys import BKeyError, Key
-from fluxwallet.scripts import Stack, decode_num
+from fluxwallet.scripts import ScriptError, Stack, decode_num
 from fluxwallet.services.insight import InsightClient, _validate_address, _validate_utxo
 from fluxwallet.transactions import Output, TransactionError
 from fluxwallet.values import Value
@@ -81,7 +81,7 @@ class TestScriptOpcodeOrder(unittest.TestCase):
 
     def test_op_checksequenceverify_raises(self):
         s = Stack([b"\1"])
-        with self.assertRaises(NotImplementedError):
+        with self.assertRaises(ScriptError):
             s.op_checksequenceverify(sequence=1, version=2)
 
 

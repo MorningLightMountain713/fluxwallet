@@ -14,6 +14,7 @@ import logging
 import secrets
 import ssl
 import time
+from typing import Self
 
 import aiohttp
 import certifi
@@ -21,19 +22,11 @@ import httpx
 import socketio
 import yarl
 
+from fluxwallet.exceptions import RelayError as RelayError
 from fluxwallet.keys import HDKey, sign_message
 from fluxwallet.services.retry import retry_with_backoff
 
 _logger = logging.getLogger(__name__)
-
-
-class RelayError(Exception):
-    def __init__(self, msg: str = ""):
-        self.msg = msg
-        _logger.error(msg)
-
-    def __str__(self) -> str:
-        return self.msg
 
 
 class SSPRelayClient:
@@ -84,6 +77,17 @@ class SSPRelayClient:
         self._txrejected_value: str | None = None
         self._sync_event = asyncio.Event()
         self._sync_value: dict | None = None
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object,
+    ) -> None:
+        await self.close()
 
     def _ensure_socketio(self) -> socketio.AsyncClient:
         """Lazily create aiohttp session and socketio client (requires event loop)."""
