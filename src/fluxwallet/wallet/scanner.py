@@ -42,6 +42,7 @@ class WalletScanner:
 
     def __init__(self, wallet: Wallet) -> None:
         self._wallet = wallet
+        self._scanning = False
 
     # ------------------------------------------------------------------
     # Blockchain scanning
@@ -90,6 +91,26 @@ class WalletScanner:
         network: str | None = None,
         keys_ignore: list[int] | None = None,
         blockcount: int | None = None,
+    ) -> set[str]:
+        if self._scanning:
+            return set()
+        self._scanning = True
+        try:
+            return await self._scan_inner(
+                scan_gap_limit, account_id, key_type, rescan_used, network, keys_ignore, blockcount
+            )
+        finally:
+            self._scanning = False
+
+    async def _scan_inner(
+        self,
+        scan_gap_limit: int,
+        account_id: int | None,
+        key_type: object,
+        rescan_used: bool,
+        network: str | None,
+        keys_ignore: list[int] | None,
+        blockcount: int | None,
     ) -> set[str]:
         kt = _coerce_key_type(key_type) if key_type is not None else _KeyType.ANY
 

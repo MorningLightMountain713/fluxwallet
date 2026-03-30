@@ -23,7 +23,7 @@ import hashlib
 import secrets
 from pathlib import Path
 
-from fluxwallet.config import DEFAULT_LANGUAGE, FW_INSTALL_DIR, TYPE_TEXT
+from fluxwallet.config import BIP39_PBKDF2_ITERATIONS, DEFAULT_LANGUAGE, FW_INSTALL_DIR, TYPE_TEXT
 from fluxwallet.config.secp256k1 import secp256k1_n
 from fluxwallet.encoding import change_base, normalize_string, to_bytes
 from fluxwallet.secure_mem import secure_wipe
@@ -123,7 +123,7 @@ class Mnemonic:
                     hash_name="sha512",
                     password=mnemonic_buf,
                     salt=salt,
-                    iterations=2048,
+                    iterations=BIP39_PBKDF2_ITERATIONS,
                 )
             )
         finally:

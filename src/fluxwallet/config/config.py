@@ -50,6 +50,25 @@ SEQUENCE_REPLACE_BY_FEE: int = 0xFFFFFFFD
 
 SIGNATURE_VERSION_STANDARD: int = 0
 
+# BIP39 PBKDF2 iterations for mnemonic-to-seed derivation
+BIP39_PBKDF2_ITERATIONS: int = 2048
+
+# BIP68 relative locktime granularity (seconds per unit)
+BIP68_LOCKTIME_GRANULARITY_SECONDS: int = 512
+
+# Relay / SSP timeouts
+RELAY_HTTP_TIMEOUT: int = 30
+RELAY_WAIT_TIMEOUT: float = 300
+
+# LMDB cache map size
+LMDB_DEFAULT_MAP_SIZE: int = 100 * 1024 * 1024
+
+# Log file max size
+LOG_FILE_MAX_BYTES: int = 100 * 1024 * 1024
+
+# Service batch sizes
+UTXO_BATCH_SIZE: int = 50
+
 SUPPORTED_ADDRESS_ENCODINGS: list[str] = ["base58"]
 
 NETWORK_DENOMINATORS: dict[float | int, str] = {

@@ -26,6 +26,7 @@ import hashlib
 import logging
 from typing import Self
 
+from fluxwallet.config import RELAY_WAIT_TIMEOUT
 from fluxwallet.encoding import change_base, pubkeyhash_to_addr_bech32
 from fluxwallet.keys import HDKey, derive_identity_key
 from fluxwallet.mnemonic import Mnemonic
@@ -271,7 +272,7 @@ class SSPWallet:
         _logger.info("SSP pairing initiated, share this xpub with SSP Key")
         return self.xpub()
 
-    async def wait_for_btc_sync(self, timeout: float = 300) -> str:
+    async def wait_for_btc_sync(self, timeout: float = RELAY_WAIT_TIMEOUT) -> str:
         """Wait for SSP Key to respond to BTC identity sync.
 
         Captures the peer's BTC xpub for relay identity derivation.
@@ -309,7 +310,7 @@ class SSPWallet:
         _logger.info("Received SSP Key BTC xpub")
         return peer_xpub_wif
 
-    async def wait_for_chain_sync(self, timeout: float = 300) -> str:
+    async def wait_for_chain_sync(self, timeout: float = RELAY_WAIT_TIMEOUT) -> str:
         """Wait for SSP Key to respond to chain (Flux) sync.
 
         Captures the peer's chain xpub for multisig wallet creation.
@@ -399,7 +400,7 @@ class SSPWallet:
         self,
         outputs: list[tuple[str, int]],
         fee: int | None = None,
-        timeout: float = 300,
+        timeout: float = RELAY_WAIT_TIMEOUT,
     ) -> str:
         """Create, partially sign, and co-sign a transaction via SSP Key.
 

@@ -33,6 +33,7 @@ from typing import Protocol, runtime_checkable
 import msgpack
 
 from fluxwallet.config import (
+    BIP68_LOCKTIME_GRANULARITY_SECONDS,
     DEFAULT_NETWORK,
     FW_DATA_DIR,
     SEQUENCE_LOCKTIME_DISABLE_FLAG,
@@ -1604,7 +1605,7 @@ class TransactionMixin:
                 replace_by_fee = True
             if ti.locktime_cltv:
                 if ti.locktime_cltv & SEQUENCE_LOCKTIME_TYPE_FLAG:
-                    cltv_seconds = 512 * (ti.locktime_cltv - SEQUENCE_LOCKTIME_TYPE_FLAG)
+                    cltv_seconds = BIP68_LOCKTIME_GRANULARITY_SECONDS * (ti.locktime_cltv - SEQUENCE_LOCKTIME_TYPE_FLAG)
                     print(f"  Check Locktime Verify (CLTV) for {cltv_seconds} seconds")
                 else:
                     print(f"  Check Locktime Verify (CLTV) for {ti.locktime_cltv} blocks")

@@ -15,12 +15,10 @@ from datetime import UTC, datetime
 import lmdb
 import msgpack
 
+from fluxwallet.config import LMDB_DEFAULT_MAP_SIZE
 from fluxwallet.encoding import aes_decrypt, aes_encrypt
 
 _logger = logging.getLogger(__name__)
-
-# 100 MB — reasonable for Windows (preallocates full map_size on NTFS)
-_DEFAULT_MAP_SIZE = 100 * 1024 * 1024
 _MAX_DBS = 5
 
 
@@ -31,7 +29,7 @@ class CacheStore:
         self,
         path: str,
         encryption_key: bytes | None = None,
-        map_size: int = _DEFAULT_MAP_SIZE,
+        map_size: int = LMDB_DEFAULT_MAP_SIZE,
     ) -> None:
         os.makedirs(path, mode=0o700, exist_ok=True)
         self._env: lmdb.Environment = lmdb.open(path, map_size=map_size, max_dbs=_MAX_DBS)

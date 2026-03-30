@@ -22,6 +22,7 @@ import httpx
 import socketio
 import yarl
 
+from fluxwallet.config import RELAY_HTTP_TIMEOUT, RELAY_WAIT_TIMEOUT
 from fluxwallet.exceptions import RelayError as RelayError
 from fluxwallet.keys import HDKey, sign_message
 from fluxwallet.services.retry import retry_with_backoff
@@ -62,7 +63,7 @@ class SSPRelayClient:
 
         self._ssl_context = ssl.create_default_context(cafile=certifi.where())
         self._http = httpx.AsyncClient(
-            timeout=30,
+            timeout=RELAY_HTTP_TIMEOUT,
             headers={"Accept": "application/json", "Content-Type": "application/json"},
             verify=self._ssl_context,
         )
@@ -250,7 +251,7 @@ class SSPRelayClient:
 
     # --- Event Waiters ---
 
-    async def wait_for_txid(self, timeout: float = 300) -> str:
+    async def wait_for_txid(self, timeout: float = RELAY_WAIT_TIMEOUT) -> str:
         """Wait for SSP Key to broadcast and return a txid.
 
         :param timeout: Maximum seconds to wait
@@ -279,7 +280,7 @@ class SSPRelayClient:
             raise RelayError("Received txid event but value was None")
         return self._txid_value
 
-    async def wait_for_sync(self, timeout: float = 300) -> dict:
+    async def wait_for_sync(self, timeout: float = RELAY_WAIT_TIMEOUT) -> dict:
         """Wait for SSP Key to respond with its xpub during pairing.
 
         :param timeout: Maximum seconds to wait
@@ -302,7 +303,7 @@ class SSPRelayClient:
     async def poll_sync(
         self,
         identity: str,
-        timeout: float = 300,
+        timeout: float = RELAY_WAIT_TIMEOUT,
         chain: str | None = None,
     ) -> dict | None:
         """Poll GET /v1/sync/{identity} for peer's xpub.
@@ -328,7 +329,7 @@ class SSPRelayClient:
             await asyncio.sleep(2)
         return None
 
-    async def poll_action(self, wk_identity: str, timeout: float = 300) -> dict | None:
+    async def poll_action(self, wk_identity: str, timeout: float = RELAY_WAIT_TIMEOUT) -> dict | None:
         """Fallback: poll GET /v1/action/{wkIdentity} for response.
 
         :param wk_identity: Multisig identity address

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from fluxwallet.config import RELAY_HTTP_TIMEOUT
 from fluxwallet.sapling import require_sapling
 from fluxwallet.sapling.notes import SaplingNote
 from fluxwallet.services.models import (
@@ -121,7 +122,7 @@ class SaplingScanner:
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 f"{self._explorer_url}/api/v1/sapling/tree-state/{height}",
-                timeout=30.0,
+                timeout=RELAY_HTTP_TIMEOUT,
             )
             response.raise_for_status()
             data = SaplingTreeState(**response.json())

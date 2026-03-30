@@ -17,7 +17,7 @@ import certifi
 import httpx
 import yarl
 
-from fluxwallet.config import TIMEOUT_REQUESTS
+from fluxwallet.config import TIMEOUT_REQUESTS, UTXO_BATCH_SIZE
 from fluxwallet.exceptions import ClientError as ClientError
 from fluxwallet.networks import Network
 from fluxwallet.services.models import BroadcastResult, ProviderUtxo
@@ -293,11 +293,10 @@ class InsightClient:
         for addr in addresses:
             _validate_address(addr)
 
-        _BATCH_SIZE = 50
         utxos: list[ProviderUtxo] = []
 
-        for i in range(0, len(addresses), _BATCH_SIZE):
-            batch_addrs = addresses[i : i + _BATCH_SIZE]
+        for i in range(0, len(addresses), UTXO_BATCH_SIZE):
+            batch_addrs = addresses[i : i + UTXO_BATCH_SIZE]
             addr_str = ",".join(batch_addrs)
             raw_utxos_resp = await self._get(f"/addrs/{addr_str}/utxo")
             if not isinstance(raw_utxos_resp, list):

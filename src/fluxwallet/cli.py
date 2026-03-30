@@ -1299,7 +1299,7 @@ async def multisig_pair(
         console.print(f"Manual: btc:{btc_xpub}", soft_wrap=True)
 
         with console.status("Waiting for SSP Key BTC sync..."):
-            await ssp.wait_for_btc_sync(timeout=300)
+            await ssp.wait_for_btc_sync()
         console.print("[green]BTC sync received.[/green]")
 
         # Step 2: Flux chain sync
@@ -1311,7 +1311,7 @@ async def multisig_pair(
         console.print(f"Identity: {identity.address()}")
 
         with console.status("Waiting for SSP Key Flux sync..."):
-            await ssp.wait_for_chain_sync(timeout=300)
+            await ssp.wait_for_chain_sync()
         console.print("[green]Flux sync received.[/green]")
 
         # Step 3: Complete

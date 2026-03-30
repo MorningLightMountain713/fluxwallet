@@ -32,6 +32,7 @@ from fluxwallet.config import (
     FW_DATA_DIR,
     FW_LOG_FILE,
     FW_WALLET_DIR,
+    LOG_FILE_MAX_BYTES,
     LOGLEVEL,
 )
 
@@ -40,7 +41,7 @@ logger = logging.getLogger("fluxwallet")
 logger.setLevel(LOGLEVEL)
 
 if ENABLE_LOGGING:
-    handler = RotatingFileHandler(str(FW_LOG_FILE), maxBytes=100 * 1024 * 1024, backupCount=2)
+    handler = RotatingFileHandler(str(FW_LOG_FILE), maxBytes=LOG_FILE_MAX_BYTES, backupCount=2)
     formatter = logging.Formatter(
         "%(asctime)s %(levelname)s %(funcName)s(%(lineno)d) %(message)s",
         datefmt="%Y/%m/%d %H:%M:%S",
