@@ -1,3 +1,5 @@
+import contextlib
+
 import fluxwallet.encoding as encoding  # noqa: F401
 import fluxwallet.keys as keys  # noqa: F401
 import fluxwallet.mnemonic as mnemonic  # noqa: F401
@@ -20,7 +22,5 @@ __all__ = [
     "wallet",
 ]
 
-try:
+with contextlib.suppress(ImportError):
     import fluxwallet.sapling as sapling  # noqa: F401
-except ImportError:
-    pass

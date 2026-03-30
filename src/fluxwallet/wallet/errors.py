@@ -6,10 +6,7 @@ _logger = logging.getLogger(__name__)
 
 
 class WalletError(Exception):
-    """
-    Handle Wallet class Exceptions
-
-    """
+    """Handle Wallet class Exceptions."""
 
     def __init__(self, msg: str = "") -> None:
         self.msg: str = msg

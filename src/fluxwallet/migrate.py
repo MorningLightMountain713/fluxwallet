@@ -1,8 +1,6 @@
-"""
-Migrate a legacy SQLite wallet database to the new encrypted flat-file format.
+"""Migrate a legacy SQLite wallet database to the new encrypted flat-file format.
 
-Reads directly from SQLite (no SQLAlchemy dependency) and writes to the
-wallet_store/wallet_file format.
+Reads directly from SQLite (no SQLAlchemy dependency) and writes to the wallet_store/wallet_file format.
 """
 
 from __future__ import annotations
@@ -36,9 +34,7 @@ def migrate_sqlite_to_store(db_path: str) -> WalletStore:
 
     if config.get("encrypted", "NO") == "YES":
         conn.close()
-        raise RuntimeError(
-            "Source database is encrypted. Decrypt it first or use an unencrypted backup."
-        )
+        raise RuntimeError("Source database is encrypted. Decrypt it first or use an unencrypted backup.")
 
     store.config.version = config.get("version", "")
     store.config.installation_date = config.get("installation_date", "")
@@ -137,9 +133,7 @@ def migrate_sqlite_to_store(db_path: str) -> WalletStore:
             size=t["size"] or 0,
             fee=t["fee"] or 0,
             status=t["status"] or "new",
-            is_complete=bool(t["is_complete"])
-            if t["is_complete"] is not None
-            else True,
+            is_complete=bool(t["is_complete"]) if t["is_complete"] is not None else True,
             input_total=t["input_total"] or 0,
             output_total=t["output_total"] or 0,
             network_name=t["network_name"] or "",
@@ -166,9 +160,7 @@ def migrate_sqlite_to_store(db_path: str) -> WalletStore:
                     script_type=inp["script_type"] or "sig_pubkey",
                     sequence=inp["sequence"] or 0,
                     value=inp["value"] or 0,
-                    double_spend=bool(inp["double_spend"])
-                    if inp["double_spend"] is not None
-                    else False,
+                    double_spend=bool(inp["double_spend"]) if inp["double_spend"] is not None else False,
                 )
             )
 
@@ -187,9 +179,7 @@ def migrate_sqlite_to_store(db_path: str) -> WalletStore:
                     script_type=out["script_type"] or "p2pkh",
                     value=out["value"] or 0,
                     spent=bool(out["spent"]) if out["spent"] is not None else False,
-                    spending_txid=bytes(out["spending_txid"])
-                    if out["spending_txid"]
-                    else None,
+                    spending_txid=bytes(out["spending_txid"]) if out["spending_txid"] else None,
                     spending_index_n=out["spending_index_n"],
                 )
             )

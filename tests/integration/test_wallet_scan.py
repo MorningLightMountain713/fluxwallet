@@ -1,7 +1,6 @@
 """Wallet scan and network update path tests.
 
-Exercises utxos_update() with mocked Service, balance computation,
-key allocation, and payment-key filtering.
+Exercises utxos_update() with mocked Service, balance computation, key allocation, and payment-key filtering.
 """
 
 from unittest.mock import AsyncMock, patch
@@ -12,10 +11,7 @@ from fluxwallet.services import Service
 from fluxwallet.services.models import ProviderUtxo
 from fluxwallet.wallet import Wallet
 
-KNOWN_MNEMONIC = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
+KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 
 @pytest.mark.asyncio
@@ -37,7 +33,10 @@ async def test_utxos_update_stores_utxos(fresh_store):
         return [u for u in [fake_utxo] if u.address in addresses]
 
     with patch.object(
-        Service, "getutxos_multi", new_callable=AsyncMock, side_effect=mock_getutxos_multi
+        Service,
+        "getutxos_multi",
+        new_callable=AsyncMock,
+        side_effect=mock_getutxos_multi,
     ):
         await w.utxos_update()
 
@@ -56,7 +55,10 @@ async def test_utxos_update_empty_response(fresh_store):
         return []
 
     with patch.object(
-        Service, "getutxos_multi", new_callable=AsyncMock, side_effect=mock_getutxos_multi
+        Service,
+        "getutxos_multi",
+        new_callable=AsyncMock,
+        side_effect=mock_getutxos_multi,
     ):
         await w.utxos_update()
 
@@ -72,19 +74,30 @@ async def test_balance_reflects_utxos_update(fresh_store):
     k2 = await w.new_key()
 
     utxo1 = ProviderUtxo(
-        address=k1.address, txid="bb" * 32, output_n=0,
-        value=75_000_000, confirmations=6, script="",
+        address=k1.address,
+        txid="bb" * 32,
+        output_n=0,
+        value=75_000_000,
+        confirmations=6,
+        script="",
     )
     utxo2 = ProviderUtxo(
-        address=k2.address, txid="cc" * 32, output_n=1,
-        value=25_000_000, confirmations=3, script="",
+        address=k2.address,
+        txid="cc" * 32,
+        output_n=1,
+        value=25_000_000,
+        confirmations=3,
+        script="",
     )
 
     async def mock_getutxos_multi(addresses, limit=0):
         return [u for u in [utxo1, utxo2] if u.address in addresses]
 
     with patch.object(
-        Service, "getutxos_multi", new_callable=AsyncMock, side_effect=mock_getutxos_multi
+        Service,
+        "getutxos_multi",
+        new_callable=AsyncMock,
+        side_effect=mock_getutxos_multi,
     ):
         await w.utxos_update()
 

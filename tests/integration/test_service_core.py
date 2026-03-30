@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - Integration tests for Service orchestration layer
 #
@@ -7,9 +6,12 @@
 # test the _execute dispatch logic by patching the provider instantiation and
 # verifying that Service delegates correctly to the underlying provider.
 
-import pytest
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
+from fluxwallet.networks import Network
 from fluxwallet.services.core import Service, ServiceError
 from fluxwallet.services.models import BroadcastResult, ProviderUtxo
 
@@ -34,8 +36,7 @@ def _make_mock_provider(**overrides: object) -> MagicMock:
 def _build_service_with_mock_provider(mock_provider: MagicMock) -> Service:
     """Construct a Service instance, bypassing providers.json and singleton caching.
 
-    We clear the singleton cache, provide a minimal providers dict, and patch
-    _get_provider to return our mock.
+    We clear the singleton cache, provide a minimal providers dict, and patch _get_provider to return our mock.
     """
     # Clear singleton so we get a fresh instance
     Service._instances = {}
@@ -52,7 +53,13 @@ def _build_service_with_mock_provider(mock_provider: MagicMock) -> Service:
             "provider_coin_id": "",
             "network_overrides": {},
             "priority": 10,
-            "capabilities": ["blockcount", "balance", "utxos", "transactions", "broadcast"],
+            "capabilities": [
+                "blockcount",
+                "balance",
+                "utxos",
+                "transactions",
+                "broadcast",
+            ],
         }
     }
 
@@ -60,10 +67,6 @@ def _build_service_with_mock_provider(mock_provider: MagicMock) -> Service:
         svc = Service.__new__(Service)
 
     # Manually set the attributes that __init__ would set
-    import asyncio
-
-    from fluxwallet.networks import Network
-
     svc.lock = asyncio.Lock()
     svc.network = Network("flux")
     svc.providers_defined = providers_defined

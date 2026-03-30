@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - Python Cryptocurrency Library
 #    Unit Tests Custom classes
@@ -10,10 +9,8 @@ from datetime import datetime
 
 
 class CustomAssertions:
-
     def assertDictEqualExt(self, result_dict, expected_dict, none_allowed=None):
-        """
-        Compare dictionaries, skip items not found in expected dictionary.
+        """Compare dictionaries, skip items not found in expected dictionary.
 
         Lists and recursion's in dictionaries are allowed.
 
@@ -23,7 +20,6 @@ class CustomAssertions:
         :type expected_dict: dict
         :param none_allowed: List of fields for which None value in result_dict is allowed
         :type none_allowed: list
-
         :return bool: Dictionaries are identical?
         """
         if none_allowed is None:
@@ -31,8 +27,7 @@ class CustomAssertions:
         if not isinstance(expected_dict, dict):
             if expected_dict == result_dict:
                 return True
-            else:
-                raise AssertionError("Different value for %s != %s" % (result_dict, expected_dict))
+            raise AssertionError(f"Different value for {result_dict} != {expected_dict}")
         expected_keys = expected_dict.keys()
         for k in result_dict:
             if k not in expected_keys:
@@ -42,12 +37,14 @@ class CustomAssertions:
             elif isinstance(result_dict[k], list):
                 for i in range(len(result_dict[k])):
                     if not isinstance(expected_dict[k], list):
-                        raise AssertionError("No list expected for %s attribute, expected '%s' but received: '%s'" %
-                                             (k, expected_dict[k], result_dict[k]))
+                        raise AssertionError(
+                            f"No list expected for {k} attribute, "
+                            f"expected '{expected_dict[k]}' but received: '{result_dict[k]}'"
+                        )
                     self.assertDictEqualExt(result_dict[k][i], expected_dict[k][i], none_allowed)
             elif result_dict[k] != expected_dict[k]:
-                if isinstance(result_dict[k], datetime):
-                    if result_dict[k].date() == expected_dict[k].date():
-                        continue
+                if isinstance(result_dict[k], datetime) and result_dict[k].date() == expected_dict[k].date():
+                    continue
                 if result_dict[k] is not None or k not in none_allowed:
-                    raise AssertionError("Different value for '%s': %s != %s" % (k, result_dict[k], expected_dict[k]))
+                    raise AssertionError(f"Different value for '{k}': {result_dict[k]} != {expected_dict[k]}")
+        return None

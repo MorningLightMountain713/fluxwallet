@@ -93,6 +93,7 @@ class TPM2B_MAX_NV_BUFFER(ctypes.Structure):
 
 # ---- Library loading ------------------------------------------------------
 
+
 def _load_esys() -> ctypes.CDLL:
     path = ctypes.util.find_library("tss2-esys")
     if not path:
@@ -120,8 +121,8 @@ def _is_nv_not_found(rc: int) -> bool:
     # Strip format-one indicator (bit 7) and parameter/session bits
     base = rc & 0x0FF
     return base in (
-        TPM2_RC_HANDLE,        # 0x08B
-        TPM2_RC_NV_RANGE,      # 0x146 → base 0x046
+        TPM2_RC_HANDLE,  # 0x08B
+        TPM2_RC_NV_RANGE,  # 0x146 → base 0x046
         TPM2_RC_REFERENCE_H0,  # 0x0910 → base 0x010
     ) or (rc & 0xFFF) in (
         TPM2_RC_NV_RANGE,
@@ -131,12 +132,11 @@ def _is_nv_not_found(rc: int) -> bool:
 
 def _is_nv_defined(rc: int) -> bool:
     """RC value meaning the NV index already exists."""
-    return (rc & 0xFFF) == TPM2_RC_NV_DEFINED or (rc & 0x0FF) == (
-        TPM2_RC_NV_DEFINED & 0x0FF
-    )
+    return (rc & 0xFFF) == TPM2_RC_NV_DEFINED or (rc & 0x0FF) == (TPM2_RC_NV_DEFINED & 0x0FF)
 
 
 # ---- ESAPI context manager ------------------------------------------------
+
 
 class _EsapiContext:
     """Thin wrapper: open/close an ESAPI context via the kernel RM."""
@@ -150,12 +150,15 @@ class _EsapiContext:
     def __enter__(self) -> _EsapiContext:
         tcti_name = f"device:{_TPM_DEVICE}".encode()
         rc = self._tctildr.Tss2_TctiLdr_Initialize(
-            tcti_name, ctypes.byref(self._tcti_ctx),
+            tcti_name,
+            ctypes.byref(self._tcti_ctx),
         )
         _check_rc(rc, "Tss2_TctiLdr_Initialize")
 
         rc = self._esys.Esys_Initialize(
-            ctypes.byref(self._esys_ctx), self._tcti_ctx, None,
+            ctypes.byref(self._esys_ctx),
+            self._tcti_ctx,
+            None,
         )
         _check_rc(rc, "Esys_Initialize")
         return self
@@ -171,8 +174,11 @@ class _EsapiContext:
     def tr_from_tpm_public(self, handle: int) -> int:
         obj = ctypes.c_uint32()
         rc = self._esys.Esys_TR_FromTPMPublic(
-            self._esys_ctx, handle,
-            ESYS_TR_NONE, ESYS_TR_NONE, ESYS_TR_NONE,
+            self._esys_ctx,
+            handle,
+            ESYS_TR_NONE,
+            ESYS_TR_NONE,
+            ESYS_TR_NONE,
             ctypes.byref(obj),
         )
         _check_rc(rc, "Esys_TR_FromTPMPublic")
@@ -184,12 +190,17 @@ class _EsapiContext:
         for i, b in enumerate(auth_bytes):
             auth.buffer[i] = b
         rc = self._esys.Esys_TR_SetAuth(
-            self._esys_ctx, handle, ctypes.byref(auth),
+            self._esys_ctx,
+            handle,
+            ctypes.byref(auth),
         )
         _check_rc(rc, "Esys_TR_SetAuth")
 
     def nv_define_space(
-        self, auth_bytes: bytes, nv_index: int, data_size: int,
+        self,
+        auth_bytes: bytes,
+        nv_index: int,
+        data_size: int,
     ) -> int:
         auth = TPM2B_AUTH()
         auth.size = len(auth_bytes)
@@ -199,18 +210,20 @@ class _EsapiContext:
         nv_pub = TPM2B_NV_PUBLIC()
         nv_pub.nvPublic.nvIndex = nv_index
         nv_pub.nvPublic.nameAlg = TPM2_ALG_SHA256
-        nv_pub.nvPublic.attributes = (
-            TPMA_NV_OWNERWRITE | TPMA_NV_OWNERREAD | TPMA_NV_NO_DA
-        )
+        nv_pub.nvPublic.attributes = TPMA_NV_OWNERWRITE | TPMA_NV_OWNERREAD | TPMA_NV_NO_DA
         nv_pub.nvPublic.dataSize = data_size
         nv_pub.nvPublic.authPolicy.size = 0
         nv_pub.size = ctypes.sizeof(TPMS_NV_PUBLIC)
 
         nv_handle = ctypes.c_uint32()
         rc = self._esys.Esys_NV_DefineSpace(
-            self._esys_ctx, ESYS_TR_RH_OWNER,
-            ESYS_TR_PASSWORD, ESYS_TR_NONE, ESYS_TR_NONE,
-            ctypes.byref(auth), ctypes.byref(nv_pub),
+            self._esys_ctx,
+            ESYS_TR_RH_OWNER,
+            ESYS_TR_PASSWORD,
+            ESYS_TR_NONE,
+            ESYS_TR_NONE,
+            ctypes.byref(auth),
+            ctypes.byref(nv_pub),
             ctypes.byref(nv_handle),
         )
         _check_rc(rc, "Esys_NV_DefineSpace")
@@ -222,18 +235,29 @@ class _EsapiContext:
         for i, b in enumerate(data):
             buf.buffer[i] = b
         rc = self._esys.Esys_NV_Write(
-            self._esys_ctx, ESYS_TR_RH_OWNER, nv_handle,
-            ESYS_TR_PASSWORD, ESYS_TR_NONE, ESYS_TR_NONE,
-            ctypes.byref(buf), 0,
+            self._esys_ctx,
+            ESYS_TR_RH_OWNER,
+            nv_handle,
+            ESYS_TR_PASSWORD,
+            ESYS_TR_NONE,
+            ESYS_TR_NONE,
+            ctypes.byref(buf),
+            0,
         )
         _check_rc(rc, "Esys_NV_Write")
 
     def nv_read(self, nv_handle: int, size: int) -> bytes:
         data_ptr = ctypes.POINTER(TPM2B_MAX_NV_BUFFER)()
         rc = self._esys.Esys_NV_Read(
-            self._esys_ctx, ESYS_TR_RH_OWNER, nv_handle,
-            ESYS_TR_PASSWORD, ESYS_TR_NONE, ESYS_TR_NONE,
-            size, 0, ctypes.byref(data_ptr),
+            self._esys_ctx,
+            ESYS_TR_RH_OWNER,
+            nv_handle,
+            ESYS_TR_PASSWORD,
+            ESYS_TR_NONE,
+            ESYS_TR_NONE,
+            size,
+            0,
+            ctypes.byref(data_ptr),
         )
         _check_rc(rc, "Esys_NV_Read")
         result = bytes(data_ptr.contents.buffer[: data_ptr.contents.size])
@@ -242,27 +266,30 @@ class _EsapiContext:
 
     def nv_undefine_space(self, nv_handle: int) -> None:
         rc = self._esys.Esys_NV_UndefineSpace(
-            self._esys_ctx, ESYS_TR_RH_OWNER, nv_handle,
-            ESYS_TR_PASSWORD, ESYS_TR_NONE, ESYS_TR_NONE,
+            self._esys_ctx,
+            ESYS_TR_RH_OWNER,
+            nv_handle,
+            ESYS_TR_PASSWORD,
+            ESYS_TR_NONE,
+            ESYS_TR_NONE,
         )
         _check_rc(rc, "Esys_NV_UndefineSpace")
 
 
 # ---- Auth helper ----------------------------------------------------------
 
+
 def _machine_auth() -> bytes:
     """Derive a 32-byte NV index auth value from machine identity."""
     mid = Path("/etc/machine-id")
-    seed = (
-        mid.read_bytes().strip() if mid.exists()
-        else b"fluxwallet-fallback"
-    )
+    seed = mid.read_bytes().strip() if mid.exists() else b"fluxwallet-fallback"
     return hashlib.sha256(
         b"fluxwallet-tpm-nv-auth-v1:" + seed,
     ).digest()
 
 
 # ---- Keyring backend ------------------------------------------------------
+
 
 class TPMKeyring(KeyringBackend):
     """Store secrets in a TPM 2.0 NV index via libtss2-esys."""
@@ -287,14 +314,14 @@ class TPMKeyring(KeyringBackend):
             raise
 
     def set_password(
-        self, service: str, username: str, password: str,
+        self,
+        service: str,
+        username: str,
+        password: str,
     ) -> None:
         encoded = password.encode("ascii").ljust(_NV_SIZE, b"\x00")
         if len(encoded) > _NV_SIZE:
-            msg = (
-                f"Password too long for NV index "
-                f"({len(encoded)} > {_NV_SIZE})"
-            )
+            msg = f"Password too long for NV index ({len(encoded)} > {_NV_SIZE})"
             raise errors.PasswordSetError(msg)
 
         auth = _machine_auth()
@@ -302,7 +329,9 @@ class TPMKeyring(KeyringBackend):
         with _EsapiContext() as ctx:
             try:
                 nv_handle = ctx.nv_define_space(
-                    auth, _NV_INDEX, _NV_SIZE,
+                    auth,
+                    _NV_INDEX,
+                    _NV_SIZE,
                 )
             except RuntimeError as exc:
                 if not _is_nv_defined(_extract_rc(exc)):
@@ -311,7 +340,9 @@ class TPMKeyring(KeyringBackend):
                 nv_handle = ctx.tr_from_tpm_public(_NV_INDEX)
                 ctx.nv_undefine_space(nv_handle)
                 nv_handle = ctx.nv_define_space(
-                    auth, _NV_INDEX, _NV_SIZE,
+                    auth,
+                    _NV_INDEX,
+                    _NV_SIZE,
                 )
             ctx.nv_write(nv_handle, encoded)
 
@@ -325,7 +356,9 @@ class TPMKeyring(KeyringBackend):
                 raise
 
     def get_credential(
-        self, service: str, username: str | None = None,
+        self,
+        service: str,
+        username: str | None = None,
     ) -> credentials.Credential | None:
         return None
 

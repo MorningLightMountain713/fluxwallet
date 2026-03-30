@@ -5,13 +5,16 @@ import secrets
 
 import pytest
 
-from fluxwallet.encoding import aes_encrypt, aes_decrypt
-from fluxwallet.wallet_file import (
-    save_wallet, load_wallet, change_password, is_wallet_file,
-    _derive_wrapping_key, ARGON2_TIME_COST, ARGON2_MEMORY_COST, ARGON2_HASH_LEN,
-)
+from fluxwallet.encoding import aes_decrypt, aes_encrypt
 from fluxwallet.secure_mem import SecureBuffer, secure_wipe, sodium_init
-
+from fluxwallet.wallet_file import (
+    ARGON2_HASH_LEN,
+    _derive_wrapping_key,
+    change_password,
+    is_wallet_file,
+    load_wallet,
+    save_wallet,
+)
 
 # ---------------------------------------------------------------------------
 # AES-GCM
@@ -30,7 +33,7 @@ def test_aes_gcm_wrong_key_fails():
     key1 = secrets.token_bytes(32)
     key2 = secrets.token_bytes(32)
     encrypted = aes_encrypt(b"secret", key1)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         aes_decrypt(encrypted, key2)
 
 
@@ -55,7 +58,7 @@ def test_aes_gcm_tampered_data_fails():
     key = secrets.token_bytes(32)
     encrypted = aes_encrypt(b"test data", key)
     tampered = encrypted[:15] + bytes([encrypted[15] ^ 0xFF]) + encrypted[16:]
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         aes_decrypt(tampered, key)
 
 
@@ -108,7 +111,7 @@ def test_wallet_file_round_trip(tmp_path):
 def test_wallet_file_wrong_password(tmp_path):
     path = str(tmp_path / "test.fxwl")
     save_wallet(path, {"data": "secret"}, "correct_pw")
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         load_wallet(path, "wrong_pw")
 
 
@@ -119,7 +122,7 @@ def test_wallet_file_change_password(tmp_path):
 
     change_password(path, "old_pw", "new_pw")
 
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         load_wallet(path, "old_pw")
 
     loaded = load_wallet(path, "new_pw")
@@ -155,8 +158,6 @@ def test_wallet_file_atomic_write(tmp_path):
     """If save fails, original file should be intact."""
     path = str(tmp_path / "test.fxwl")
     save_wallet(path, {"version": 1}, "pw")
-    original_size = os.path.getsize(path)
-
     save_wallet(path, {"version": 2, "extra": "data" * 100}, "pw")
     loaded = load_wallet(path, "pw")
     assert loaded["version"] == 2
@@ -225,7 +226,7 @@ def test_master_key_direct_unlock(tmp_path):
 
 def test_password_change_preserves_master_key(tmp_path):
     """Password change only rewrites the header — same master key decrypts."""
-    from fluxwallet.wallet_file import unwrap_master_key
+    from fluxwallet.wallet_file import unwrap_master_key  # noqa: PLC0415
 
     path = str(tmp_path / "test.fxwl")
     mk1 = save_wallet(path, {"value": 42}, password="oldpw123")
@@ -242,7 +243,7 @@ def test_password_change_preserves_master_key(tmp_path):
 def test_password_change_rejects_wrong_old(tmp_path):
     path = str(tmp_path / "test.fxwl")
     save_wallet(path, {}, password="correct1")
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         change_password(path, "wrong123", "newpw456")
 
 

@@ -1,5 +1,4 @@
-"""
-Flux service provider using the Insight API (bitcore-node compatible).
+"""Flux service provider using the Insight API (bitcore-node compatible).
 
 Primary endpoint: explorer.runonflux.io (same backend as SSP wallet).
 """
@@ -35,9 +34,7 @@ _MAX_RANGE = 500
 # Number of concurrent range requests per round.
 _CONCURRENCY = 10
 
-_BASE58_RE = re.compile(
-    r"^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{25,35}$"
-)
+_BASE58_RE = re.compile(r"^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{25,35}$")
 _TXID_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _MAX_MONEY = 440_000_000 * 100_000_000
 
@@ -77,8 +74,7 @@ class ClientError(Exception):
 class InsightClient:
     """Async client for the Flux Insight API.
 
-    Uses the same Insight-compatible API as the SSP wallet
-    (explorer.runonflux.io). All methods are async.
+    Uses the same Insight-compatible API as the SSP wallet (explorer.runonflux.io). All methods are async.
     """
 
     def __init__(
@@ -130,9 +126,9 @@ class InsightClient:
             msg = str(e)
             with contextlib.suppress(Exception):
                 msg = e.response.text
-            raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}")
+            raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}") from e
         except httpx.RequestError as e:
-            raise ClientError(f"Request failed for {url}: {e}")
+            raise ClientError(f"Request failed for {url}: {e}") from e
 
     async def _post(self, path: str, data: dict[str, str]) -> dict[str, str]:
         """POST request to the Insight API.
@@ -151,24 +147,21 @@ class InsightClient:
             msg = str(e)
             with contextlib.suppress(Exception):
                 msg = e.response.text
-            raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}")
+            raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}") from e
         except httpx.RequestError as e:
-            raise ClientError(f"Request failed for {url}: {e}")
+            raise ClientError(f"Request failed for {url}: {e}") from e
 
     async def _get_tx_range(self, address: str, start: int, end: int) -> list[dict]:
         """Fetch a range of transactions for an address.
 
-        Uses /api/addrs/<addr>/txs?from=X&to=Y which supports ranges up to 500
-        and returns transactions newest-first.
+        Uses /api/addrs/<addr>/txs?from=X&to=Y which supports ranges up to 500 and returns transactions newest-first.
 
         :param address: Flux address
         :param start: Start index (inclusive, 0 = newest)
         :param end: End index (exclusive)
         :returns: List of raw transaction dicts
         """
-        result = await self._get(
-            f"/addrs/{address}/txs?from={start}&to={end}&noAsm=1&noScriptSig=1"
-        )
+        result = await self._get(f"/addrs/{address}/txs?from={start}&to={end}&noAsm=1&noScriptSig=1")
         if isinstance(result, dict):
             return result.get("items", [])
         return []
@@ -297,9 +290,7 @@ class InsightClient:
             addr_str = ",".join(batch_addrs)
             raw_utxos_resp = await self._get(f"/addrs/{addr_str}/utxo")
             if not isinstance(raw_utxos_resp, list):
-                raise ClientError(
-                    f"Unexpected UTXO response type: {type(raw_utxos_resp)}"
-                )
+                raise ClientError(f"Unexpected UTXO response type: {type(raw_utxos_resp)}")
             raw_utxos = raw_utxos_resp
 
             for u in raw_utxos:
@@ -408,7 +399,7 @@ class InsightClient:
         address: str,
         after_tx_index: int = 0,
         limit: int = 0,
-    ) -> collections.abc.AsyncGenerator[list[FluxTransaction], None]:
+    ) -> collections.abc.AsyncGenerator[list[FluxTransaction]]:
         """Async generator yielding transaction batches for an address.
 
         Uses /api/addrs/<addr>/txs with range-based pagination (from/to) for
@@ -424,9 +415,7 @@ class InsightClient:
         :yields: List[FluxTransaction] per concurrent batch
         """
         # Probe to get total transaction count.
-        probe = await self._get(
-            f"/addrs/{address}/txs?from=0&to=1&noAsm=1&noScriptSig=1"
-        )
+        probe = await self._get(f"/addrs/{address}/txs?from=0&to=1&noAsm=1&noScriptSig=1")
         total_items = probe.get("totalItems", 0) if isinstance(probe, dict) else 0
 
         new_txs = total_items - after_tx_index
@@ -544,13 +533,11 @@ class InsightClient:
             return str(raw_data.get("rawtx", ""))
         return ""
 
-    async def gettransactions_by_txids(
-        self, txids: list[str]
-    ) -> tuple[list[FluxTransaction], list[str]]:
+    async def gettransactions_by_txids(self, txids: list[str]) -> tuple[list[FluxTransaction], list[str]]:
         """Fetch multiple transactions concurrently.
 
-        Returns (successful_transactions, failed_txids) so callers can
-        retry or log failures without losing the successful results.
+        Returns (successful_transactions, failed_txids) so callers can retry or log failures without losing the
+        successful results.
         """
         results = await asyncio.gather(
             *[self.gettransaction(txid) for txid in txids],

@@ -4,14 +4,11 @@ import sys
 
 import pytest
 
+import fluxwallet.wallet.core as _wmod
 from fluxwallet.wallet import Wallet
 from fluxwallet.wallet_store import WalletStore
-import fluxwallet.wallet.core as _wmod
 
-KNOWN_MNEMONIC = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
+KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 KNOWN_MNEMONIC_24 = (
     "abandon abandon abandon abandon abandon abandon "
@@ -47,8 +44,7 @@ def fresh_store():
 @pytest.fixture()
 async def test_wallet(fresh_store):
     """A wallet created from a known mnemonic."""
-    w = await Wallet.from_mnemonic("test_wallet", KNOWN_MNEMONIC, network="flux")
-    return w
+    return await Wallet.from_mnemonic("test_wallet", KNOWN_MNEMONIC, network="flux")
 
 
 @pytest.fixture()

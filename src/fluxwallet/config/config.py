@@ -7,6 +7,7 @@ import platform
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from shutil import copyfile
 
 # ---------------------------------------------------------------------------
 # Constants (never change at runtime)
@@ -194,15 +195,11 @@ def read_config() -> bool:
         if not _cfg.config_file.exists():
             _cfg.config_file = Path(FW_INSTALL_DIR, "data", config_file_name)
         if not _cfg.config_file.exists():
-            raise OSError(
-                f"fluxwallet configuration file not found: {str(_cfg.config_file)}"
-            )
+            raise OSError(f"fluxwallet configuration file not found: {str(_cfg.config_file)}")
 
     data: list[str] = config.read(str(_cfg.config_file))
 
-    _cfg.data_dir = Path(
-        str(_config_get(config, "locations", "data_dir", fallback="~/.fluxwallet"))
-    ).expanduser()
+    _cfg.data_dir = Path(str(_config_get(config, "locations", "data_dir", fallback="~/.fluxwallet"))).expanduser()
 
     _cfg.wallet_dir = Path(
         _cfg.data_dir,
@@ -213,16 +210,10 @@ def read_config() -> bool:
     _cfg.cache_dir = _cfg.wallet_dir / "cache"
 
     _cfg.service_caching_enabled = bool(
-        _config_get(
-            config, "common", "service_caching_enabled", fallback=True, is_boolean=True
-        )
+        _config_get(config, "common", "service_caching_enabled", fallback=True, is_boolean=True)
     )
 
-    _cfg.enable_logging = bool(
-        _config_get(
-            config, "logs", "enable_fluxwallet_logging", fallback=True, is_boolean=True
-        )
-    )
+    _cfg.enable_logging = bool(_config_get(config, "logs", "enable_fluxwallet_logging", fallback=True, is_boolean=True))
     _cfg.log_file = Path(
         _cfg.data_dir,
         str(_config_get(config, "logs", "log_file", fallback="fluxwallet.log")),
@@ -232,21 +223,9 @@ def read_config() -> bool:
         os.chmod(_cfg.log_file, 0o600)
     _cfg.loglevel = str(_config_get(config, "logs", "loglevel", fallback="WARNING"))
 
-    _cfg.timeout_requests = int(
-        _config_get(
-            config, "common", "timeout_requests", fallback=_cfg.timeout_requests
-        )
-    )
-    _cfg.service_max_errors = int(
-        _config_get(
-            config, "common", "service_max_errors", fallback=_cfg.service_max_errors
-        )
-    )
-    _cfg.max_transactions = int(
-        _config_get(
-            config, "common", "max_transactions", fallback=_cfg.max_transactions
-        )
-    )
+    _cfg.timeout_requests = int(_config_get(config, "common", "timeout_requests", fallback=_cfg.timeout_requests))
+    _cfg.service_max_errors = int(_config_get(config, "common", "service_max_errors", fallback=_cfg.service_max_errors))
+    _cfg.max_transactions = int(_config_get(config, "common", "max_transactions", fallback=_cfg.max_transactions))
     _cfg.block_count_cache_time = int(
         _config_get(
             config,
@@ -256,18 +235,10 @@ def read_config() -> bool:
         )
     )
 
-    _cfg.default_language = str(
-        _config_get(
-            config, "common", "default_language", fallback=_cfg.default_language
-        )
-    )
-    _cfg.default_network = str(
-        _config_get(config, "common", "default_network", fallback=_cfg.default_network)
-    )
+    _cfg.default_language = str(_config_get(config, "common", "default_language", fallback=_cfg.default_language))
+    _cfg.default_network = str(_config_get(config, "common", "default_network", fallback=_cfg.default_network))
     _cfg.default_witness_type = str(
-        _config_get(
-            config, "common", "default_witness_type", fallback=_cfg.default_witness_type
-        )
+        _config_get(config, "common", "default_witness_type", fallback=_cfg.default_witness_type)
     )
 
     full_db_test: str | None = os.environ.get("UNITTESTS_FULL_DATABASE_TEST")
@@ -278,8 +249,6 @@ def read_config() -> bool:
 
 
 def initialize_lib() -> None:
-    from shutil import copyfile
-
     for file in Path(FW_INSTALL_DIR, "data").iterdir():
         if file.suffix == ".json":
             target: Path = Path(_cfg.data_dir, file.name)

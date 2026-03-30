@@ -1,13 +1,12 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - Unit tests for InsightClient (Insight API)
 #
 
-import pytest
 import httpx
+import pytest
 from pytest_httpx import HTTPXMock
 
-from fluxwallet.services.insight import InsightClient, ClientError
+from fluxwallet.services.insight import ClientError, InsightClient
 
 # Valid-looking Flux test addresses (base58, correct length)
 ADDR1 = "t1RKat4ST1xNpMhE8b3iFjEZSFh2kiUMhC4"

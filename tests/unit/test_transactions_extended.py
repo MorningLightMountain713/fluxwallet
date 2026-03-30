@@ -2,18 +2,16 @@
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
+import fluxwallet.wallet.core as _wmod
 from fluxwallet.transactions import FluxTransaction
 from fluxwallet.wallet import Wallet
 from fluxwallet.wallet_store import WalletStore
-import fluxwallet.wallet.core as _wmod
 
-KNOWN_MNEMONIC = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
+KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 TRANSACTIONS_RAW_PATH = Path(__file__).resolve().parents[1] / "transactions_raw.json"
 
@@ -31,15 +29,15 @@ async def _build_flux_tx(fee: int = 10_000) -> FluxTransaction:
     _wmod._mgr.store = WalletStore()
     _wmod._mgr.password = "test"
 
-    w = await Wallet.from_mnemonic("tx_test", KNOWN_MNEMONIC, network="flux")
+    # Disable sapling derivation — these tests only need transparent keys,
+    # and the sapling stub from test_sapling_pure can leave stale mock refs.
+    with patch("fluxwallet.wallet.core.SHIELDED_AVAILABLE", False):
+        w = await Wallet.from_mnemonic("tx_test", KNOWN_MNEMONIC, network="flux")
     for _ in range(3):
         await w.new_key()
     await w.new_key_change()
 
-    keys = [
-        k for k in await w.keys_address_payment()
-        if k.key_type not in ("sapling", "sapling_address")
-    ]
+    keys = [k for k in await w.keys_address_payment() if k.key_type not in ("sapling", "sapling_address")]
     addr1 = keys[0].address
     await w.utxo_add(
         address=addr1,
@@ -74,7 +72,7 @@ async def test_parse_flux_tx_has_valid_txid():
 
 @pytest.mark.asyncio
 async def test_parse_raw_hex_round_trip():
-    """parse -> rawtx bytes should match the original serialization exactly."""
+    """Parse -> rawtx bytes should match the original serialization exactly."""
     tx = await _build_flux_tx()
     original_hex = tx.raw_hex().lower()
 

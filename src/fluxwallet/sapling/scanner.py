@@ -76,7 +76,9 @@ class SaplingScanner:
                 notes.append(note)
 
         return ScanResult(
-            notes=notes, chain_height=chain_height, commitments=commitments,
+            notes=notes,
+            chain_height=chain_height,
+            commitments=commitments,
         )
 
     async def check_spent(

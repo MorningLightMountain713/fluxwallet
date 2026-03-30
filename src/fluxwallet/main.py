@@ -40,9 +40,7 @@ logger = logging.getLogger("fluxwallet")
 logger.setLevel(LOGLEVEL)
 
 if ENABLE_LOGGING:
-    handler = RotatingFileHandler(
-        str(FW_LOG_FILE), maxBytes=100 * 1024 * 1024, backupCount=2
-    )
+    handler = RotatingFileHandler(str(FW_LOG_FILE), maxBytes=100 * 1024 * 1024, backupCount=2)
     formatter = logging.Formatter(
         "%(asctime)s %(levelname)s %(funcName)s(%(lineno)d) %(message)s",
         datefmt="%Y/%m/%d %H:%M:%S",
@@ -67,8 +65,7 @@ def script_type_default(
     multisig: bool = False,
     locking_script: bool = False,
 ) -> str | None:
-    """
-    Determine default script type for witness type and key type combination.
+    """Determine default script type for witness type and key type combination.
 
     :param witness_type: Witness type, only 'legacy' is supported for Flux
     :type witness_type: str
@@ -76,7 +73,6 @@ def script_type_default(
     :type multisig: bool
     :param locking_script: True for locking scripts, False for unlocking scripts
     :type locking_script: bool
-
     :return str: Default script type
     """
 
@@ -90,12 +86,10 @@ def script_type_default(
 
 
 def get_encoding_from_witness(witness_type: str | None = None) -> str:
-    """
-    Derive address encoding from witness type. Flux only supports base58.
+    """Derive address encoding from witness type. Flux only supports base58.
 
     :param witness_type: Witness type
     :type witness_type: str
-
     :return str:
     """
     return "base58"

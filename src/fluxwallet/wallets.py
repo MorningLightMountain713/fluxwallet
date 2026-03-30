@@ -22,10 +22,11 @@ class WalletError(Exception):
         return self.msg
 
 
-async def wallets_list(
-    db_uri: str | None = None, include_cosigners: bool = False
-) -> list[dict[str, str | int | None]]:
-    """List wallets. Returns list of dicts with id, name, owner, network, etc."""
+async def wallets_list(db_uri: str | None = None, include_cosigners: bool = False) -> list[dict[str, str | int | None]]:
+    """List wallets.
+
+    Returns list of dicts with id, name, owner, network, etc.
+    """
     return await Wallet.list_all(include_cosigners=include_cosigners)
 
 
@@ -36,14 +37,7 @@ async def wallet_exists(wallet: str | int, db_uri: str | None = None) -> bool:
 
 async def wallet_create_or_open(
     name: str,
-    keys: str
-    | bytes
-    | int
-    | HDKey
-    | list[str]
-    | list[bytes]
-    | list[int]
-    | list[HDKey] = "",
+    keys: str | bytes | int | HDKey | list[str] | list[bytes] | list[int] | list[HDKey] = "",
     owner: str = "",
     network: str | None = None,
     account_id: int = 0,
@@ -84,9 +78,7 @@ async def wallet_create_or_open(
     )
 
 
-async def wallet_delete(
-    wallet: Wallet | int | str, db_uri: str | None = None, force: bool = False
-) -> bool:
+async def wallet_delete(wallet: Wallet | int | str, db_uri: str | None = None, force: bool = False) -> bool:
     """Delete wallet and associated keys and transactions."""
     ident = wallet.wallet_id if isinstance(wallet, Wallet) else wallet
     return await Wallet.delete(ident, force=force)
@@ -98,9 +90,7 @@ async def wallet_empty(wallet: Wallet | int | str, db_uri: str | None = None) ->
     return await Wallet.empty(ident)
 
 
-async def wallet_delete_if_exists(
-    wallet: str | int, db_uri: str | None = None, force: bool = False
-) -> bool:
+async def wallet_delete_if_exists(wallet: str | int, db_uri: str | None = None, force: bool = False) -> bool:
     """Delete wallet if it exists, otherwise return False."""
     if await Wallet.exists(wallet):
         return await Wallet.delete(wallet, force=force)

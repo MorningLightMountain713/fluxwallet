@@ -50,10 +50,14 @@ class Block:
         confirmations: int | None = None,
         network: str | Network = DEFAULT_NETWORK,
     ) -> None:
-        """
-        Create a new Block object with provided parameters.
+        """Create a new Block object with provided parameters.
 
-        >>> b = Block('0000000000000000000154ba9d02ddd6cee0d71d1ea232753e02c9ac6affd709', version=0x20000000, prev_block='0000000000000000000f9578cda278ae7a2002e50d8e6079d11e2ea1f672b483', merkle_root='20e86f03c24c53c12014264d0e405e014e15a02ad02c174f017ee040750f8d9d', time=1592848036, bits=387044594, nonce=791719079)
+        >>> b = Block(
+        ...     '0000000000000000000154ba9d02ddd6cee0d71d1ea232753e02c9ac6affd709',
+        ...     version=0x20000000,
+        ...     prev_block='0000000000000000000f9578cda278ae7a2002e50d8e6079d11e2ea1f672b483',
+        ...     merkle_root='20e86f03c24c53c12014264d0e405e014e15a02ad02c174f017ee040750f8d9d',
+        ...     time=1592848036, bits=387044594, nonce=791719079)
         >>> b
         <Block(0000000000000000000154ba9d02ddd6cee0d71d1ea232753e02c9ac6affd709, None, transactions: 0)>
 
@@ -63,15 +67,18 @@ class Block:
         :type version: bytes, str, in
         :param prev_block: Hash of previous block in blockchain
         :type prev_block: bytes, str
-        :param merkle_root: Merkle root. Top item merkle chain tree to validate transactions.
+        :param merkle_root: Merkle root. Top item merkle chain tree to validate
+            transactions.
         :type merkle_root: bytes, str
         :param time: Timestamp of time when block was included in blockchain
         :type time: int, bytes
         :param bits: Bits are used to indicate target / difficulty
         :type bits: bytes, str, int
-        :param nonce: Number used once, n-once is used to create randomness for miners to find a suitable block hash
+        :param nonce: Number used once, n-once is used to create randomness for
+            miners to find a suitable block hash
         :type nonce: bytes, str, int
-        :param transactions: List of transaction included in this block. As list of transaction objects or list of transaction IDs strings
+        :param transactions: List of transaction included in this block. As list
+            of transaction objects or list of transaction IDs strings
         :type transactions: list of FluxTransaction, list of str
         :param height: Height of this block in the Blockchain
         :type height: int
@@ -87,9 +94,7 @@ class Block:
             self.version_int: int = version
         else:
             self.version = to_bytes(version)
-            self.version_int = (
-                0 if not self.version else int.from_bytes(self.version, "big")
-            )
+            self.version_int = 0 if not self.version else int.from_bytes(self.version, "big")
         self.prev_block: bytes = to_bytes(prev_block)
         self.merkle_root: bytes = to_bytes(merkle_root)
         if not isinstance(time, int):
@@ -108,18 +113,11 @@ class Block:
         else:
             self.nonce = to_bytes(nonce)
             self.nonce_int = 0 if not self.nonce else int.from_bytes(self.nonce, "big")
-        self.transactions: list[FluxTransaction | str] = (
-            list(transactions) if transactions is not None else []
-        )
+        self.transactions: list[FluxTransaction | str] = list(transactions) if transactions is not None else []
         self.transactions_dict: list[
             dict[
                 str,
-                bytes
-                | int
-                | bool
-                | str
-                | None
-                | list[dict[str, bytes | int | str | list[bytes]]],
+                bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]],
             ]
         ] = []
         self.txs_data: BytesIO | None = None
@@ -140,30 +138,31 @@ class Block:
             and len(self.transactions)
             and not isinstance(self.transactions[0], str)
             and self.version_int > 1
+            and self.transactions[0].coinbase
+            and self.transactions[0].inputs[0].unlocking_script
         ):
-            # first bytes of unlocking script of coinbase transaction contains block height (BIP0034)
-            if (
-                self.transactions[0].coinbase
-                and self.transactions[0].inputs[0].unlocking_script
-            ):
-                calc_height: int = int.from_bytes(
-                    self.transactions[0].inputs[0].unlocking_script[1:4] + b"\x00",
-                    "little",
+            calc_height: int = int.from_bytes(
+                self.transactions[0].inputs[0].unlocking_script[1:4] + b"\x00",
+                "little",
+            )
+            if height and calc_height != height and height > 227835:
+                raise ValueError(
+                    f"Specified block height {height} is different than calculated block height according to "
+                    "BIP0034"
                 )
-                if height and calc_height != height and height > 227835:
-                    raise ValueError(
-                        "Specified block height %d is different than calculated block height according to "
-                        "BIP0034" % height
-                    )
-                self.height = calc_height
+            self.height = calc_height
 
     def check_proof_of_work(self) -> bool:
-        """
-        Check proof of work for this block. Block hash must be below target.
+        """Check proof of work for this block. Block hash must be below target.
 
         This library is not optimised for mining, but you can use this for testing or learning purposes.
 
-        >>> b = Block('0000000000000000000154ba9d02ddd6cee0d71d1ea232753e02c9ac6affd709', version=0x20000000, prev_block='0000000000000000000f9578cda278ae7a2002e50d8e6079d11e2ea1f672b483', merkle_root='20e86f03c24c53c12014264d0e405e014e15a02ad02c174f017ee040750f8d9d', time=1592848036, bits=387044594, nonce=791719079)
+        >>> b = Block(
+        ...     '0000000000000000000154ba9d02ddd6cee0d71d1ea232753e02c9ac6affd709',
+        ...     version=0x20000000,
+        ...     prev_block='0000000000000000000f9578cda278ae7a2002e50d8e6079d11e2ea1f672b483',
+        ...     merkle_root='20e86f03c24c53c12014264d0e405e014e15a02ad02c174f017ee040750f8d9d',
+        ...     time=1592848036, bits=387044594, nonce=791719079)
         >>> b.check_proof_of_work()
         True
 
@@ -186,8 +185,7 @@ class Block:
         limit: int = 0,
         network: str = DEFAULT_NETWORK,
     ) -> Block:
-        """
-        Create Block object from raw serialized block in bytes or BytesIO format. Wrapper for :func:`parse_bytesio`
+        """Create Block object from raw serialized block in bytes or BytesIO format. Wrapper for :func:`parse_bytesio`
 
         Get genesis block:
 
@@ -199,13 +197,20 @@ class Block:
 
         :param raw: Raw serialize block
         :type raw: BytesIO, bytes
-        :param block_hash: Specify block hash if known to verify raw block. Value error will be raised if calculated block hash is different than specified.
+        :param block_hash: Specify block hash if known to verify raw block.
+            Value error will be raised if calculated block hash is different
+            than specified.
         :type block_hash: bytes
-        :param height: Specify height if known. Will be derived from coinbase transaction if not provided.
+        :param height: Specify height if known. Will be derived from coinbase
+            transaction if not provided.
         :type height: int
-        :param parse_transactions: Indicate if transactions in raw block need to be parsed and converted to FluxTransaction objects. Default is False
+        :param parse_transactions: Indicate if transactions in raw block need
+            to be parsed and converted to FluxTransaction objects.
+            Default is False
         :type parse_transactions: bool
-        :param limit: Maximum number of transactions to parse. Default is 0: parse all transactions. Only used if parse_transaction is set to True
+        :param limit: Maximum number of transactions to parse. Default is 0:
+            parse all transactions. Only used if parse_transaction is set
+            to True
         :type limit: int
         :param network: Name of network
         :type network: str
@@ -214,14 +219,10 @@ class Block:
         """
 
         if isinstance(raw, bytes):
-            b: Block = cls.parse_bytesio(
-                BytesIO(raw), block_hash, height, parse_transactions, limit, network
-            )
+            b: Block = cls.parse_bytesio(BytesIO(raw), block_hash, height, parse_transactions, limit, network)
             b.size = len(raw)
             return b
-        return cls.parse_bytesio(
-            raw, block_hash, height, parse_transactions, limit, network
-        )
+        return cls.parse_bytesio(raw, block_hash, height, parse_transactions, limit, network)
 
     @classmethod
     def parse_bytes(
@@ -233,8 +234,7 @@ class Block:
         limit: int = 0,
         network: str = DEFAULT_NETWORK,
     ) -> Block:
-        """
-        Create Block object from raw serialized block in bytes or BytesIO format. Wrapper for :func:`parse_bytesio`
+        """Create Block object from raw serialized block in bytes or BytesIO format. Wrapper for :func:`parse_bytesio`
 
         Get genesis block:
 
@@ -246,13 +246,20 @@ class Block:
 
         :param raw_bytes: Raw serialize block
         :type raw_bytes: bytes
-        :param block_hash: Specify block hash if known to verify raw block. Value error will be raised if calculated block hash is different than specified.
+        :param block_hash: Specify block hash if known to verify raw block.
+            Value error will be raised if calculated block hash is different
+            than specified.
         :type block_hash: bytes
-        :param height: Specify height if known. Will be derived from coinbase transaction if not provided.
+        :param height: Specify height if known. Will be derived from coinbase
+            transaction if not provided.
         :type height: int
-        :param parse_transactions: Indicate if transactions in raw block need to be parsed and converted to FluxTransaction objects. Default is False
+        :param parse_transactions: Indicate if transactions in raw block need
+            to be parsed and converted to FluxTransaction objects.
+            Default is False
         :type parse_transactions: bool
-        :param limit: Maximum number of transactions to parse. Default is 0: parse all transactions. Only used if parse_transaction is set to True
+        :param limit: Maximum number of transactions to parse. Default is 0:
+            parse all transactions. Only used if parse_transaction is set
+            to True
         :type limit: int
         :param network: Name of network
         :type network: str
@@ -261,9 +268,7 @@ class Block:
         """
 
         raw_bytesio: BytesIO = BytesIO(raw_bytes)
-        b: Block = cls.parse_bytesio(
-            raw_bytesio, block_hash, height, parse_transactions, limit, network
-        )
+        b: Block = cls.parse_bytesio(raw_bytesio, block_hash, height, parse_transactions, limit, network)
         b.size = len(raw_bytes)
         return b
 
@@ -277,8 +282,7 @@ class Block:
         limit: int = 0,
         network: str = DEFAULT_NETWORK,
     ) -> Block:
-        """
-        Create Block object from raw serialized block in BytesIO format
+        """Create Block object from raw serialized block in BytesIO format.
 
         Get genesis block:
 
@@ -290,13 +294,20 @@ class Block:
 
         :param raw: Raw serialize block
         :type raw: BytesIO
-        :param block_hash: Specify block hash if known to verify raw block. Value error will be raised if calculated block hash is different than specified.
+        :param block_hash: Specify block hash if known to verify raw block.
+            Value error will be raised if calculated block hash is different
+            than specified.
         :type block_hash: bytes
-        :param height: Specify height if known. Will be derived from coinbase transaction if not provided.
+        :param height: Specify height if known. Will be derived from coinbase
+            transaction if not provided.
         :type height: int
-        :param parse_transactions: Indicate if transactions in raw block need to be parsed and converted to FluxTransaction objects. Default is False
+        :param parse_transactions: Indicate if transactions in raw block need
+            to be parsed and converted to FluxTransaction objects.
+            Default is False
         :type parse_transactions: bool
-        :param limit: Maximum number of transactions to parse. Default is 0: parse all transactions. Only used if parse_transaction is set to True
+        :param limit: Maximum number of transactions to parse. Default is 0:
+            parse all transactions. Only used if parse_transaction is set
+            to True
         :type limit: int
         :param network: Name of network
         :type network: str
@@ -339,8 +350,7 @@ class Block:
 
         if parse_transactions and limit == 0 and tx_count != len(transactions):
             raise ValueError(
-                "Number of found transactions %d is not equal to expected number %d"
-                % (len(transactions), tx_count)
+                f"Number of found transactions {len(transactions)} is not equal to expected number {tx_count}"
             )
 
         block: Block = cls(
@@ -360,21 +370,15 @@ class Block:
         return block
 
     def parse_transactions(self, limit: int = 0) -> None:
-        """
-        Parse raw transactions from Block, if transaction data is available in txs_data attribute. Creates
+        """Parse raw transactions from Block, if transaction data is available in txs_data attribute. Creates
         FluxTransaction objects in Block.
 
         :param limit: Maximum number of transactions to parse
         :type limit: int
-
         :return:
         """
         n: int = 0
-        while (
-            self.txs_data
-            and (limit == 0 or n < limit)
-            and len(self.transactions) < self.tx_count
-        ):
+        while self.txs_data and (limit == 0 or n < limit) and len(self.transactions) < self.tx_count:
             t: FluxTransaction = FluxTransaction.parse_bytesio(
                 self.txs_data, strict=False, network=self.network
             )  # , check_size=False
@@ -386,16 +390,10 @@ class Block:
     ) -> list[
         dict[
             str,
-            bytes
-            | int
-            | bool
-            | str
-            | None
-            | list[dict[str, bytes | int | str | list[bytes]]],
+            bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]],
         ]
     ]:
-        """
-        Parse raw transactions from Block, if transaction data is available in txs_data attribute. Returns a list of
+        """Parse raw transactions from Block, if transaction data is available in txs_data attribute. Returns a list of
         transactions dictionaries.
 
         Only works if transactions are not parsed yet with :func:`parse_transactions` or parse_transactions=True when
@@ -406,12 +404,7 @@ class Block:
         transactions_dict: list[
             dict[
                 str,
-                bytes
-                | int
-                | bool
-                | str
-                | None
-                | list[dict[str, bytes | int | str | list[bytes]]],
+                bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]],
             ]
         ] = []
         txs_data_orig: BytesIO | None = deepcopy(self.txs_data)
@@ -419,12 +412,7 @@ class Block:
             tx: (
                 dict[
                     str,
-                    bytes
-                    | int
-                    | bool
-                    | str
-                    | None
-                    | list[dict[str, bytes | int | str | list[bytes]]],
+                    bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]],
                 ]
                 | bool
             ) = self.parse_transaction_dict()
@@ -435,9 +423,8 @@ class Block:
         return transactions_dict
 
     def parse_transaction(self) -> FluxTransaction | None:
-        """
-        Parse a single transaction from Block, if transaction data is available in txs_data attribute. Add
-        FluxTransaction object in Block and return the transaction
+        """Parse a single transaction from Block, if transaction data is available in txs_data attribute. Add
+        FluxTransaction object in Block and return the transaction.
 
         :return FluxTransaction | None:
         """
@@ -454,30 +441,19 @@ class Block:
     ) -> (
         dict[
             str,
-            bytes
-            | int
-            | bool
-            | str
-            | None
-            | list[dict[str, bytes | int | str | list[bytes]]],
+            bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]],
         ]
         | bool
     ):
-        """
-        Parse a single transaction from Block, if transaction data is available in txs_data attribute. Add
-        FluxTransaction object in Block and return the transaction
+        """Parse a single transaction from Block, if transaction data is available in txs_data attribute. Add
+        FluxTransaction object in Block and return the transaction.
 
         :return FluxTransaction:
         """
         if self.txs_data and len(self.transactions) < self.tx_count:
             tx: dict[
                 str,
-                bytes
-                | int
-                | bool
-                | str
-                | None
-                | list[dict[str, bytes | int | str | list[bytes]]],
+                bytes | int | bool | str | None | list[dict[str, bytes | int | str | list[bytes]]],
             ] = {
                 "height": self.height,
                 "coinbase": False,
@@ -502,14 +478,10 @@ class Block:
 
             inputs: list[dict[str, bytes | int | str | list[bytes]]] = []
             inputs_raw: bytes = b""
-            for n in range(0, n_inputs):
-                inp: dict[str, bytes | int | str | list[bytes]] = {
-                    "prev_txid": self.txs_data.read(32)[::-1]
-                }
+            for _n in range(0, n_inputs):
+                inp: dict[str, bytes | int | str | list[bytes]] = {"prev_txid": self.txs_data.read(32)[::-1]}
                 if len(inp["prev_txid"]) != 32:
-                    raise Exception(
-                        "Input transaction hash not found. Probably malformed self.txs_data transaction"
-                    )
+                    raise Exception("Input transaction hash not found. Probably malformed self.txs_data transaction")
                 inp["output_n"] = self.txs_data.read(4)[::-1]
                 unlocking_script_size: int
                 unlocking_script_size_raw: bytes
@@ -547,9 +519,7 @@ class Block:
                 outp["value"] = int.from_bytes(outp_value[::-1], "big")
                 lock_script_size: int
                 lock_script_size_raw: bytes
-                lock_script_size, lock_script_size_raw = read_varbyteint_return(
-                    self.txs_data
-                )
+                lock_script_size, lock_script_size_raw = read_varbyteint_return(self.txs_data)
                 outp["lock_script"] = self.txs_data.read(lock_script_size)
                 outputs.append(outp)
                 outp["output_n"] = n
@@ -593,12 +563,7 @@ class Block:
                 + tx_locktime
             )
             tx["txid"] = double_sha256(
-                tx["version"][::-1]
-                + raw_n_inputs
-                + inputs_raw
-                + raw_n_outputs
-                + outputs_raw
-                + tx_locktime
+                tx["version"][::-1] + raw_n_inputs + inputs_raw + raw_n_outputs + outputs_raw + tx_locktime
             )[::-1]
             tx["size"] = len(tx["rawtx"])
             # TODO: tx['vsize'] = len(tx['rawtx'])
@@ -608,8 +573,7 @@ class Block:
     def as_dict(
         self,
     ) -> dict[str, str | int | float | None | list[FluxTransaction | str]]:
-        """
-        Get representation of current Block as dictionary.
+        """Get representation of current Block as dictionary.
 
         :return dict:
         """
@@ -631,9 +595,8 @@ class Block:
 
     @property
     def target(self) -> int:
-        """
-        Block target calculated from block's bits. Block hash must be below this target. Used to calculate
-        block difficulty.
+        """Block target calculated from block's bits. Block hash must be below this target. Used to calculate block
+        difficulty.
 
         :return int:
         """
@@ -645,8 +608,7 @@ class Block:
 
     @property
     def target_hex(self) -> str:
-        """
-        Block target in hexadecimal string of 64 characters.
+        """Block target in hexadecimal string of 64 characters.
 
         :return str:
         """
@@ -656,8 +618,7 @@ class Block:
 
     @property
     def difficulty(self) -> float | int:
-        """
-        Block difficulty calculated from bits / target. Human readable representation of block's target.
+        """Block difficulty calculated from bits / target. Human readable representation of block's target.
 
         Genesis block has difficulty of 1.0
 
@@ -674,8 +635,7 @@ class Block:
         return 0xFFFF * 256 ** (0x1D - 3) / self.target
 
     def serialize(self) -> bytes:
-        """
-        Serialize raw block in bytes.
+        """Serialize raw block in bytes.
 
         A block consists of a 80 bytes header:
         * version - 4 bytes
@@ -692,9 +652,7 @@ class Block:
         :return bytes:
         """
         if len(self.transactions) != self.tx_count or len(self.transactions) < 1:
-            raise ValueError(
-                "Block contains incorrect number of transactions, can not serialize"
-            )
+            raise ValueError("Block contains incorrect number of transactions, can not serialize")
         rb: bytes = self.version[::-1]
         rb += self.prev_block[::-1]
         rb += self.merkle_root[::-1]
@@ -715,8 +673,7 @@ class Block:
 
     @property
     def version_bin(self) -> str:
-        """
-        Get the block version as binary string. Since BIP9 protocol changes are signaled by changing one of the 29
+        """Get the block version as binary string. Since BIP9 protocol changes are signaled by changing one of the 29
         last bits of the version number.
 
         >>> from fluxwallet.services.core import Service
@@ -730,8 +687,7 @@ class Block:
         return bin(self.version_int)[2:].zfill(32)
 
     def version_bips(self) -> list[str]:
-        """
-        Extract version signaling information from the block's version number.
+        """Extract version signaling information from the block's version number.
 
         The block version shows which software the miner used to create the block. Changes to the bitcoin
         protocol are described in Bitcoin Improvement Proposals (BIPs) and a miner shows which BIPs it supports
@@ -749,11 +705,7 @@ class Block:
         :return list of str:
         """
         bips: list[str] = []
-        if (
-            self.version_int >> 29 == 0b001
-            and self.height is not None
-            and self.height >= 407021
-        ):
+        if self.version_int >> 29 == 0b001 and self.height is not None and self.height >= 407021:
             bips.append("BIP9")
             if self.version_int >> 0 & 1 == 1:
                 bips.append(
@@ -766,11 +718,7 @@ class Block:
             if self.version_int == 0x30000000:
                 bips.append("BIP109")  # Increase block size 2MB (rejected)
             mask: int = 0x1FFFE000
-            if (
-                self.version_int & mask
-                and self.height is not None
-                and self.height >= 500000
-            ):
+            if self.version_int & mask and self.height is not None and self.height >= 500000:
                 bips.append("BIP310")  # version-rolling
         elif self.height is not None and self.height < 500000:
             if self.version_int == 2:

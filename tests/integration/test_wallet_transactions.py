@@ -5,10 +5,7 @@ import pytest
 from fluxwallet.encoding import double_sha256
 from fluxwallet.wallet import Wallet, WalletError
 
-KNOWN_MNEMONIC = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
+KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 
 async def _make_wallet_with_utxos():
@@ -19,10 +16,7 @@ async def _make_wallet_with_utxos():
     await w.new_key_change()
 
     # Use payment keys only (transparent t1... addresses, not sapling/shielded)
-    keys = [
-        k for k in await w.keys_address_payment()
-        if k.key_type not in ("sapling", "sapling_address")
-    ]
+    keys = [k for k in await w.keys_address_payment() if k.key_type not in ("sapling", "sapling_address")]
     addr1 = keys[0].address
     addr2 = keys[1].address
 

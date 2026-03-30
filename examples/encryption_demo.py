@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Encryption demo — save, unlock, and change password on a wallet file.
+"""Encryption demo — save, unlock, and change password on a wallet file.
 
 Uses a temporary file so it won't affect your real wallet.
 

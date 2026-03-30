@@ -27,45 +27,33 @@ from fluxwallet.networks import NETWORK_DEFINITIONS, Network
 from fluxwallet.type_guards import is_network
 
 
-def _den_to_sats_multiplier(
-    denominator: float | int, network_denominator: float | int
-) -> int:
-    """
-    Given a denominator (e.g. 0.001 for milli) and a network denominator (e.g. 1e-8),
-    return the integer number of satoshis per one unit of that denominator.
-    """
+def _den_to_sats_multiplier(denominator: float | int, network_denominator: float | int) -> int:
+    """Given a denominator (e.g. 0.001 for milli) and a network denominator (e.g. 1e-8), return the integer number of
+    satoshis per one unit of that denominator."""
     d = Decimal(str(denominator)) / Decimal(str(network_denominator))
     return int(d)
 
 
-def value_to_satoshi(
-    value: str | int | float | Value, network: str | Network | None = None
-) -> int:
-    """
-    Convert Value object or value string to the smallest denominator amount as integer
+def value_to_satoshi(value: str | int | float | Value, network: str | Network | None = None) -> int:
+    """Convert Value object or value string to the smallest denominator amount as integer.
 
     :param value: Value object, value string as accepted by Value class or numeric value amount
     :type value: str, int, float, Value
     :param network: Specify network to validate value string
     :type network: str, Network
-
     :return int:
     """
     if isinstance(value, str):
         value = Value(value)
     if isinstance(value, Value):
         if network and value.network != network:
-            raise ValueError(
-                f"Value uses different network ({value.network.name}) then supplied network: {network}"
-            )
+            raise ValueError(f"Value uses different network ({value.network.name}) then supplied network: {network}")
         return value.value_sat
     return int(value)
 
 
 class Value:
-    """
-    Class to represent and convert cryptocurrency values
-    """
+    """Class to represent and convert cryptocurrency values."""
 
     @classmethod
     def from_satoshi(
@@ -74,17 +62,16 @@ class Value:
         denominator: int | float | str | None = None,
         network: str | Network | None = None,
     ) -> Self:
-        """
-        Initialize Value class with the smallest denominator as input. Such as represented in script and transactions
+        """Initialize Value class with the smallest denominator as input. Such as represented in script and transactions
         cryptocurrency values.
 
         :param value: Amount of Satoshi's / smallest denominator for this network
         :type value: int
-        :param denominator: Denominator as integer, float or string. Such as 0.001 or m for milli, 1000 or k for kilo, etc. See NETWORK_DENOMINATORS for list of available denominator symbols.
+        :param denominator: Denominator as integer, float or string. Such as 0.001 or m for milli, 1000 or k for kilo,
+            etc. See NETWORK_DENOMINATORS for list of available denominator symbols.
         :type denominator: int, float, str
         :param network: Specify network if not supplied already in the value string
         :type network: str, Network
-
         :return Value:
         """
         if network is None:
@@ -95,11 +82,7 @@ class Value:
             denominator = network.denominator
         else:
             if isinstance(denominator, str):
-                dens = [
-                    den
-                    for den, symb in NETWORK_DENOMINATORS.items()
-                    if symb == denominator
-                ]
+                dens = [den for den, symb in NETWORK_DENOMINATORS.items() if symb == denominator]
                 if dens:
                     denominator = dens[0]
         obj = cls.__new__(cls)
@@ -114,9 +97,8 @@ class Value:
         denominator: int | float | str | None = None,
         network: str | Network = DEFAULT_NETWORK,
     ) -> None:
-        """
-        Create a new Value class. Specify value as integer, float or string. If a string is provided
-        the amount, denominator and currency will be extracted if provided
+        """Create a new Value class. Specify value as integer, float or string. If a string is provided the amount,
+        denominator and currency will be extracted if provided.
 
         Examples: Initialize value class
         >>> Value(10)
@@ -137,9 +119,11 @@ class Value:
         >>> Value(500, 0.001)
         Value(value=0.50000000000000, denominator=0.00100000, network='flux')
 
-        All frequently used arithmetic, comparision and logical operators can be used on the Value object. So you can compare Value object, add them together, divide or multiply them, etc.
+        All frequently used arithmetic, comparision and logical operators can be used on the Value object.
+        So you can compare Value object, add them together, divide or multiply them, etc.
 
-        Values need to use the same network / currency if you work with multiple Value objects. I.e. Value('1 BTC') + Value('1 LTC') raises an error.
+        Values need to use the same network / currency if you work with multiple Value objects.
+        I.e. Value('1 BTC') + Value('1 LTC') raises an error.
 
         # Examples: Value operators
         >>> Value('50000 sat') == Value('5000 fin')  # 1 Satoshi equals 10 Finney, see https://en.bitcoin.it/wiki/Units
@@ -166,13 +150,15 @@ class Value:
         >>> hex(Value("10.1 BTC"))
         '0x3c336080'
 
-        :param value: Value as integer, float or string. Numeric values must be supplied in the denominator unit. String values must be in the format: <value> [<denominator>][<currency_symbol>]
+        :param value: Value as integer, float or string. Numeric values must be supplied in the
+            denominator unit. String values must be in the format:
+            <value> [<denominator>][<currency_symbol>]
         :type value: int, float, str
-        :param denominator: Denominator as integer, float or string. Such as 0.001 or m for milli, 1000 or k for kilo, etc. See NETWORK_DENOMINATORS for list of available denominator symbols.
+        :param denominator: Denominator as integer, float or string. Such as 0.001 or m for milli,
+            1000 or k for kilo, etc. See NETWORK_DENOMINATORS for list of available denominator symbols.
         :type denominator: int, float, str
         :param network: Specify network if not supplied already in the value string
         :type network: str, Network
-
         """
         if is_network(network):
             self.network: Network = network
@@ -180,9 +166,7 @@ class Value:
             self.network = Network(network)
         den_arg: int | float | None
         if isinstance(denominator, str):
-            dens = [
-                den for den, symb in NETWORK_DENOMINATORS.items() if symb == denominator
-            ]
+            dens = [den for den, symb in NETWORK_DENOMINATORS.items() if symb == denominator]
             den_arg = dens[0] if dens else None
         elif denominator is None:
             den_arg = None
@@ -199,8 +183,7 @@ class Value:
             network_names: list[str] = [
                 n
                 for n in NETWORK_DEFINITIONS
-                if str(NETWORK_DEFINITIONS[n]["currency_code"]).upper()
-                == cur_code.upper()
+                if str(NETWORK_DEFINITIONS[n]["currency_code"]).upper() == cur_code.upper()
             ]
             if network_names:
                 self.network = Network(network_names[0])
@@ -212,8 +195,7 @@ class Value:
                         network_names = [
                             n
                             for n in NETWORK_DEFINITIONS
-                            if str(NETWORK_DEFINITIONS[n]["currency_code"]).upper()
-                            == cur_code.upper()
+                            if str(NETWORK_DEFINITIONS[n]["currency_code"]).upper() == cur_code.upper()
                         ]
                         if network_names:
                             self.network = Network(network_names[0])
@@ -222,16 +204,12 @@ class Value:
                             raise ValueError("Currency symbol not recognised")
                         den_input = den
                         break
-            sats_per_den: int = _den_to_sats_multiplier(
-                den_input, self.network.denominator
-            )
+            sats_per_den: int = _den_to_sats_multiplier(den_input, self.network.denominator)
             self._sats: int = int(Decimal(valuestr) * sats_per_den)
             self.denominator: int | float = den_input if den_arg is None else den_arg
         else:
             self.denominator = den_arg or 1.0
-            sats_per_den = _den_to_sats_multiplier(
-                self.denominator, self.network.denominator
-            )
+            sats_per_den = _den_to_sats_multiplier(self.denominator, self.network.denominator)
             self._sats = int(Decimal(str(value)) * sats_per_den)
 
     @classmethod
@@ -245,7 +223,10 @@ class Value:
 
     @property
     def value(self) -> Decimal:
-        """Value in base currency units (e.g. BTC) as a Decimal. Provided for backward compatibility."""
+        """Value in base currency units (e.g. BTC) as a Decimal.
+
+        Provided for backward compatibility.
+        """
         return Decimal(self._sats) * Decimal(str(self.network.denominator))
 
     def _str__(self) -> str:
@@ -304,12 +285,8 @@ class Value:
         if isinstance(other, Value):
             if self.network != other.network:
                 raise ValueError("Cannot calculate with values from different networks")
-            return Value._from_sats(
-                self._sats + other._sats, self.denominator, self.network
-            )
-        sats_per_den = _den_to_sats_multiplier(
-            self.denominator, self.network.denominator
-        )
+            return Value._from_sats(self._sats + other._sats, self.denominator, self.network)
+        sats_per_den = _den_to_sats_multiplier(self.denominator, self.network.denominator)
         other_sats = int(Decimal(str(other)) * sats_per_den)
         return Value._from_sats(self._sats + other_sats, self.denominator, self.network)
 
@@ -317,12 +294,8 @@ class Value:
         if isinstance(other, Value):
             if self.network != other.network:
                 raise ValueError("Cannot calculate with values from different networks")
-            return Value._from_sats(
-                self._sats + other._sats, self.denominator, self.network
-            )
-        sats_per_den = _den_to_sats_multiplier(
-            self.denominator, self.network.denominator
-        )
+            return Value._from_sats(self._sats + other._sats, self.denominator, self.network)
+        sats_per_den = _den_to_sats_multiplier(self.denominator, self.network.denominator)
         other_sats = int(Decimal(str(other)) * sats_per_den)
         return Value._from_sats(self._sats + other_sats, self.denominator, self.network)
 
@@ -330,12 +303,8 @@ class Value:
         if isinstance(other, Value):
             if self.network != other.network:
                 raise ValueError("Cannot calculate with values from different networks")
-            return Value._from_sats(
-                self._sats - other._sats, self.denominator, self.network
-            )
-        sats_per_den = _den_to_sats_multiplier(
-            self.denominator, self.network.denominator
-        )
+            return Value._from_sats(self._sats - other._sats, self.denominator, self.network)
+        sats_per_den = _den_to_sats_multiplier(self.denominator, self.network.denominator)
         other_sats = int(Decimal(str(other)) * sats_per_den)
         return Value._from_sats(self._sats - other_sats, self.denominator, self.network)
 
@@ -343,12 +312,8 @@ class Value:
         if isinstance(other, Value):
             if self.network != other.network:
                 raise ValueError("Cannot calculate with values from different networks")
-            return Value._from_sats(
-                self._sats - other._sats, self.denominator, self.network
-            )
-        sats_per_den = _den_to_sats_multiplier(
-            self.denominator, self.network.denominator
-        )
+            return Value._from_sats(self._sats - other._sats, self.denominator, self.network)
+        sats_per_den = _den_to_sats_multiplier(self.denominator, self.network.denominator)
         other_sats = int(Decimal(str(other)) * sats_per_den)
         return Value._from_sats(self._sats - other_sats, self.denominator, self.network)
 
@@ -384,8 +349,7 @@ class Value:
         decimals: int | None = None,
         currency_repr: str | None = "code",
     ) -> str:
-        """
-        Get string representation of Value with requested denominator and number of decimals.
+        """Get string representation of Value with requested denominator and number of decimals.
 
         >>> Value(1200000, 'sat').format_str('m')  # milli Bitcoin
         '12.00000 mBTC'
@@ -414,7 +378,10 @@ class Value:
         >>> Value('1.5 BTC').format_str(currency_repr='name')
         '1.50000000 bitcoins'
 
-        :param denominator: Denominator as integer or string. Such as 0.001 or m for milli, 1000 or k for kilo, etc. See NETWORK_DENOMINATORS for list of available denominator symbols. If not provided the default self.denominator value is used. Use value 'auto' to automatically determine the best denominator for human readability.
+        :param denominator: Denominator as integer or string. Such as 0.001 or m for milli, 1000 or k
+            for kilo, etc. See NETWORK_DENOMINATORS for list of available denominator symbols. If not
+            provided the default self.denominator value is used. Use value 'auto' to automatically
+            determine the best denominator for human readability.
         :type denominator: int, float, str
         :param decimals: Number of decimals to use
         :type decimals: float
@@ -423,9 +390,7 @@ class Value:
 
         :return str:
         """
-        value_base: Decimal = Decimal(self._sats) * Decimal(
-            str(self.network.denominator)
-        )
+        value_base: Decimal = Decimal(self._sats) * Decimal(str(self.network.denominator))
 
         if denominator is None:
             denominator = self.denominator
@@ -444,16 +409,10 @@ class Value:
                         break
         elif isinstance(denominator, str):
             dens: list[float] = [
-                den
-                for den, symb in NETWORK_DENOMINATORS.items()
-                if symb == denominator[: len(symb)] and len(symb)
+                den for den, symb in NETWORK_DENOMINATORS.items() if symb == denominator[: len(symb)] and len(symb)
             ]
             if len(dens) > 1:
-                dens = [
-                    den
-                    for den, symb in NETWORK_DENOMINATORS.items()
-                    if symb == denominator
-                ]
+                dens = [den for den, symb in NETWORK_DENOMINATORS.items() if symb == denominator]
             if dens:
                 denominator = dens[0]
         if not isinstance(denominator, (int, float)):
@@ -485,13 +444,11 @@ class Value:
             cur_code = self.network.currency_name_plural
         if "sat" in den_symb and self.network.name == "bitcoin":
             cur_code = ""
-        return ("%%.%df %%s%%s" % decimals) % (balance, den_symb, cur_code)
+        return f"{balance:.{decimals}f} {den_symb}{cur_code}"
 
-    def format_unit(
-        self, decimals: int | None = None, currency_repr: str | None = "code"
-    ) -> str:
-        """
-        String representation of this Value. Wrapper for the :func:`str` method, but always uses 1 as denominator, meaning main denominator such as BTC, LTC.
+    def format_unit(self, decimals: int | None = None, currency_repr: str | None = "code") -> str:
+        """String representation of this Value. Wrapper for the :func:`str` method, but always uses 1 as denominator,
+        meaning main denominator such as BTC, LTC.
 
         >>> Value('12000 sat').format_unit()
         '0.00012000 BTC'
@@ -504,11 +461,9 @@ class Value:
         """
         return self.format_str(1, decimals, currency_repr)
 
-    def format_auto(
-        self, decimals: int | None = None, currency_repr: str | None = "code"
-    ) -> str:
-        """
-        String representation of this Value. Wrapper for the :func:`str` method, but automatically determines the denominator depending on the value.
+    def format_auto(self, decimals: int | None = None, currency_repr: str | None = "code") -> str:
+        """String representation of this Value. Wrapper for the :func:`str` method, but automatically determines the
+        denominator depending on the value.
 
         >>> Value('0.0000012 BTC').format_auto()
         '120 sat'
@@ -527,18 +482,15 @@ class Value:
 
     @property
     def value_sat(self) -> int:
-        """
-        Value in the smallest denominator, i.e. Satoshi for the Bitcoin network
+        """Value in the smallest denominator, i.e. Satoshi for the Bitcoin network.
 
         :return int:
         """
         return self._sats
 
-    def to_bytes(
-        self, length: int = 8, byteorder: Literal["little", "big"] = "little"
-    ) -> bytes:
-        """
-        Representation of value_sat (value in the smallest denominator: satoshi's) as bytes string. Used for script or transaction serialization.
+    def to_bytes(self, length: int = 8, byteorder: Literal["little", "big"] = "little") -> bytes:
+        """Representation of value_sat (value in the smallest denominator: satoshi's) as bytes string. Used for script
+        or transaction serialization.
 
         >>> Value('1 sat').to_bytes()
         b'\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00'
@@ -552,11 +504,8 @@ class Value:
         """
         return self._sats.to_bytes(length, byteorder)
 
-    def to_hex(
-        self, length: int = 16, byteorder: Literal["little", "big"] = "little"
-    ) -> str:
-        """
-        Representation of value_sat (value in the smallest denominator: satoshi's) as hexadecimal string.
+    def to_hex(self, length: int = 16, byteorder: Literal["little", "big"] = "little") -> str:
+        """Representation of value_sat (value in the smallest denominator: satoshi's) as hexadecimal string.
 
         >>> Value('15 sat').to_hex()
         '0f00000000000000'

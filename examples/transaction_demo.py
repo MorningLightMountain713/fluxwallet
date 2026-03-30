@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Flux Transaction Demo — create, sign, and inspect a Flux transaction.
+"""Flux Transaction Demo — create, sign, and inspect a Flux transaction.
 
 Demonstrates the complete transaction lifecycle:
 1. Create wallet from mnemonic
@@ -19,10 +18,7 @@ import asyncio
 from fluxwallet.wallet import Wallet
 from fluxwallet.wallets import wallet_delete_if_exists
 
-MNEMONIC = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
+MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 
 async def main():
@@ -52,7 +48,7 @@ async def main():
     input_arr = [(fake_txid, 0, sender_key.key_id, utxo_value)]
     output_arr = [(receiver_key.address, 50000)]  # Send 0.0005 FLUX
 
-    print(f"\n--- Transaction Creation ---")
+    print("\n--- Transaction Creation ---")
     print(f"Input:  {utxo_value} sat from UTXO {fake_txid[:16]}...")
     print(f"Output: 50000 sat to {receiver_key.address}")
 
@@ -68,20 +64,20 @@ async def main():
     print(f"Outputs: {len(wt.tx.outputs)}")
 
     # 5. Sign transaction
-    print(f"\n--- Signing ---")
+    print("\n--- Signing ---")
     wt.sign()
     print("Transaction signed successfully!")
 
     # 6. Show raw hex
     raw_hex = wt.tx.raw_hex()
-    print(f"\n--- Raw Transaction ---")
+    print("\n--- Raw Transaction ---")
     print(f"Size: {len(raw_hex) // 2} bytes")
     print(f"Version bytes: {raw_hex[:8]} (Sapling v4)")
     print(f"Raw hex (first 120 chars): {raw_hex[:120]}...")
 
     # Verify Sapling format
     assert raw_hex.startswith("04000080"), "Expected Sapling version bytes"
-    print(f"\nSapling format verified!")
+    print("\nSapling format verified!")
 
     # Cleanup
     await wallet_delete_if_exists(wallet_name, force=True)

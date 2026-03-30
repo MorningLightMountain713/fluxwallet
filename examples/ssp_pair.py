@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-SSP Pairing — pair a wallet with SSP Key mobile app.
+"""SSP Pairing — pair a wallet with SSP Key mobile app.
 
 For new wallets:
     uv run python examples/ssp_pair.py --new my_ssp              # generates mnemonic
@@ -43,8 +42,16 @@ async def main():
     parser = argparse.ArgumentParser(description="Pair wallet with SSP Key")
     parser.add_argument("wallet", nargs="?", help="Existing multisig wallet name (for re-pairing)")
     parser.add_argument("--new", metavar="NAME", help="Create a new multisig wallet with this name")
-    parser.add_argument("--restore", action="store_true", help="Restore from existing mnemonic (prompted)")
-    parser.add_argument("--relay", default=DEFAULT_RELAY, help=f"Relay server URL (default: {DEFAULT_RELAY})")
+    parser.add_argument(
+        "--restore",
+        action="store_true",
+        help="Restore from existing mnemonic (prompted)",
+    )
+    parser.add_argument(
+        "--relay",
+        default=DEFAULT_RELAY,
+        help=f"Relay server URL (default: {DEFAULT_RELAY})",
+    )
     args = parser.parse_args()
 
     if not args.wallet and not args.new:
@@ -89,12 +96,12 @@ async def main():
     btc_xpub = ssp.xpub_identity()
     identity = ssp.identity_key()
 
-    print(f"\nSTEP 1: Sync BTC identity chain")
-    print(f"Scan this QR code with SSP Key:\n")
+    print("\nSTEP 1: Sync BTC identity chain")
+    print("Scan this QR code with SSP Key:\n")
     print_qr(btc_xpub)
     print(f"Manual input: btc:{btc_xpub}")
 
-    print(f"\nWaiting for SSP Key BTC sync response...")
+    print("\nWaiting for SSP Key BTC sync response...")
     try:
         await ssp.wait_for_btc_sync(timeout=300)
         print("BTC sync received!")
@@ -106,13 +113,13 @@ async def main():
     # Step 2: Flux chain sync
     flux_xpub = await ssp.pair_with_key()
 
-    print(f"\nSTEP 2: Sync Flux chain")
-    print(f"Switch to Flux in SSP Key, then scan:\n")
+    print("\nSTEP 2: Sync Flux chain")
+    print("Switch to Flux in SSP Key, then scan:\n")
     print_qr(flux_xpub)
     print(f"Manual input: flux:{flux_xpub}")
     print(f"Wallet identity: {identity.address()}")
 
-    print(f"\nWaiting for SSP Key Flux sync response...")
+    print("\nWaiting for SSP Key Flux sync response...")
     try:
         await ssp.wait_for_chain_sync(timeout=300)
         print("Flux sync received!")
@@ -140,7 +147,7 @@ async def main():
         print(f"\nMultisig wallet created: {ms_wallet.name}")
         print(f"First address: {key.address}")
 
-    print(f"\nTo send via SSP co-signing:")
+    print("\nTo send via SSP co-signing:")
     print(f"  uv run python examples/ssp_send.py --wallet {ms_wallet.name} --to ADDRESS --amount SATS")
 
     await ssp.close()

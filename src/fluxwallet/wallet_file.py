@@ -1,5 +1,4 @@
-"""
-Encrypted wallet file I/O with master key architecture.
+"""Encrypted wallet file I/O with master key architecture.
 
 The data encryption key (master key) is a random 32-byte value generated once.
 It is wrapped (encrypted) by a key derived from the user's password via Argon2id.
@@ -59,10 +58,7 @@ _KEYRING_ACCOUNT = "master_key"
 
 
 def _derive_wrapping_key(password: str | bytearray, salt: bytes) -> bytearray:
-    if isinstance(password, bytearray):
-        pw_bytes = bytes(password)
-    else:
-        pw_bytes = password.encode("utf-8")
+    pw_bytes = bytes(password) if isinstance(password, bytearray) else password.encode("utf-8")
 
     raw = argon2.low_level.hash_secret_raw(
         secret=pw_bytes,
@@ -108,8 +104,8 @@ def _unpack_header(data: bytes) -> tuple[int, int, int, int, int, bytes, bytes]:
     if len(data) < _HEADER_SIZE:
         raise ValueError("File too small to contain wallet header")
 
-    magic, version, kdf_id, time_cost, mem_cost, parallelism, salt, wrapped_key = (
-        struct.unpack(_HEADER_FMT, data[:_HEADER_SIZE])
+    magic, version, kdf_id, time_cost, mem_cost, parallelism, salt, wrapped_key = struct.unpack(
+        _HEADER_FMT, data[:_HEADER_SIZE]
     )
 
     if magic != MAGIC:
@@ -162,8 +158,8 @@ def save_wallet(
 ) -> bytes:
     """Serialize, compress, encrypt, and atomically write wallet data.
 
-    If master_key is provided, uses it directly (preserving existing header salt/wrap).
-    If password is provided, generates a new master key and wraps it.
+    If master_key is provided, uses it directly (preserving existing header salt/wrap). If password is provided,
+    generates a new master key and wraps it.
 
     Returns the master key (for storing in keychain).
     """
@@ -220,9 +216,7 @@ def load_wallet(
     with open(path, "rb") as f:
         raw = f.read()
 
-    version, kdf_id, time_cost, mem_cost, parallelism, salt, wrapped_key = (
-        _unpack_header(raw)
-    )
+    version, kdf_id, time_cost, mem_cost, parallelism, salt, wrapped_key = _unpack_header(raw)
     encrypted_payload = raw[_HEADER_SIZE:]
 
     if master_key:
@@ -241,7 +235,10 @@ def load_wallet(
 
 
 def unwrap_master_key(path: str, password: str | bytearray) -> bytes:
-    """Derive the wrapping key and unwrap the master key. For storing in keychain."""
+    """Derive the wrapping key and unwrap the master key.
+
+    For storing in keychain.
+    """
     with open(path, "rb") as f:
         header_bytes = f.read(_HEADER_SIZE)
 
@@ -253,10 +250,11 @@ def unwrap_master_key(path: str, password: str | bytearray) -> bytes:
         secure_wipe(wrapping_key)
 
 
-def change_password(
-    path: str, old_password: str | bytearray, new_password: str | bytearray
-) -> None:
-    """Re-wrap the master key with a new password. Only rewrites the header."""
+def change_password(path: str, old_password: str | bytearray, new_password: str | bytearray) -> None:
+    """Re-wrap the master key with a new password.
+
+    Only rewrites the header.
+    """
     with open(path, "rb") as f:
         raw = f.read()
 

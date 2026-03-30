@@ -1,13 +1,12 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - Integration tests for FluxIndexerClient
 #
 
-import pytest
 import httpx
+import pytest
 from pytest_httpx import HTTPXMock
 
-from fluxwallet.services.fluxindexer import FluxIndexerClient, ClientError
+from fluxwallet.services.fluxindexer import ClientError, FluxIndexerClient
 
 BASE_URL = "https://indexer.runonflux.io"
 
@@ -92,7 +91,7 @@ async def test_getutxos(client: FluxIndexerClient, httpx_mock: HTTPXMock):
 
 @pytest.mark.asyncio
 async def test_gettransaction(client: FluxIndexerClient, httpx_mock: HTTPXMock):
-    """gettransaction falls back to JSON-based parsing when no hex is available."""
+    """Gettransaction falls back to JSON-based parsing when no hex is available."""
     httpx_mock.add_response(
         url=f"{BASE_URL}/api/v1/transactions/{TXID_A}",
         json={
@@ -212,7 +211,7 @@ async def test_connection_error(client: FluxIndexerClient, httpx_mock: HTTPXMock
 
 @pytest.mark.asyncio
 async def test_blockcount_missing_indexer_data(client: FluxIndexerClient, httpx_mock: HTTPXMock):
-    """blockcount raises ClientError when indexer key is missing from response."""
+    """Blockcount raises ClientError when indexer key is missing from response."""
     httpx_mock.add_response(
         url=f"{BASE_URL}/api/v1/status",
         json={"status": "ok"},

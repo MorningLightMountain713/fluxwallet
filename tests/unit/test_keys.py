@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - Python Cryptocurrency Library
 #    Unit Tests for Key, Encoding and Mnemonic Class
@@ -24,14 +23,12 @@ import os
 import unittest
 
 from fluxwallet.keys import (
-    Address,
+    RFC6979,
     BKeyError,
     EncodingError,
     HDKey,
     Key,
-    RFC6979,
     Signature,
-    USE_FASTECDSA,
     addr_convert,
     deserialize_address,
     get_key_format,
@@ -40,7 +37,6 @@ from fluxwallet.keys import (
     sign,
     to_bytes,
 )
-from fluxwallet.networks import NETWORK_DEFINITIONS
 
 # Number of bulktests for generation of private, public keys and HDKeys. Set to 0 to disable
 # WARNING: Can be slow for a larger number of tests
@@ -54,9 +50,7 @@ class TestKeyClasses(unittest.TestCase):
             "TFkZo17HiK2y"
         )
         k = HDKey(pk)
-        self.assertEqual(
-            str(k), "03dc86716b2be27a0575558bac73279290ac22c3ea0240e42a2152d584f2b4006b"
-        )
+        self.assertEqual(str(k), "03dc86716b2be27a0575558bac73279290ac22c3ea0240e42a2152d584f2b4006b")
         self.assertEqual(len(k), 33)
         self.assertEqual(
             int(k),
@@ -92,9 +86,7 @@ class TestKeyClasses(unittest.TestCase):
 
     def test_path_expand(self):
         self.assertListEqual(path_expand([0]), ["m", "44'", "19167'", "0'", "0", "0"])
-        self.assertListEqual(
-            path_expand([10, 20]), ["m", "44'", "19167'", "0'", "10", "20"]
-        )
+        self.assertListEqual(path_expand([10, 20]), ["m", "44'", "19167'", "0'", "10", "20"])
         self.assertRaisesRegex(
             BKeyError,
             "Invalid path provided. Path should be shorter than 6 items.",
@@ -143,9 +135,7 @@ class TestGetKeyFormat(unittest.TestCase):
         self.assertEqual(get_key_format("abandon car zoo")["format"], "mnemonic")
 
     def test_format_key_exceptions(self):
-        self.assertRaisesRegex(
-            BKeyError, "Key empty, please specify a valid key", get_key_format, ""
-        )
+        self.assertRaisesRegex(BKeyError, "Key empty, please specify a valid key", get_key_format, "")
         self.assertRaisesRegex(
             BKeyError,
             "Attribute 'is_private' must be False or True",
@@ -157,9 +147,7 @@ class TestGetKeyFormat(unittest.TestCase):
 
 class TestPrivateKeyConversions(unittest.TestCase):
     def setUp(self):
-        self.privatekey_hex = (
-            "b954f71933986e3de76d3a94454dc52ec082c662ba67ca3ba48ff72bc2704a58"
-        )
+        self.privatekey_hex = "b954f71933986e3de76d3a94454dc52ec082c662ba67ca3ba48ff72bc2704a58"
         self.k = Key(self.privatekey_hex, compressed=True)
         self.ku = Key(self.privatekey_hex, compressed=False)
 
@@ -176,14 +164,10 @@ class TestPrivateKeyConversions(unittest.TestCase):
         )
 
     def test_private_key_conversions_wif_uncompressed(self):
-        self.assertEqual(
-            "5KDudqswBNJ8mf2k7Gxn72UknDBh7GFjj9NGJrY22SY1hjKS1gF", self.ku.wif()
-        )
+        self.assertEqual("5KDudqswBNJ8mf2k7Gxn72UknDBh7GFjj9NGJrY22SY1hjKS1gF", self.ku.wif())
 
     def test_private_key_conversions_wif(self):
-        self.assertEqual(
-            "L3RyKcjp8kzdJ6rhGhTC5bXWEYnC2eL3b1vrZoduXMht6m9MQeHy", self.k.wif()
-        )
+        self.assertEqual("L3RyKcjp8kzdJ6rhGhTC5bXWEYnC2eL3b1vrZoduXMht6m9MQeHy", self.k.wif())
         self.assertEqual(
             "XHVtmt8BSSd5MRs5JTT4apiX9a3mUSwHxbGm6Ky6qiyyVvFRhmU7",
             self.k.wif(prefix="cc"),
@@ -209,35 +193,21 @@ class TestPrivateKeyConversions(unittest.TestCase):
 
 class TestPrivateKeyImport(unittest.TestCase):
     def test_private_key_import_key(self):
-        self.k = Key(
-            61876261089097932796193024729035977913579848833009517639587741086858579422075
-        )
-        self.assertEqual(
-            "L1odb1uUozbfK2NrsMyhJfvRsxGM2AxixgPL8vG9BUBnE6W1VyTX", self.k.wif()
-        )
+        self.k = Key(61876261089097932796193024729035977913579848833009517639587741086858579422075)
+        self.assertEqual("L1odb1uUozbfK2NrsMyhJfvRsxGM2AxixgPL8vG9BUBnE6W1VyTX", self.k.wif())
 
     def test_private_key_import_key_str(self):
-        self.k = Key(
-            "61876261089097932796193024729035977913579848833009517639587741086858579422075"
-        )
-        self.assertEqual(
-            "L1odb1uUozbfK2NrsMyhJfvRsxGM2AxixgPL8vG9BUBnE6W1VyTX", self.k.wif()
-        )
+        self.k = Key("61876261089097932796193024729035977913579848833009517639587741086858579422075")
+        self.assertEqual("L1odb1uUozbfK2NrsMyhJfvRsxGM2AxixgPL8vG9BUBnE6W1VyTX", self.k.wif())
 
     def test_private_key_import_key_hex_compressed(self):
-        self.k = Key(
-            "1E99423A4ED27608A15A2616A2B0E9E52CED330AC530EDCC32C8FFC6A526AEDD01"
-        )
-        self.assertEqual(
-            "KxFC1jmwwCoACiCAWZ3eXa96mBM6tb3TYzGmf6YwgdGWZgawvrtJ", self.k.wif()
-        )
+        self.k = Key("1E99423A4ED27608A15A2616A2B0E9E52CED330AC530EDCC32C8FFC6A526AEDD01")
+        self.assertEqual("KxFC1jmwwCoACiCAWZ3eXa96mBM6tb3TYzGmf6YwgdGWZgawvrtJ", self.k.wif())
 
     def test_private_key_import_key_byte(self):
         pk = b":\xbaAb\xc7%\x1c\x89\x12\x07\xb7G\x84\x05Q\xa7\x199\xb0\xde\x08\x1f\x85\xc4\xe4L\xf7\xc1>A\xda\xa6\x01"
         self.k = Key(pk)
-        self.assertEqual(
-            "KyBsPXxTuVD82av65KZkrGrWi5qLMah5SdNq6uftawDbgKa2wv6S", self.k.wif()
-        )
+        self.assertEqual("KyBsPXxTuVD82av65KZkrGrWi5qLMah5SdNq6uftawDbgKa2wv6S", self.k.wif())
 
     def test_private_key_import_hex(self):
         pk = "88ccb90221d9b44df8dd317307de2d6019c9c7448dccaa1e45bae77e5a022b7b"
@@ -288,7 +258,6 @@ class TestPrivateKeyImport(unittest.TestCase):
         )
 
 
-
 class TestPublicKeyConversion(unittest.TestCase):
     def setUp(self):
         self.publickey_hex = (
@@ -296,14 +265,10 @@ class TestPublicKeyConversion(unittest.TestCase):
             "69431498723f6411e8e03446796fa250f8dfe3fa8ff84"
         )
         self.K = Key(self.publickey_hex)
-        self.KC = Key(
-            "034781e448a7ff0e1b66f1a249b4c952dae33326cf57c0a643738886f4efcd14d5"
-        )
+        self.KC = Key("034781e448a7ff0e1b66f1a249b4c952dae33326cf57c0a643738886f4efcd14d5")
 
     def test_public_key_get_address_uncompressed(self):
-        self.assertEqual(
-            "t1UpCaGRoEToKxBvRdXWnvjVBmqmSSpSsQh", self.K.address_uncompressed()
-        )
+        self.assertEqual("t1UpCaGRoEToKxBvRdXWnvjVBmqmSSpSsQh", self.K.address_uncompressed())
 
     def test_public_key_get_address(self):
         self.assertEqual("t1fu83QxvZ4dPnAwHkqLS8J7KcT2XHzVDGq", self.KC.address())
@@ -318,14 +283,10 @@ class TestPublicKeyConversion(unittest.TestCase):
         )
 
     def test_public_key_get_hash160_uncompressed(self):
-        self.assertEqual(
-            "78049354383f043fb15a04be58a289ef8a2c03fa", self.K.hash160.hex()
-        )
+        self.assertEqual("78049354383f043fb15a04be58a289ef8a2c03fa", self.K.hash160.hex())
 
     def test_public_key_get_hash160(self):
-        self.assertEqual(
-            "f19c417fd97e364afb06e1edd2c0e6a7ecf1af00", self.KC.hash160.hex()
-        )
+        self.assertEqual("f19c417fd97e364afb06e1edd2c0e6a7ecf1af00", self.KC.hash160.hex())
 
     def test_public_key_try_private(self):
         self.assertFalse(self.K.private_hex)
@@ -339,12 +300,9 @@ class TestPublicKeyConversion(unittest.TestCase):
         )
 
 
-
 class TestPublicKeyUncompressed(unittest.TestCase):
     def setUp(self):
-        self.K = Key(
-            "025c0de3b9c8ab18dd04e3511243ec2952002dbfadc864b9628910169d9b9b00ec"
-        )
+        self.K = Key("025c0de3b9c8ab18dd04e3511243ec2952002dbfadc864b9628910169d9b9b00ec")
 
     def test_public_key_point(self):
         x = 41637322786646325214887832269588396900663353932545912953362782457239403430124
@@ -361,9 +319,7 @@ class TestPublicKeyUncompressed(unittest.TestCase):
         )
 
     def test_public_key_address_uncompressed(self):
-        self.assertEqual(
-            "t1JmJN4H23NtPPKajup47Cr8MPKY2SWnmX3", self.K.address_uncompressed()
-        )
+        self.assertEqual("t1JmJN4H23NtPPKajup47Cr8MPKY2SWnmX3", self.K.address_uncompressed())
 
 
 class TestHDKeysImport(unittest.TestCase):
@@ -444,7 +400,7 @@ class TestHDKeysImport(unittest.TestCase):
         except KeyError as e:
             self.assertEqual("WIF format not supported for public key", e.args[0])
         try:
-            self.xpub.private_hex
+            _ = self.xpub.private_hex
         except KeyError as e:
             self.assertEqual("WIF format not supported for public key", e.args[0])
 
@@ -548,9 +504,7 @@ class TestHDKeysChildKeyDerivation(unittest.TestCase):
 
     def test_hdkey_derive_from_public_error(self):
         k = HDKey().public()
-        self.assertRaisesRegex(
-            BKeyError, "Need a private key to create child private key", k.child_private
-        )
+        self.assertRaisesRegex(BKeyError, "Need a private key to create child private key", k.child_private)
         k0 = HDKey()
         k1 = k0.child_private(10, hardened=True)
         self.assertRaisesRegex(
@@ -573,14 +527,10 @@ class TestHDKeysPublicChildKeyDerivation(unittest.TestCase):
         )
 
     def test_hdkey_derive_public_child_key(self):
-        self.assertEqual(
-            "t1UoHt1HhNpgLw593KM5NGg31dDh7F51aX1", self.K.child_public(0).address()
-        )
+        self.assertEqual("t1UoHt1HhNpgLw593KM5NGg31dDh7F51aX1", self.K.child_public(0).address())
 
     def test_hdkey_derive_public_child_key2(self):
-        self.assertEqual(
-            "t1QBCSiYBpiJNCGfXq9XaWeH9P1sMANRsrp", self.K.child_public(8).address()
-        )
+        self.assertEqual("t1QBCSiYBpiJNCGfXq9XaWeH9P1sMANRsrp", self.K.child_public(8).address())
 
     def test_hdkey_private_key(self):
         self.assertEqual(
@@ -598,7 +548,6 @@ class TestHDKeysPublicChildKeyDerivation(unittest.TestCase):
             "N45k67UKsJUXM1JfRCdn1",
             str(self.k2.subkey_for_path("3/2H").wif(is_private=True)),
         )
-
 
 
 class TestHDKeys(unittest.TestCase):
@@ -652,22 +601,20 @@ class TestHDKeys(unittest.TestCase):
 class TestBip38(unittest.TestCase):
     def setUp(self):
         workdir = os.path.dirname(os.path.dirname(__file__))
-        with open("%s/%s" % (workdir, "bip38_protected_key_tests.json"), "r") as f:
+        with open(f"{workdir}/bip38_protected_key_tests.json") as f:
             self.vectors = json.load(f)
 
     def test_bip38_invalid_keys(self):
         for v in self.vectors["invalid"]["verify"]:
-            print("Checking invalid key %s" % v["base58"])
+            print(f"Checking invalid key {v['base58']}")
             self.assertRaisesRegex(Exception, "", Key, str(v["base58"]))
 
 
-
 class TestKeysBulk(unittest.TestCase):
-    """
-    Test Child Key Derivation
+    """Test Child Key Derivation.
 
-    Use the 2 different methods to derive child keys. One through derivation from public parent,
-    and one thought private parent. They should be the same.
+    Use the 2 different methods to derive child keys. One through derivation from public parent, and one thought private
+    parent. They should be the same.
     """
 
     def setUp(self):
@@ -688,10 +635,7 @@ class TestKeysBulk(unittest.TestCase):
             pub_with_pubparent = self.K.child_public(i).address()
             pub_with_privparent = self.k.child_private(i).address()
             if pub_with_privparent != pub_with_pubparent:
-                print(
-                    "Error index %4d: pub-child %s, priv-child %s"
-                    % (i, pub_with_privparent, pub_with_pubparent)
-                )
+                print(f"Error index {i:4d}: pub-child {pub_with_privparent}, priv-child {pub_with_pubparent}")
             self.assertEqual(pub_with_pubparent, pub_with_privparent)
 
     def test_hdkey_derive_from_public_and_private_random(self):
@@ -705,16 +649,15 @@ class TestKeysBulk(unittest.TestCase):
             pub_with_privparent = k.child_private().address()
             if pub_with_privparent != pub_with_pubparent:
                 print(
-                    "Error random key: %4d: pub-child %s, priv-child %s"
-                    % (i, pub_with_privparent, pub_with_pubparent)
+                    f"Error random key: {i:4d}: pub-child {pub_with_privparent}, priv-child {pub_with_pubparent}"
                 )
             self.assertEqual(pub_with_pubparent, pub_with_privparent)
 
 
 class TestKeysAddress(unittest.TestCase):
-    """
-    Tests for Address class. Address format, conversion and representation
+    """Tests for Address class.
 
+    Address format, conversion and representation
     """
 
     def test_keys_address_deserialize_exceptions(self):
@@ -738,7 +681,6 @@ class TestKeysAddress(unittest.TestCase):
             addr_convert("1GMDUKLom6bJuY37RuFNc6PHv1rv2Hziuo", prefix=b"\x05"),
             "3H3EPrqFJzugzhjYYzuy2ikE4Y9dWPJjnQ",
         )
-
 
 
 class TestKeysSignatures(unittest.TestCase):
@@ -778,9 +720,9 @@ class TestKeysSignatures(unittest.TestCase):
             ),
             (
                 0xE91671C46231F833A6406CCBEA0E3E392C76C167BAC1CB013F6F1013980455C2,
-                "There is a computer disease that anybody who works with computers knows about. It's a very serious "
-                "disease and it interferes completely with the work. The trouble with computers is that you 'play' with "
-                "them!",
+                "There is a computer disease that anybody who works with computers knows about. "
+                "It's a very serious disease and it interferes completely with the work. The trouble "
+                "with computers is that you 'play' with them!",
                 0x1F4B84C23A86A221D233F2521BE018D9318639D5B8BBD6374A8A59232D16AD3D,
                 "b552edd27580141f3b2a5463048cb7cd3e047b97c9f98076c32dbdf85a68718b279fa72dd19bfae05577e06c7c0c1900c371fc"
                 "d5893f7e1d56a37d30174671f6",
@@ -823,8 +765,8 @@ class TestKeysSignatures(unittest.TestCase):
             ),
             (
                 0x00000000000000000000000000007246174AB1E92E9149C6E446FE194D072637,
-                "...if you aren't, at any given time, scandalized by code you wrote five or even three years ago, you're "
-                "not learning anywhere near enough",
+                "...if you aren't, at any given time, scandalized by code you wrote five or even "
+                "three years ago, you're not learning anywhere near enough",
                 None,
                 "fbfe5076a15860ba8ed00e75e9bd22e05d230f02a936b653eb55b61c99dda4870e68880ebb0050fe4312b1b1eb0899e1b82da89"
                 "baa5b895f612619edf34cbd37",

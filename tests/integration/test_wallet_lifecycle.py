@@ -5,10 +5,7 @@ import pytest
 from fluxwallet.wallet import Wallet, WalletError
 from fluxwallet.wallets import wallet_delete, wallet_exists
 
-KNOWN_MNEMONIC = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
+KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 
 @pytest.mark.asyncio

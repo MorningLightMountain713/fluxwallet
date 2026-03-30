@@ -38,7 +38,8 @@ shielded = ["fluxwallet-sapling>=0.1.0,<1"]
 fluxwallet-tpm = "fluxwallet.tpm_keyring"
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py313"
+line-length = 120
 
 [tool.ruff.lint]
 select = [
@@ -67,6 +68,7 @@ select = [
 
 [dependency-groups]
 dev = [
+    "docformatter>=1.7.7",
     "parameterized>=0.9.0",
     "pytest>=9.0.2",
     "pytest-asyncio>=0.23.0",

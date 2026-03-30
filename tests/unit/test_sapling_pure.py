@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -36,6 +36,7 @@ def _make_note(
 # SHIELDED_AVAILABLE flag
 # ---------------------------------------------------------------------------
 
+
 class TestShieldedAvailable:
     def test_is_bool(self):
         assert isinstance(SHIELDED_AVAILABLE, bool)
@@ -44,6 +45,7 @@ class TestShieldedAvailable:
 # ---------------------------------------------------------------------------
 # SaplingNote dataclass
 # ---------------------------------------------------------------------------
+
 
 class TestSaplingNote:
     def test_create_with_all_fields(self):
@@ -90,10 +92,12 @@ class TestSaplingNote:
 # SaplingPaymentAddress — import requires stubbing fluxwallet_sapling
 # ---------------------------------------------------------------------------
 
+
 class TestSaplingPaymentAddress:
-    """SaplingPaymentAddress lives in keys.py which has a top-level
-    ``import fluxwallet_sapling``.  We stub that module so the import
-    succeeds even without the Rust extension."""
+    """SaplingPaymentAddress lives in keys.py which has a top-level ``import fluxwallet_sapling``.
+
+    We stub that module so the import succeeds even without the Rust extension.
+    """
 
     @pytest.fixture(autouse=True)
     def _stub_rust_module(self):
@@ -103,9 +107,7 @@ class TestSaplingPaymentAddress:
         sys.modules["fluxwallet_sapling"] = fake
 
         # Force re-import so keys.py picks up the stub
-        mods_to_clear = [
-            k for k in sys.modules if k.startswith("fluxwallet.sapling.keys")
-        ]
+        mods_to_clear = [k for k in sys.modules if k.startswith("fluxwallet.sapling.keys")]
         saved = {k: sys.modules.pop(k) for k in mods_to_clear}
 
         yield
@@ -119,7 +121,7 @@ class TestSaplingPaymentAddress:
             sys.modules.pop("fluxwallet_sapling", None)
 
     def test_to_bytes_returns_input(self):
-        from fluxwallet.sapling.keys import SaplingPaymentAddress
+        from fluxwallet.sapling.keys import SaplingPaymentAddress  # noqa: PLC0415
 
         raw = b"\x00" * 43
         addr = SaplingPaymentAddress(raw)
@@ -127,14 +129,14 @@ class TestSaplingPaymentAddress:
         assert isinstance(addr.to_bytes(), bytes)
 
     def test_to_bytes_preserves_content(self):
-        from fluxwallet.sapling.keys import SaplingPaymentAddress
+        from fluxwallet.sapling.keys import SaplingPaymentAddress  # noqa: PLC0415
 
         raw = bytes(range(43))
         addr = SaplingPaymentAddress(raw)
         assert addr.to_bytes() == raw
 
     def test_repr(self):
-        from fluxwallet.sapling.keys import SaplingPaymentAddress
+        from fluxwallet.sapling.keys import SaplingPaymentAddress  # noqa: PLC0415
 
         addr = SaplingPaymentAddress(b"\xab\xcd" * 22)
         r = repr(addr)
@@ -145,9 +147,10 @@ class TestSaplingPaymentAddress:
 # Balance calculation (logic extracted from ShieldedWallet.balance)
 # ---------------------------------------------------------------------------
 
+
 class TestBalanceCalculation:
-    """The balance/unspent logic is simple list comprehension — test it
-    directly on plain SaplingNote lists without constructing a ShieldedWallet."""
+    """The balance/unspent logic is simple list comprehension — test it directly on plain SaplingNote lists without
+    constructing a ShieldedWallet."""
 
     @staticmethod
     def _balance(notes: list[SaplingNote]) -> int:
@@ -185,11 +188,10 @@ class TestBalanceCalculation:
 # Coin selection — largest-first (logic from ShieldedWallet._select_notes)
 # ---------------------------------------------------------------------------
 
+
 def _select_notes(notes: list[SaplingNote], amount_needed: int) -> list[SaplingNote]:
     """Replica of ShieldedWallet._select_notes for testing without Rust."""
-    available = sorted(
-        [n for n in notes if not n.spent], key=lambda n: n.value, reverse=True
-    )
+    available = sorted([n for n in notes if not n.spent], key=lambda n: n.value, reverse=True)
     selected: list[SaplingNote] = []
     total = 0
     for note in available:
@@ -197,9 +199,7 @@ def _select_notes(notes: list[SaplingNote], amount_needed: int) -> list[SaplingN
         total += note.value
         if total >= amount_needed:
             return selected
-    raise ValueError(
-        f"Insufficient shielded balance: need {amount_needed}, have {total}"
-    )
+    raise ValueError(f"Insufficient shielded balance: need {amount_needed}, have {total}")
 
 
 class TestCoinSelection:
@@ -261,15 +261,18 @@ class TestCoinSelection:
 # but ScanResult itself is a plain frozen dataclass — test if importable)
 # ---------------------------------------------------------------------------
 
+
 class TestScanResult:
     """ScanResult is defined in scanner.py which imports httpx at module level.
-    httpx should be installed as a project dependency, so the import should
-    work.  If not, skip gracefully."""
+
+    httpx should be installed as a project dependency, so the import should work.  If not, skip gracefully.
+    """
 
     @pytest.fixture(autouse=True)
     def _import_scan_result(self):
         try:
-            from fluxwallet.sapling.scanner import ScanResult
+            from fluxwallet.sapling.scanner import ScanResult  # noqa: PLC0415
+
             self.ScanResult = ScanResult
             self.available = True
         except (ImportError, RuntimeError):
@@ -296,7 +299,7 @@ class TestScanResult:
     def test_immutable(self):
         if not self.available:
             pytest.skip("ScanResult not importable without dependencies")
-        from dataclasses import FrozenInstanceError
+        from dataclasses import FrozenInstanceError  # noqa: PLC0415
 
         result = self.ScanResult(notes=[], chain_height=1, commitments=[])
         with pytest.raises(FrozenInstanceError):

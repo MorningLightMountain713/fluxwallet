@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from fluxwallet.sapling import fluxwallet_sapling, require_sapling
-from fluxwallet.services.models import SaplingCommitment
+
+if TYPE_CHECKING:
+    from fluxwallet.services.models import SaplingCommitment
 
 
 class SaplingTree:
     """Local Sapling commitment Merkle tree.
 
-    Wraps the Rust tree operations for building witnesses
-    needed to create shielded transactions.
+    Wraps the Rust tree operations for building witnesses needed to create shielded transactions.
     """
 
     def __init__(self, tree_bytes: bytes | None = None) -> None:

@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""
-Flux Wallet Demo — create wallets, generate t1 and t3 addresses.
+"""Flux Wallet Demo — create wallets, generate t1 and t3 addresses.
 
 Usage:
     uv run python examples/wallet_demo.py
 """
 
 import asyncio
-import os
-import sys
 
 from fluxwallet.keys import HDKey, create_multisig_address
+from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.wallet import Wallet
 from fluxwallet.wallets import wallet_delete_if_exists
 
@@ -30,13 +28,13 @@ async def demo_single_sig():
 
     # Generate receiving addresses
     print("Receiving addresses:")
-    for i in range(3):
+    for _i in range(3):
         key = await w.new_key()
         print(f"  {key.path:30s} {key.address}")
 
     # Generate change address
     change = await w.new_key(change=1)
-    print(f"\nChange address:")
+    print("\nChange address:")
     print(f"  {change.path:30s} {change.address}")
     print()
 
@@ -46,8 +44,6 @@ async def demo_from_mnemonic():
     print("=" * 60)
     print("WALLET FROM MNEMONIC")
     print("=" * 60)
-
-    from fluxwallet.mnemonic import Mnemonic
 
     # Generate a new mnemonic
     m = Mnemonic()
@@ -82,9 +78,7 @@ async def demo_multisig_address():
     assert k2.public_byte is not None, "Key 2 must have public bytes"
 
     # Create a 2-of-2 multisig address
-    address, redeem_script = create_multisig_address(
-        [k1.public_byte, k2.public_byte], n_required=2, network="flux"
-    )
+    address, redeem_script = create_multisig_address([k1.public_byte, k2.public_byte], n_required=2, network="flux")
 
     print(f"2-of-2 Multisig Address: {address}")
     print(f"Redeem Script: {redeem_script.hex()}")
@@ -92,9 +86,7 @@ async def demo_multisig_address():
     print()
 
     # Also show 1-of-2 (assertions above already narrowed public_byte to bytes)
-    address_1of2, _ = create_multisig_address(
-        [k1.public_byte, k2.public_byte], n_required=1, network="flux"
-    )
+    address_1of2, _ = create_multisig_address([k1.public_byte, k2.public_byte], n_required=1, network="flux")
     print(f"1-of-2 Multisig Address: {address_1of2}")
     print()
 

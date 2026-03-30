@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Check wallet balance and list UTXOs.
+"""Check wallet balance and list UTXOs.
 
 Usage:
     uv run python examples/wallet_balance.py <wallet_name>

@@ -145,9 +145,7 @@ class Script:
 
 class P2PKHScript(Script):
     def __init__(self, pubkey_hash: bytes) -> None:
-        self._script = self.encode(
-            [OP_DUP, OP_HASH160, pubkey_hash, OP_EQUALVERIFY, OP_CHECKSIG]
-        )
+        self._script = self.encode([OP_DUP, OP_HASH160, pubkey_hash, OP_EQUALVERIFY, OP_CHECKSIG])
 
 
 class P2SHScript(Script):
@@ -176,11 +174,7 @@ class TxIn:
     nSequence: int
 
     def __bytes__(self) -> bytes:
-        return (
-            bytes(self.prevout)
-            + bytes(self.scriptSig)
-            + struct.pack("<I", self.nSequence)
-        )
+        return bytes(self.prevout) + bytes(self.scriptSig) + struct.pack("<I", self.nSequence)
 
 
 @dataclass
@@ -215,15 +209,9 @@ class SaplingTx:
         else:
             raise Exception(f"Version: {version} not supported for SaplingTx")
 
-        if (
-            version == OVERWINTER_TX_VERSION
-            and self.nVersionGroupId != OVERWINTER_VERSION_GROUP_ID
-        ):
+        if version == OVERWINTER_TX_VERSION and self.nVersionGroupId != OVERWINTER_VERSION_GROUP_ID:
             raise ValueError("Version group ID mismatch for Overwinter")
-        if (
-            version == SAPLING_TX_VERSION
-            and self.nVersionGroupId != SAPLING_VERSION_GROUP_ID
-        ):
+        if version == SAPLING_TX_VERSION and self.nVersionGroupId != SAPLING_VERSION_GROUP_ID:
             raise ValueError("Version group ID mismatch for Sapling")
 
         self.vin = list(vin) if vin else []
@@ -231,21 +219,15 @@ class SaplingTx:
 
         self.nLockTime = nLockTime
         if not (0 <= nExpiryHeight < TX_EXPIRY_HEIGHT_THRESHOLD):
-            raise ValueError(
-                f"nExpiryHeight {nExpiryHeight} out of range [0, {TX_EXPIRY_HEIGHT_THRESHOLD})"
-            )
+            raise ValueError(f"nExpiryHeight {nExpiryHeight} out of range [0, {TX_EXPIRY_HEIGHT_THRESHOLD})")
         self.nExpiryHeight = nExpiryHeight
         self.valueBalance = 0
         if self.nVersion >= SAPLING_TX_VERSION:
             if not (-MAX_MONEY <= valuebalance <= MAX_MONEY):
-                raise ValueError(
-                    f"valueBalance {valuebalance} out of range [-{MAX_MONEY}, {MAX_MONEY}]"
-                )
+                raise ValueError(f"valueBalance {valuebalance} out of range [-{MAX_MONEY}, {MAX_MONEY}]")
             self.valueBalance = valuebalance
 
-        self.vShieldedSpends: list[_ShieldedSpend] = (
-            list(shielded_spends) if shielded_spends else []
-        )
+        self.vShieldedSpends: list[_ShieldedSpend] = list(shielded_spends) if shielded_spends else []
         self.vShieldedOutputs = list(shielded_outputs) if shielded_outputs else []
 
         self.vJoinSplit: list[bytes] = []
@@ -304,9 +286,7 @@ class SaplingTx:
                 ret += self.joinSplitPubKey
                 ret += self.joinSplitSig
 
-        if isSaplingV4 and not (
-            len(self.vShieldedSpends) == 0 and len(self.vShieldedOutputs) == 0
-        ):
+        if isSaplingV4 and not (len(self.vShieldedSpends) == 0 and len(self.vShieldedOutputs) == 0):
             ret += self.bindingSig
 
         return ret

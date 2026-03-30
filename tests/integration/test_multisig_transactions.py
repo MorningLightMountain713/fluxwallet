@@ -1,9 +1,8 @@
 """Tests for wallet-level multisig creation and key management.
 
-The existing test_multisig.py covers low-level address generation
-(create_multisig_address, redeemscript structure, etc.). These tests
-focus on creating multisig wallets through the Wallet API and verifying
-the resulting wallet properties.
+The existing test_multisig.py covers low-level address generation (create_multisig_address, redeemscript structure,
+etc.). These tests focus on creating multisig wallets through the Wallet API and verifying the resulting wallet
+properties.
 """
 
 import pytest
@@ -11,17 +10,10 @@ import pytest_asyncio
 
 from fluxwallet.keys import HDKey, Mnemonic
 from fluxwallet.wallet import Wallet, WalletError
-from fluxwallet.wallet_store import WalletStore
-import fluxwallet.wallet.core as _wmod
 
-MNEMONIC_1 = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
-MNEMONIC_2 = (
-    "zoo zoo zoo zoo zoo zoo "
-    "zoo zoo zoo zoo zoo wrong"
-)
+MNEMONIC_1 = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+MNEMONIC_2 = "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong"
+
 
 def _hdkey_from_mnemonic(mnemonic: str) -> HDKey:
     """Derive an HDKey master from a mnemonic."""
@@ -36,14 +28,13 @@ async def multisig_wallet(fresh_store):
     k2 = _hdkey_from_mnemonic(MNEMONIC_2)
 
     # cosigner 0 keeps private key; cosigner 1 is public-only
-    ms = await Wallet.from_multisig(
+    return await Wallet.from_multisig(
         "ms_test",
         [k1, k2.public_master_multisig()],
         sigs_required=2,
         network="flux",
         cosigner_id=0,
     )
-    return ms
 
 
 @pytest.mark.asyncio
@@ -58,9 +49,7 @@ async def test_multisig_address_prefix(multisig_wallet):
     """Derived multisig addresses are P2SH and start with 't3'."""
     ms = multisig_wallet
     key = await ms.new_key()
-    assert key.address.startswith("t3"), (
-        f"Expected P2SH address starting with 't3', got {key.address!r}"
-    )
+    assert key.address.startswith("t3"), f"Expected P2SH address starting with 't3', got {key.address!r}"
 
 
 @pytest.mark.asyncio

@@ -4,13 +4,8 @@ import pytest
 
 from fluxwallet.encoding import double_sha256
 from fluxwallet.wallet import Wallet
-from fluxwallet.wallet_store import WalletStore
-import fluxwallet.wallet.core as _wmod
 
-KNOWN_MNEMONIC = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
+KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 
 async def _make_wallet_with_utxos():
@@ -20,10 +15,7 @@ async def _make_wallet_with_utxos():
         await w.new_key()
     await w.new_key_change()
 
-    keys = [
-        k for k in await w.keys_address_payment()
-        if k.key_type not in ("sapling", "sapling_address")
-    ]
+    keys = [k for k in await w.keys_address_payment() if k.key_type not in ("sapling", "sapling_address")]
     addr1 = keys[0].address
     addr2 = keys[1].address
 
@@ -67,8 +59,8 @@ async def test_send_returns_wallet_transaction_with_tx(fresh_store):
 async def test_wallet_transaction_txid_is_64_hex(fresh_store):
     """Computed txid from raw_hex should be a 64-character hex string.
 
-    Offline sends don't populate .tx.txid, so we derive it from the raw bytes
-    the same way the network would (double-SHA256, reversed).
+    Offline sends don't populate .tx.txid, so we derive it from the raw bytes the same way the network would (double-
+    SHA256, reversed).
     """
     w = await _make_wallet_with_utxos()
     dest_addr = await _make_dest_address()
@@ -123,8 +115,7 @@ async def test_wallet_transaction_fee_positive(fresh_store):
 async def test_wallet_transactions_includes_sent_tx(fresh_store):
     """After send + store, w.transactions() should include the new transaction.
 
-    Offline sends leave .tx.txid empty, so we compute it from raw bytes
-    and set it before storing.
+    Offline sends leave .tx.txid empty, so we compute it from raw bytes and set it before storing.
     """
     w = await _make_wallet_with_utxos()
     dest_addr = await _make_dest_address()

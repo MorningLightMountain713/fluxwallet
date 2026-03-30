@@ -1,8 +1,7 @@
-"""
-Secure memory management using libsodium with bytearray+mlock fallback.
+"""Secure memory management using libsodium with bytearray+mlock fallback.
 
-All private keys, mnemonics, passwords, and seeds should use SecureBuffer
-or bytearray + secure_wipe() instead of immutable bytes/str/int.
+All private keys, mnemonics, passwords, and seeds should use SecureBuffer or bytearray + secure_wipe() instead of
+immutable bytes/str/int.
 """
 
 from __future__ import annotations
@@ -104,7 +103,10 @@ _sodium_state = _SodiumState()
 
 
 def sodium_init() -> bool:
-    """Initialize libsodium. Idempotent. Returns True if available."""
+    """Initialize libsodium.
+
+    Idempotent. Returns True if available.
+    """
     return _sodium_state.init()
 
 
@@ -112,7 +114,7 @@ def disable_core_dumps() -> bool:
     """Prevent core dumps that could expose key material in memory."""
     if _SYSTEM in ("Darwin", "Linux"):
         try:
-            import resource
+            import resource  # noqa: PLC0415
 
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
             return True
@@ -276,8 +278,7 @@ def _munlock_bytearray(buf: bytearray) -> bool:
 
 
 class SecureBuffer:
-    """
-    Secure memory buffer for cryptographic key material.
+    """Secure memory buffer for cryptographic key material.
 
     With libsodium: sodium_malloc (mlock'd, guard pages, canary, mprotect).
     Without: bytearray with best-effort mlock and explicit zeroing.
@@ -312,10 +313,7 @@ class SecureBuffer:
         if self._closed:
             raise RuntimeError("SecureBuffer is closed")
         if offset + len(data) > self._size:
-            raise ValueError(
-                f"Data ({len(data)} bytes at offset {offset}) exceeds "
-                f"buffer size ({self._size} bytes)"
-            )
+            raise ValueError(f"Data ({len(data)} bytes at offset {offset}) exceeds buffer size ({self._size} bytes)")
         if self._using_sodium and self._ptr is not None:
             secure_mprotect_readwrite(self._ptr)
             ptr_val = self._ptr.value
@@ -342,9 +340,7 @@ class SecureBuffer:
             return bytes(self._bytearray[offset : offset + size])
         return b"\x00" * size
 
-    def read_into(
-        self, dest: bytearray, offset: int = 0, size: int | None = None
-    ) -> None:
+    def read_into(self, dest: bytearray, offset: int = 0, size: int | None = None) -> None:
         """Read into a mutable bytearray — avoids immutable bytes intermediate."""
         if self._closed:
             raise RuntimeError("SecureBuffer is closed")
@@ -433,7 +429,7 @@ def wipe_all_buffers() -> None:
 
 
 def _setup_signal_handlers() -> None:
-    import signal
+    import signal  # noqa: PLC0415
 
     def _cleanup_handler(signum: int, frame: FrameType | None) -> None:
         wipe_all_buffers()

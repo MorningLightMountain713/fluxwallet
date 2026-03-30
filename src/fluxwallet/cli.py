@@ -1,5 +1,4 @@
-"""
-fluxwallet CLI — command-line interface for the Flux wallet library.
+"""Fluxwallet CLI — command-line interface for the Flux wallet library.
 
 Usage:
     fluxwallet wallet list
@@ -17,22 +16,18 @@ import io
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from pathlib import Path
-from typing import Annotated, TypeVar
+from typing import TYPE_CHECKING, Annotated
 
 import qrcode
 import typer
-from typer import rich_utils
-
-rich_utils.STYLE_HELPTEXT = ""  # type: ignore[assignment]
-
 from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Confirm
 from rich.table import Table
+from typer import rich_utils
 
 from fluxwallet.config import DEFAULT_WALLET_FILE
 from fluxwallet.encoding import bech32_decode
-from fluxwallet.keys import HDKey
 from fluxwallet.sapling import SHIELDED_AVAILABLE
 from fluxwallet.services import Service
 from fluxwallet.services.core import ServiceError
@@ -43,6 +38,11 @@ from fluxwallet.wallet.core import AUTH_ONLY_NETWORKS
 from fluxwallet.wallet_file import change_password as _change_wallet_password
 from fluxwallet.wallet_file import is_wallet_file
 
+if TYPE_CHECKING:
+    from fluxwallet.keys import HDKey
+
+rich_utils.STYLE_HELPTEXT = ""  # type: ignore[assignment]
+
 console = Console()
 
 # ---------------------------------------------------------------------------
@@ -50,10 +50,7 @@ console = Console()
 # ---------------------------------------------------------------------------
 
 
-_F = TypeVar("_F", bound=Callable[..., Awaitable[object]])
-
-
-def async_command(f: _F) -> _F:
+def async_command[F: Callable[..., Awaitable[object]]](f: F) -> F:
     """Wrap an async function for use as a typer command."""
 
     @wraps(f)
@@ -118,7 +115,10 @@ def _handle_error(e: Exception) -> None:
 
 
 def _confirm(message: str) -> None:
-    """Rich-styled confirmation prompt. Aborts on 'no'."""
+    """Rich-styled confirmation prompt.
+
+    Aborts on 'no'.
+    """
     console.print(Panel(message, border_style="yellow"))
     if not Confirm.ask("[bold]Continue?[/bold]", console=console, default=False):
         raise typer.Abort()
@@ -197,9 +197,7 @@ _cli = _CLIState()
 
 
 def _global_options(
-    key_file: Annotated[
-        str | None, typer.Option("--key-file", help="Path to encryption key file")
-    ] = None,
+    key_file: Annotated[str | None, typer.Option("--key-file", help="Path to encryption key file")] = None,
 ) -> None:
     _cli.key_file = key_file
     Wallet.configure(key_file=key_file)
@@ -220,8 +218,6 @@ multisig_app = typer.Typer(help="2-of-2 multisig co-signing.", no_args_is_help=T
 db_app = typer.Typer(help="Database operations.", no_args_is_help=True)
 
 
-
-
 # Registration order controls display order in --help.
 app.add_typer(wallet_app, name="wallet")
 app.add_typer(address_app, name="address")
@@ -240,9 +236,7 @@ app.add_typer(_mnemonic_app, name="mnemonic")
 @_network_app.callback(invoke_without_command=True)
 @async_command
 async def network_info(
-    network: Annotated[
-        str, typer.Option("--network", "-n", help="Network name")
-    ] = "flux",
+    network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
 ) -> None:
     """Show blockchain network status."""
     try:
@@ -266,9 +260,7 @@ async def network_info(
 
 @_mnemonic_app.callback(invoke_without_command=True)
 def mnemonic_generate(
-    words: Annotated[
-        int, typer.Option("--words", "-w", help="Number of words (12 or 24)")
-    ] = 24,
+    words: Annotated[int, typer.Option("--words", "-w", help="Number of words (12 or 24)")] = 24,
 ) -> None:
     """Generate a new mnemonic seed phrase."""
     from fluxwallet.mnemonic import Mnemonic
@@ -330,9 +322,7 @@ async def wallet_list() -> None:
 @async_command
 async def wallet_create(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    network: Annotated[
-        str, typer.Option("--network", "-n", help="Network name")
-    ] = "flux",
+    network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
 ) -> None:
     """Create a new wallet from a generated mnemonic."""
     from fluxwallet.mnemonic import Mnemonic
@@ -366,9 +356,7 @@ async def wallet_create(
 @async_command
 async def wallet_restore(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    network: Annotated[
-        str, typer.Option("--network", "-n", help="Network name")
-    ] = "flux",
+    network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
 ) -> None:
     """Restore a wallet from a mnemonic seed phrase."""
     try:
@@ -415,7 +403,7 @@ async def wallet_info(
             try:
                 z_addr = await w.z_address()
                 max_addr = console.width - 17
-                display = z_addr if len(z_addr) <= max_addr else z_addr[:max_addr - 1] + "…"
+                display = z_addr if len(z_addr) <= max_addr else z_addr[: max_addr - 1] + "…"
                 z_addr_line = f"\n[bold]z-receive:[/bold] {display}"
             except WalletError:
                 pass
@@ -481,7 +469,12 @@ async def wallet_find(
     """Find which wallet owns an address."""
     w = await Wallet.find_by_address(address)
     if w:
-        console.print(Panel(f"[bold]Wallet:[/bold] {w.name}\n[bold]ID:[/bold]     {w.wallet_id}", title="Address Found"))
+        console.print(
+            Panel(
+                f"[bold]Wallet:[/bold] {w.name}\n[bold]ID:[/bold]     {w.wallet_id}",
+                title="Address Found",
+            )
+        )
     else:
         console.print("Address not found in any wallet.")
 
@@ -490,9 +483,7 @@ async def wallet_find(
 @async_command
 async def wallet_delete(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    yes: Annotated[
-        bool, typer.Option("--yes", "-y", help="Skip confirmation")
-    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
 ) -> None:
     """Delete a wallet."""
     from fluxwallet.wallets import wallet_delete as _wallet_delete
@@ -564,12 +555,8 @@ async def wallet_scan(
 @async_command
 async def wallet_export(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    private: Annotated[
-        bool, typer.Option("--private", help="Export private key (WIF)")
-    ] = False,
-    account: Annotated[
-        int, typer.Option("--account", help="Account ID")
-    ] = 0,
+    private: Annotated[bool, typer.Option("--private", help="Export private key (WIF)")] = False,
+    account: Annotated[int, typer.Option("--account", help="Account ID")] = 0,
 ) -> None:
     """Export the master public key (xpub) or private key (WIF)."""
     try:
@@ -664,9 +651,7 @@ async def address_list(
                 label = "z-receive"
                 z_receive_n += 1
                 display_path = f"z/0/{z_receive_n - 1}"
-            table.add_row(
-                display_path, k.address or "", "yes" if k.used else "", label
-            )
+            table.add_row(display_path, k.address or "", "yes" if k.used else "", label)
             shown += 1
 
         console.print(table)
@@ -682,12 +667,8 @@ async def address_list(
 @async_command
 async def address_new(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    change: Annotated[
-        bool, typer.Option("--change", help="Generate change address")
-    ] = False,
-    shielded: Annotated[
-        bool, typer.Option("--shielded", "-z", help="Generate shielded z-address")
-    ] = False,
+    change: Annotated[bool, typer.Option("--change", help="Generate change address")] = False,
+    shielded: Annotated[bool, typer.Option("--shielded", "-z", help="Generate shielded z-address")] = False,
     qr: Annotated[bool, typer.Option("--qr", help="Display QR code")] = False,
 ) -> None:
     """Generate a new receiving address."""
@@ -743,8 +724,7 @@ async def address_identity(
         identity = derive_identity_key(master_key)
         console.print(
             Panel(
-                f"[bold]Wallet:[/bold] {w.name}\n"
-                f"[bold]FluxID:[/bold] {identity.address()}",
+                f"[bold]Wallet:[/bold] {w.name}\n[bold]FluxID:[/bold] {identity.address()}",
                 title="FluxID",
             )
         )
@@ -760,7 +740,8 @@ async def address_sign(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     message: Annotated[str, typer.Argument(help="Message to sign")],
     fluxid: Annotated[
-        bool, typer.Option("--fluxid", help="Sign with FluxID identity key (Bitcoin prefix)")
+        bool,
+        typer.Option("--fluxid", help="Sign with FluxID identity key (Bitcoin prefix)"),
     ] = False,
 ) -> None:
     """Sign a message with the wallet's private key."""
@@ -790,8 +771,7 @@ async def address_sign(
 
         console.print(
             Panel(
-                f"[bold]Address:[/bold]   {address}\n"
-                f"[bold]Signature:[/bold] {base64.b64encode(sig).decode()}",
+                f"[bold]Address:[/bold]   {address}\n[bold]Signature:[/bold] {base64.b64encode(sig).decode()}",
                 title="Message Signed",
             )
         )
@@ -867,7 +847,8 @@ async def tx_list(
 async def tx_utxos(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     shielded: Annotated[
-        bool, typer.Option("--shielded", "-z", help="Show shielded notes instead of transparent UTXOs")
+        bool,
+        typer.Option("--shielded", "-z", help="Show shielded notes instead of transparent UTXOs"),
     ] = False,
 ) -> None:
     """List unspent outputs (transparent UTXOs or shielded notes)."""
@@ -949,21 +930,18 @@ async def tx_update(
 async def tx_send(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     address: Annotated[str, typer.Argument(help="Destination address (t-address or z-address)")],
-    amount: Annotated[
-        str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")
-    ],
+    amount: Annotated[str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")],
     sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
     fee: Annotated[int | None, typer.Option("--fee", help="Fee in satoshis (auto if omitted)")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
     broadcast: Annotated[bool, typer.Option("--broadcast", "-b", help="Broadcast transaction")] = False,
     decode: Annotated[bool, typer.Option("--decode", "-d", help="Show decoded transaction")] = False,
-    memo: Annotated[str, typer.Option("--memo", help="Encrypted memo for shielded sends (max 512 bytes)")] = "",
-    relay: Annotated[
-        str, typer.Option("--relay", help="SSP relay server URL")
-    ] = "relay.sspwallet.io",
-    timeout: Annotated[
-        int, typer.Option("--timeout", help="SSP Key approval timeout in seconds")
-    ] = 300,
+    memo: Annotated[
+        str,
+        typer.Option("--memo", help="Encrypted memo for shielded sends (max 512 bytes)"),
+    ] = "",
+    relay: Annotated[str, typer.Option("--relay", help="SSP relay server URL")] = "relay.sspwallet.io",
+    timeout: Annotated[int, typer.Option("--timeout", help="SSP Key approval timeout in seconds")] = 300,
 ) -> None:
     """Create and sign a transaction, outputs raw hex by default."""
     is_shielded = address.startswith("za1")
@@ -971,21 +949,43 @@ async def tx_send(
     if is_shielded:
         _require_shielded()
         await _tx_send_shielded(
-            wallet, address, amount, sat=sat, fee=fee or 10000,
-            yes=yes, broadcast=broadcast, decode=decode, memo=memo,
+            wallet,
+            address,
+            amount,
+            sat=sat,
+            fee=fee or 10000,
+            yes=yes,
+            broadcast=broadcast,
+            decode=decode,
+            memo=memo,
         )
     else:
         await _tx_send_transparent(
-            wallet, address, amount, sat=sat, fee=fee,
-            yes=yes, broadcast=broadcast, decode=decode,
-            relay=relay, timeout=timeout,
+            wallet,
+            address,
+            amount,
+            sat=sat,
+            fee=fee,
+            yes=yes,
+            broadcast=broadcast,
+            decode=decode,
+            relay=relay,
+            timeout=timeout,
         )
 
 
 async def _tx_send_transparent(
-    wallet: str, address: str, amount: str, *,
-    sat: bool, fee: int | None, yes: bool,
-    broadcast: bool, decode: bool, relay: str, timeout: int,
+    wallet: str,
+    address: str,
+    amount: str,
+    *,
+    sat: bool,
+    fee: int | None,
+    yes: bool,
+    broadcast: bool,
+    decode: bool,
+    relay: str,
+    timeout: int,
 ) -> None:
     ssp = None
     try:
@@ -1030,9 +1030,16 @@ async def _tx_send_transparent(
 
 
 async def _tx_send_shielded(
-    wallet: str, address: str, amount: str, *,
-    sat: bool, fee: int, yes: bool,
-    broadcast: bool, decode: bool, memo: str,
+    wallet: str,
+    address: str,
+    amount: str,
+    *,
+    sat: bool,
+    fee: int,
+    yes: bool,
+    broadcast: bool,
+    decode: bool,
+    memo: str,
 ) -> None:
     from fluxwallet.sapling.keys import SaplingPaymentAddress
 
@@ -1110,9 +1117,7 @@ async def tx_sweep(
 async def tx_deshield(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     address: Annotated[str, typer.Argument(help="Destination t-address")],
-    amount: Annotated[
-        str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")
-    ],
+    amount: Annotated[str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")],
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
     sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
@@ -1158,9 +1163,7 @@ async def tx_deshield(
 @async_command
 async def tx_shield(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    amount: Annotated[
-        str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")
-    ],
+    amount: Annotated[str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")],
     fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 10000,
     sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
 ) -> None:
@@ -1232,22 +1235,16 @@ async def tx_broadcast(
 @multisig_app.command("pair")
 @async_command
 async def multisig_pair(
-    wallet: Annotated[
-        str | None, typer.Argument(help="Existing multisig wallet to re-pair")
-    ] = None,
+    wallet: Annotated[str | None, typer.Argument(help="Existing multisig wallet to re-pair")] = None,
     new: Annotated[
         str | None,
         typer.Option("--new", help="Create new multisig wallet with this name"),
     ] = None,
     restore: Annotated[
         bool,
-        typer.Option(
-            "--restore", "-r", help="Restore from existing mnemonic (prompted)"
-        ),
+        typer.Option("--restore", "-r", help="Restore from existing mnemonic (prompted)"),
     ] = False,
-    relay: Annotated[
-        str, typer.Option("--relay", help="Relay server URL")
-    ] = "relay.sspwallet.io",
+    relay: Annotated[str, typer.Option("--relay", help="Relay server URL")] = "relay.sspwallet.io",
 ) -> None:
     """Pair or re-pair a wallet with SSP Key."""
     from fluxwallet.mnemonic import Mnemonic
@@ -1255,9 +1252,7 @@ async def multisig_pair(
     from fluxwallet.wallets import wallet_exists
 
     if not wallet and not new:
-        console.print(
-            "[bold red]Error:[/bold red] Provide a wallet name to re-pair, or --new NAME to create one."
-        )
+        console.print("[bold red]Error:[/bold red] Provide a wallet name to re-pair, or --new NAME to create one.")
         raise typer.Exit(1)
 
     ssp = None
@@ -1285,17 +1280,11 @@ async def multisig_pair(
             name = new
         else:
             if wallet is None:
-                console.print(
-                    "[bold red]Error:[/bold red] Provide a wallet name to re-pair."
-                )
+                console.print("[bold red]Error:[/bold red] Provide a wallet name to re-pair.")
                 raise typer.Exit(1)
             w = await Wallet.open(wallet)
             if not w.multisig:
-                _handle_error(
-                    WalletError(
-                        f"'{wallet}' is not a multisig wallet. Use --new to create one."
-                    )
-                )
+                _handle_error(WalletError(f"'{wallet}' is not a multisig wallet. Use --new to create one."))
             ssp = await SSPWallet.repair(w, relay)
             is_repair = True
             name = wallet
@@ -1333,15 +1322,14 @@ async def multisig_pair(
             key = await ms_wallet.new_key()
             console.print(
                 Panel(
-                    f"[bold]Wallet:[/bold]  {ms_wallet.name}\n"
-                    f"[bold]Address:[/bold] {key.address}",
+                    f"[bold]Wallet:[/bold]  {ms_wallet.name}\n[bold]Address:[/bold] {key.address}",
                     title="Multisig Wallet Created",
                 )
             )
 
     except KeyboardInterrupt:
         console.print("\nPairing cancelled.")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
     except Exception as e:
         _handle_error(e)
     finally:
@@ -1433,10 +1421,7 @@ async def db_export_key() -> None:
         console.print("No wallet file found.")
         raise typer.Exit(1)
 
-    _confirm(
-        "This will display your master encryption key. "
-        "Anyone with this key can decrypt your wallet."
-    )
+    _confirm("This will display your master encryption key. Anyone with this key can decrypt your wallet.")
 
     password = typer.prompt("Wallet password", hide_input=True)
     try:
@@ -1471,9 +1456,7 @@ async def db_change_password() -> None:
 @db_app.command("migrate")
 @async_command
 async def db_migrate(
-    source: Annotated[
-        str, typer.Option("--from", help="Path to legacy SQLite database")
-    ],
+    source: Annotated[str, typer.Option("--from", help="Path to legacy SQLite database")],
     password: Annotated[
         str | None,
         typer.Option("--password", "-p", help="Password for new wallet file"),
@@ -1486,18 +1469,14 @@ async def db_migrate(
         _handle_error(Exception(f"Source file not found: {source}"))
 
     if not password:
-        password = typer.prompt(
-            "Choose a password for the new wallet file", hide_input=True
-        )
+        password = typer.prompt("Choose a password for the new wallet file", hide_input=True)
         confirm = typer.prompt("Confirm password", hide_input=True)
         if password != confirm:
             _handle_error(Exception("Passwords do not match"))
 
     wallet_path = str(DEFAULT_WALLET_FILE)
     if Path(wallet_path).exists():
-        _handle_error(
-            Exception(f"Wallet file already exists at {wallet_path}. Remove it first.")
-        )
+        _handle_error(Exception(f"Wallet file already exists at {wallet_path}. Remove it first."))
 
     store = migrate_sqlite_to_store(source)
     mk = store.save(password, path=wallet_path)
@@ -1514,8 +1493,4 @@ async def db_migrate(
     if stored:
         console.print("[green]Master key stored in OS keychain.[/green]")
     else:
-        console.print(
-            "[yellow]No keychain available — you'll need your password to unlock.[/yellow]"
-        )
-
-
+        console.print("[yellow]No keychain available — you'll need your password to unlock.[/yellow]")

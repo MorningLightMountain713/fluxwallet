@@ -1,10 +1,8 @@
-"""
-LMDB-backed cache store with AES-256-GCM encrypted values.
+"""LMDB-backed cache store with AES-256-GCM encrypted values.
 
-Replaces the SQLite-based db_cache.py. Values are encrypted so a compromised
-cache file doesn't leak transaction history, addresses, or balances. LMDB keys
-(txids, addresses, block heights) are plaintext for efficient lookup — this is
-public blockchain data already visible on-chain.
+Replaces the SQLite-based db_cache.py. Values are encrypted so a compromised cache file doesn't leak transaction
+history, addresses, or balances. LMDB keys (txids, addresses, block heights) are plaintext for efficient lookup — this
+is public blockchain data already visible on-chain.
 """
 
 from __future__ import annotations
@@ -12,7 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import struct
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import lmdb
 import msgpack
@@ -36,9 +34,7 @@ class CacheStore:
         map_size: int = _DEFAULT_MAP_SIZE,
     ) -> None:
         os.makedirs(path, mode=0o700, exist_ok=True)
-        self._env: lmdb.Environment = lmdb.open(
-            path, map_size=map_size, max_dbs=_MAX_DBS
-        )
+        self._env: lmdb.Environment = lmdb.open(path, map_size=map_size, max_dbs=_MAX_DBS)
         self._key: bytes | None = encryption_key
 
         self._db_transactions: lmdb._Database = self._env.open_db(b"transactions")
@@ -81,9 +77,7 @@ class CacheStore:
     def _tx_node_key(txid: bytes, index_n: int, is_input: bool) -> bytes:
         return txid + struct.pack(">HB", index_n, int(is_input))
 
-    def put_tx_node(
-        self, txid: bytes, index_n: int, is_input: bool, data: dict
-    ) -> None:
+    def put_tx_node(self, txid: bytes, index_n: int, is_input: bool, data: dict) -> None:
         key = self._tx_node_key(txid, index_n, is_input)
         with self._env.begin(write=True, db=self._db_tx_nodes) as txn:
             txn.put(key, self._encrypt(data))
@@ -116,7 +110,10 @@ class CacheStore:
         return results
 
     def delete_tx_nodes(self, txid: bytes) -> int:
-        """Delete all nodes for a transaction. Returns count deleted."""
+        """Delete all nodes for a transaction.
+
+        Returns count deleted.
+        """
         prefix = txid
         count = 0
         with self._env.begin(write=True, db=self._db_tx_nodes) as txn:
@@ -170,9 +167,7 @@ class CacheStore:
     def _var_key(name: str, network: str) -> bytes:
         return f"{network}:{name}".encode()
 
-    def put_var(
-        self, name: str, network: str, value: str, expires: datetime | None = None
-    ) -> None:
+    def put_var(self, name: str, network: str, value: str, expires: datetime | None = None) -> None:
         data = {"value": value}
         if expires:
             data["expires"] = expires.isoformat()
@@ -180,7 +175,10 @@ class CacheStore:
             txn.put(self._var_key(name, network), self._encrypt(data))
 
     def get_var(self, name: str, network: str) -> str | None:
-        """Get a variable value. Returns None if expired or missing."""
+        """Get a variable value.
+
+        Returns None if expired or missing.
+        """
         with self._env.begin(db=self._db_vars) as txn:
             raw = txn.get(self._var_key(name, network))
         if raw is None:
@@ -189,8 +187,8 @@ class CacheStore:
         if "expires" in data and data["expires"]:
             exp = datetime.fromisoformat(data["expires"])
             if exp.tzinfo is None:
-                exp = exp.replace(tzinfo=timezone.utc)
-            if exp < datetime.now(timezone.utc):
+                exp = exp.replace(tzinfo=UTC)
+            if exp < datetime.now(UTC):
                 return None
         return data.get("value")
 

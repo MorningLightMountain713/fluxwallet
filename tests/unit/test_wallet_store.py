@@ -2,19 +2,25 @@
 
 import os
 import secrets
-import shutil
-import tempfile
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from fluxwallet.wallet_store import (
-    WalletStore, StoredWallet, StoredKey, StoredTransaction,
-    StoredTxInput, StoredTxOutput, _validate_wallet_name,
-)
-from fluxwallet.wallet_file import save_wallet, load_wallet, change_password, is_wallet_file
 from fluxwallet.cache_store import CacheStore
 from fluxwallet.migrate import migrate_sqlite_to_store
 from fluxwallet.secure_mem import SecureBuffer, secure_wipe, sodium_init
+from fluxwallet.wallet_file import (
+    load_wallet,
+    save_wallet,
+)
+from fluxwallet.wallet_store import (
+    StoredKey,
+    StoredTransaction,
+    StoredTxOutput,
+    StoredWallet,
+    WalletStore,
+    _validate_wallet_name,
+)
 
 
 class TestWalletStore:
@@ -80,10 +86,15 @@ class TestWalletStore:
         wid = store.add_wallet(StoredWallet(id=0, name="w"))
         kid = store.add_key(StoredKey(id=0, wallet_id=wid, address="t1x"))
         for i in range(5):
-            store.add_transaction(StoredTransaction(
-                id=0, wallet_id=wid, txid=bytes([i]) * 32, confirmations=10,
-                outputs=[StoredTxOutput(output_n=0, key_id=kid, value=50000)],
-            ))
+            store.add_transaction(
+                StoredTransaction(
+                    id=0,
+                    wallet_id=wid,
+                    txid=bytes([i]) * 32,
+                    confirmations=10,
+                    outputs=[StoredTxOutput(output_n=0, key_id=kid, value=50000)],
+                )
+            )
         selected = store.select_utxos(wid, 40000)
         assert len(selected) == 1
         assert selected[0][1].value == 50000
@@ -92,13 +103,18 @@ class TestWalletStore:
         store = WalletStore()
         wid = store.add_wallet(StoredWallet(id=0, name="w"))
         kid = store.add_key(StoredKey(id=0, wallet_id=wid))
-        store.add_transaction(StoredTransaction(
-            id=0, wallet_id=wid, txid=b"\x01" * 32, confirmations=10,
-            outputs=[
-                StoredTxOutput(output_n=0, key_id=kid, value=50000),
-                StoredTxOutput(output_n=1, key_id=kid, value=60000),
-            ],
-        ))
+        store.add_transaction(
+            StoredTransaction(
+                id=0,
+                wallet_id=wid,
+                txid=b"\x01" * 32,
+                confirmations=10,
+                outputs=[
+                    StoredTxOutput(output_n=0, key_id=kid, value=50000),
+                    StoredTxOutput(output_n=1, key_id=kid, value=60000),
+                ],
+            )
+        )
         selected = store.select_utxos(wid, 40000)
         store.lock_utxos(selected)
         remaining = store.get_utxos(wid)
@@ -108,10 +124,15 @@ class TestWalletStore:
         store = WalletStore()
         wid = store.add_wallet(StoredWallet(id=0, name="w"))
         kid = store.add_key(StoredKey(id=0, wallet_id=wid))
-        tid = store.add_transaction(StoredTransaction(
-            id=0, wallet_id=wid, txid=b"\x01" * 32, confirmations=10,
-            outputs=[StoredTxOutput(output_n=0, key_id=kid, value=50000)],
-        ))
+        tid = store.add_transaction(
+            StoredTransaction(
+                id=0,
+                wallet_id=wid,
+                txid=b"\x01" * 32,
+                confirmations=10,
+                outputs=[StoredTxOutput(output_n=0, key_id=kid, value=50000)],
+            )
+        )
         store.mark_output_spent(tid, 0, b"\x02" * 32, 0)
         assert store.transactions[tid].outputs[0].spent is True
 
@@ -144,7 +165,7 @@ class TestWalletFilePersistence:
     def test_wrong_password_rejected(self, tmp_path):
         path = str(tmp_path / "test.fxwl")
         save_wallet(path, {"data": "secret"}, "correct")
-        with pytest.raises(Exception):
+        with pytest.raises(Exception):  # noqa: B017
             load_wallet(path, "wrong")
 
     def test_no_plaintext_leak(self, tmp_path):
@@ -180,18 +201,16 @@ class TestCacheStore:
         cache_path = str(tmp_path / "cache")
         with CacheStore(cache_path, encryption_key=key1) as cache:
             cache.put_transaction(b"\x01" * 32, {"test": True})
-        with CacheStore(cache_path, encryption_key=key2) as cache:
-            with pytest.raises(Exception):
-                cache.get_transaction(b"\x01" * 32)
+        with CacheStore(cache_path, encryption_key=key2) as cache, pytest.raises(Exception):  # noqa: B017
+            cache.get_transaction(b"\x01" * 32)
 
     def test_var_ttl_expiry(self, tmp_path):
-        from datetime import datetime, timezone, timedelta
         with CacheStore(str(tmp_path / "cache")) as cache:
-            past = datetime.now(timezone.utc) - timedelta(hours=1)
+            past = datetime.now(UTC) - timedelta(hours=1)
             cache.put_var("old", "flux", "expired", expires=past)
             assert cache.get_var("old", "flux") is None
 
-            future = datetime.now(timezone.utc) + timedelta(hours=1)
+            future = datetime.now(UTC) + timedelta(hours=1)
             cache.put_var("new", "flux", "valid", expires=future)
             assert cache.get_var("new", "flux") == "valid"
 

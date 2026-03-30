@@ -20,6 +20,7 @@ def _load_raw_block(name: str) -> bytes:
 # Block 250000
 # ---------------------------------------------------------------------------
 
+
 class TestBlock250000:
     @pytest.fixture()
     def raw(self) -> bytes:
@@ -78,15 +79,25 @@ class TestBlock250000:
 
     def test_as_dict_keys(self, block: Block):
         d = block.as_dict()
-        for key in ("block_hash", "height", "version", "prev_block",
-                     "merkle_root", "timestamp", "bits", "nonce",
-                     "tx_count", "transactions"):
+        for key in (
+            "block_hash",
+            "height",
+            "version",
+            "prev_block",
+            "merkle_root",
+            "timestamp",
+            "bits",
+            "nonce",
+            "tx_count",
+            "transactions",
+        ):
             assert key in d
 
 
 # ---------------------------------------------------------------------------
 # Block 330000
 # ---------------------------------------------------------------------------
+
 
 class TestBlock330000:
     @pytest.fixture()
@@ -118,6 +129,7 @@ class TestBlock330000:
 # parse_transactions flag
 # ---------------------------------------------------------------------------
 
+
 class TestParseTransactions:
     @pytest.fixture()
     def raw(self) -> bytes:
@@ -129,8 +141,8 @@ class TestParseTransactions:
         assert block.tx_count == 156
 
     def test_parse_transactions_dict(self, raw: bytes):
-        """parse_transactions_dict returns dicts without going through
-        FluxTransaction (which rejects pre-Overwinter version-1 txs)."""
+        """parse_transactions_dict returns dicts without going through FluxTransaction (which rejects pre-Overwinter
+        version-1 txs)."""
         block = Block.parse(raw, height=250000, parse_transactions=False)
         tx_dicts = block.parse_transactions_dict()
         assert len(tx_dicts) > 0
@@ -152,6 +164,7 @@ class TestParseTransactions:
 # ---------------------------------------------------------------------------
 # Serialization round-trip
 # ---------------------------------------------------------------------------
+
 
 class TestSerialize:
     def test_serialize_without_transactions_raises(self):
@@ -177,6 +190,7 @@ class TestSerialize:
 # ---------------------------------------------------------------------------
 # Block hash verification
 # ---------------------------------------------------------------------------
+
 
 class TestBlockHashVerification:
     def test_wrong_hash_raises(self):

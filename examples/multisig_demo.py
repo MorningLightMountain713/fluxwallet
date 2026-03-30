@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Multisig wallet demo — create 2-of-2 and 2-of-3 multisig wallets.
+"""Multisig wallet demo — create 2-of-2 and 2-of-3 multisig wallets.
 
 Usage:
     uv run python examples/multisig_demo.py
@@ -37,7 +36,7 @@ async def demo_2of2():
 
     print(f"Wallet:       {w.name}")
     print(f"Multisig:     {w.multisig}")
-    print(f"Sigs required: 2")
+    print("Sigs required: 2")
     print(f"Cosigners:    {len(w.cosigner)}")
     print(f"Address:      {key.address}")
     print(f"Starts with t3: {key.address.startswith('t3')}")
@@ -68,7 +67,7 @@ async def demo_2of3():
 
     print(f"Wallet:       {w.name}")
     print(f"Multisig:     {w.multisig}")
-    print(f"Sigs required: 2 of 3")
+    print("Sigs required: 2 of 3")
     print(f"Cosigners:    {len(w.cosigner)}")
     print(f"Address:      {key.address}")
     print()
@@ -123,7 +122,7 @@ async def demo_partial_sign():
     print(f"Partially signed tx: {raw[:60]}...")
     print(f"Raw hex length: {len(raw)} chars")
     print(f"Signatures:    {len(wt.tx.inputs[0].signatures)}")
-    print(f"Sigs required: 2")
+    print("Sigs required: 2")
     print()
     print("This transaction would be sent to a co-signer (e.g. SSP Key)")
     print("for the second signature before broadcast.")

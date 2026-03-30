@@ -20,7 +20,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import secrets
 from pathlib import Path
 
@@ -30,40 +29,37 @@ from fluxwallet.encoding import change_base, normalize_string, to_bytes
 
 
 class Mnemonic:
-    """
-    Class to convert, generate and parse Mnemonic sentences
+    """Class to convert, generate and parse Mnemonic sentences.
 
     Implementation of BIP0039 for Mnemonics passphrases
 
-    Took some parts from Pavol Rusnak Trezors implementation, see https://github.com/trezor/python-mnemonic
+    Took some parts from Pavol Rusnak Trezors implementation, see
+    https://github.com/trezor/python-mnemonic
     """
 
     def __init__(self, language: str = DEFAULT_LANGUAGE) -> None:
-        """
-        Init Mnemonic class and read wordlist of specified language
+        """Init Mnemonic class and read wordlist of specified language.
 
-        :param language: use specific wordlist, i.e. chinese, dutch (in development), english, french, italian, japanese or spanish. Leave empty for default 'english'
+        :param language: use specific wordlist, i.e. chinese, dutch (in development), english, french, italian, japanese
+            or spanish. Leave empty for default 'english'
         :type language: str
-
         """
         self._wordlist: list[str] = []
         self.change_language(language)
 
     @staticmethod
     def checksum(data: bytes | str) -> str:
-        """
-        Calculates checksum for given data key
+        """Calculates checksum for given data key.
 
         :param data: key string
         :type data: bytes, hexstring
-
         :return str: Checksum of key in bits
         """
         data = to_bytes(data)
         if len(data) % 4 > 0:
             raise ValueError(
-                "Data length in bits should be divisible by 32, but it is not (%d bytes = %d bits)."
-                % (len(data), len(data) * 8)
+                f"Data length in bits should be divisible by 32, but it is not "
+                f"({len(data)} bytes = {len(data) * 8} bits)."
             )
         key_hash = hashlib.sha256(data).digest()
         result = change_base(key_hash, 256, 2, 256)
@@ -96,8 +92,8 @@ class Mnemonic:
             self._wordlist = [w.strip() for w in stream.readlines()]
 
     def to_seed(self, words: str, password: str = "", validate: bool = True) -> bytes:
-        """
-        Use Mnemonic words and optionally a password to create a PBKDF2 seed (Password-Based Key Derivation Function 2)
+        """Use Mnemonic words and optionally a password to create a PBKDF2 seed (Password-Based Key Derivation Function
+        2)
 
         First use 'sanitize_mnemonic' to determine language and validate and check words
 
@@ -127,36 +123,32 @@ class Mnemonic:
         )
 
     def word(self, index: int) -> str:
-        """
-        Get word from wordlist
+        """Get word from wordlist.
 
         :param index: word index ID
         :type index: int
-
         :return str: A word from the dictionary
         """
         return self._wordlist[index]
 
     def wordlist(self) -> list[str]:
-        """
-        Get full selected wordlist. A wordlist is selected when initializing Mnemonic class
+        """Get full selected wordlist. A wordlist is selected when initializing Mnemonic class.
 
         :return list: Full list with 2048 words
         """
         return self._wordlist
 
     def generate(self, strength: int = 128, add_checksum: bool = True) -> str:
-        """
-        Generate a random Mnemonic key
+        """Generate a random Mnemonic key.
 
-        Uses cryptographically secure os.urandom() function to generate data. Then creates a Mnemonic sentence with
-        the 'to_mnemonic' method.
+        Uses cryptographically secure os.urandom() function to generate data. Then creates a Mnemonic sentence with the
+        'to_mnemonic' method.
 
-        :param strength: Key strength in number of bits as multiply of 32, default is 128 bits. It advised to specify 128 bits or more, i.e.: 128, 256, 512 or 1024
+        :param strength: Key strength in number of bits as multiply of 32, default is 128 bits. It advised to specify
+            128 bits or more, i.e.: 128, 256, 512 or 1024
         :type strength: int
         :param add_checksum: Included a checksum? Default is True
         :type add_checksum: bool
-
         :return str: Mnemonic passphrase consisting of a space seperated list of words
         """
         if strength % 32 > 0:
@@ -164,11 +156,8 @@ class Mnemonic:
         data = secrets.token_bytes(strength // 8)
         return self.to_mnemonic(data, add_checksum=add_checksum)
 
-    def to_mnemonic(
-        self, data: bytes | str, add_checksum: bool = True, check_on_curve: bool = True
-    ) -> str:
-        """
-        Convert key data entropy to Mnemonic sentence
+    def to_mnemonic(self, data: bytes | str, add_checksum: bool = True, check_on_curve: bool = True) -> str:
+        """Convert key data entropy to Mnemonic sentence.
 
         >>> Mnemonic().to_mnemonic('28acfc94465fd2f6774759d6897ec122')
         'chunk gun celery million wood kite tackle twenty story episode raccoon dutch'
@@ -177,7 +166,8 @@ class Mnemonic:
         :type data: bytes, hexstring
         :param add_checksum: Included a checksum? Default is True
         :type add_checksum: bool
-        :param check_on_curve: Check if data integer value is on secp256k1 curve. Should be enabled when not testing and working with crypto
+        :param check_on_curve: Check if data integer value is on secp256k1 curve. Should be enabled
+            when not testing and working with crypto
         :type check_on_curve: bool
 
         :return str: Mnemonic passphrase consisting of a space seperated list of words
@@ -185,9 +175,7 @@ class Mnemonic:
         data = to_bytes(data)
         data_int = int.from_bytes(data, "big")
         if check_on_curve and not 0 < data_int < secp256k1_n:
-            raise ValueError(
-                "Integer value of data should be in secp256k1 domain between 1 and secp256k1_n-1"
-            )
+            raise ValueError("Integer value of data should be in secp256k1 domain between 1 and secp256k1_n-1")
         wi: list[int]
         if add_checksum:
             binresult_raw = change_base(data_int, 10, 2, len(data) * 8)
@@ -200,9 +188,7 @@ class Mnemonic:
             else:
                 wi = [int(x) for x in str(wi_raw)]
         else:
-            wi_raw = change_base(
-                data_int, 10, 2048, len(data) // 1.375 + len(data) % 1.375 > 0
-            )
+            wi_raw = change_base(data_int, 10, 2048, len(data) // 1.375 + len(data) % 1.375 > 0)
             if isinstance(wi_raw, list):
                 wi = [int(x) for x in wi_raw]
             elif isinstance(wi_raw, int):
@@ -211,11 +197,8 @@ class Mnemonic:
                 wi = [int(x) for x in str(wi_raw)]
         return normalize_string(" ".join([self._wordlist[i] for i in wi]))
 
-    def to_entropy(
-        self, words: str | list[str], includes_checksum: bool = True
-    ) -> bytes:
-        """
-        Convert Mnemonic words back to key data entropy
+    def to_entropy(self, words: str | list[str], includes_checksum: bool = True) -> bytes:
+        """Convert Mnemonic words back to key data entropy.
 
         >>> Mnemonic().to_entropy('chunk gun celery million wood kite tackle twenty story episode raccoon dutch').hex()
         '28acfc94465fd2f6774759d6897ec122'
@@ -248,9 +231,7 @@ class Mnemonic:
         if includes_checksum:
             binresult_raw = change_base(ent_bytes, 256, 2, len(ent_bytes) * 4)
             binresult = str(binresult_raw)
-            ent_raw2 = change_base(
-                binresult[: -len(binresult) // 33], 2, 256, ent_length
-            )
+            ent_raw2 = change_base(binresult[: -len(binresult) // 33], 2, 256, ent_length)
             if isinstance(ent_raw2, int):
                 ent_bytes = ent_raw2.to_bytes(ent_length, "big")
             elif isinstance(ent_raw2, str):
@@ -269,8 +250,7 @@ class Mnemonic:
 
     @classmethod
     def detect_language(cls, words: str | list[str]) -> str:
-        """
-        Detect language of given phrase
+        """Detect language of given phrase.
 
         >>> Mnemonic().detect_language('chunk gun celery million wood kite tackle twenty story episode raccoon dutch')
         'english'
@@ -298,20 +278,16 @@ class Mnemonic:
                         wlcount[language] += 1
         detlang = max(wlcount.keys(), key=(lambda key: wlcount[key]))
         if not wlcount[detlang]:
-            raise ValueError(
-                f"Could not detect language of Mnemonic sentence {words_list}"
-            )
+            raise ValueError(f"Could not detect language of Mnemonic sentence {words_list}")
         return detlang
 
     def sanitize_mnemonic(self, words: str | list[str]) -> str:
-        """
-        Check and convert list of words to utf-8 encoding.
+        """Check and convert list of words to utf-8 encoding.
 
         Raises an error if unrecognised word is found
 
         :param words: List of space separated words
         :type words: str
-
         :return str: Sanitized list of words
         """
         if isinstance(words, list):
@@ -323,7 +299,5 @@ class Mnemonic:
             wordlist: list[str] = [w.strip() for w in f.readlines()]
             for word in words_list:
                 if word not in wordlist:
-                    raise ValueError(
-                        "Unrecognised word {} in mnemonic sentence".format(word.encode("utf8"))
-                    )
+                    raise ValueError("Unrecognised word {} in mnemonic sentence".format(word.encode("utf8")))
         return " ".join(words_list)

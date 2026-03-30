@@ -115,8 +115,7 @@ class ShieldedWallet:
     async def sync(self, up_to_height: int | None = None) -> int:
         """Scan for new notes from last scanned height.
 
-        If up_to_height is None, syncs to the explorer's chain tip.
-        Returns the count of new notes found.
+        If up_to_height is None, syncs to the explorer's chain tip. Returns the count of new notes found.
         """
         scan_result = await self._scanner.scan_range(
             self._last_scanned_height + 1,
@@ -154,9 +153,7 @@ class ShieldedWallet:
 
     def _select_notes(self, amount_needed: int) -> list[SaplingNote]:
         """Largest-first coin selection from unspent notes."""
-        available = sorted(
-            self.unspent_notes(), key=lambda n: n.value, reverse=True
-        )
+        available = sorted(self.unspent_notes(), key=lambda n: n.value, reverse=True)
         selected: list[SaplingNote] = []
         total = 0
         for note in available:
@@ -164,9 +161,7 @@ class ShieldedWallet:
             total += note.value
             if total >= amount_needed:
                 return selected
-        raise ValueError(
-            f"Insufficient shielded balance: need {amount_needed}, have {total}"
-        )
+        raise ValueError(f"Insufficient shielded balance: need {amount_needed}, have {total}")
 
     def _build_spend_dicts(
         self,
@@ -196,7 +191,10 @@ class ShieldedWallet:
         fee: int = 10000,
         change_address_hash: bytes | None = None,
     ) -> bytes:
-        """Create t->z shielding transaction. Returns raw tx bytes."""
+        """Create t->z shielding transaction.
+
+        Returns raw tx bytes.
+        """
         _ensure_params_loaded()
 
         default_addr = self._spending_key.default_address()
@@ -249,7 +247,10 @@ class ShieldedWallet:
         fee: int = 10000,
         memo: bytes = b"",
     ) -> bytes:
-        """Create z->z shielded transaction. Returns raw tx bytes."""
+        """Create z->z shielded transaction.
+
+        Returns raw tx bytes.
+        """
         _ensure_params_loaded()
 
         total_needed = value + fee
@@ -295,7 +296,10 @@ class ShieldedWallet:
         target_height: int,
         fee: int = 10000,
     ) -> bytes:
-        """Create z->t deshielding transaction. Returns raw tx bytes."""
+        """Create z->t deshielding transaction.
+
+        Returns raw tx bytes.
+        """
         _ensure_params_loaded()
 
         total_needed = value + fee

@@ -1,9 +1,7 @@
-"""
-SSP Relay client for 2-of-2 multisig coordination.
+"""SSP Relay client for 2-of-2 multisig coordination.
 
-Handles communication between fluxwallet (key #1) and SSP Key mobile app
-(key #2) via the SSP Relay server. Uses Socket.IO for real-time push
-events and httpx for action POSTs.
+Handles communication between fluxwallet (key #1) and SSP Key mobile app (key #2) via the SSP Relay server. Uses
+Socket.IO for real-time push events and httpx for action POSTs.
 """
 
 from __future__ import annotations
@@ -40,8 +38,8 @@ class RelayError(Exception):
 class SSPRelayClient:
     """Async client for the SSP Relay server.
 
-    Connects via Socket.IO to receive real-time events (txid, txrejected)
-    and uses HTTP POST for sending actions to SSP Key.
+    Connects via Socket.IO to receive real-time events (txid, txrejected) and uses HTTP POST for sending actions to SSP
+    Key.
     """
 
     def __init__(
@@ -105,9 +103,7 @@ class SSPRelayClient:
 
     # --- Auth ---
 
-    def _build_auth(
-        self, action: str, wk_identity: str, body: dict | None = None
-    ) -> dict:
+    def _build_auth(self, action: str, wk_identity: str, body: dict | None = None) -> dict:
         """Build authentication fields for a relay request.
 
         Matches the SSP relay auth protocol: signs a JSON payload containing
@@ -127,18 +123,14 @@ class SSPRelayClient:
         }
 
         if body is not None:
-            body_hash = hashlib.sha256(
-                json.dumps(body, separators=(",", ":")).encode()
-            ).hexdigest()
+            body_hash = hashlib.sha256(json.dumps(body, separators=(",", ":")).encode()).hexdigest()
             payload["data"] = body_hash
 
         message = json.dumps(payload, separators=(",", ":"))
 
         # Sign with Bitcoin message prefix (relay always uses BTC for identity)
         btc_prefix = b"\x18Bitcoin Signed Message:\n"
-        sig_bytes, _ = sign_message(
-            message, self.identity_key, message_prefix=btc_prefix
-        )
+        sig_bytes, _ = sign_message(message, self.identity_key, message_prefix=btc_prefix)
 
         auth = {
             "signature": base64.b64encode(sig_bytes).decode(),
@@ -187,18 +179,12 @@ class SSPRelayClient:
 
     @staticmethod
     def _is_valid_txid(txid: str) -> bool:
-        return (
-            isinstance(txid, str)
-            and len(txid) == 64
-            and all(c in "0123456789abcdefABCDEF" for c in txid)
-        )
+        return isinstance(txid, str) and len(txid) == 64 and all(c in "0123456789abcdefABCDEF" for c in txid)
 
     async def _on_txid(self, data: dict) -> None:
         payload = data.get("payload", "") if isinstance(data, dict) else ""
         if not self._is_valid_txid(payload):
-            _logger.warning(
-                "Ignoring txid event with invalid payload: %s", str(payload)[:32]
-            )
+            _logger.warning("Ignoring txid event with invalid payload: %s", str(payload)[:32])
             return
         _logger.info("Received txid: %s", payload[:16])
         self._txid_value = payload
@@ -212,9 +198,7 @@ class SSPRelayClient:
 
     async def _on_sync(self, data: dict) -> None:
         if not isinstance(data, dict):
-            _logger.warning(
-                "Ignoring sync event with invalid data type: %s", type(data)
-            )
+            _logger.warning("Ignoring sync event with invalid data type: %s", type(data))
             return
         _logger.info("Received sync data")
         self._sync_value = data
@@ -281,9 +265,7 @@ class SSPRelayClient:
             raise RelayError("Timeout waiting for SSP Key response")
 
         if self._txrejected_event.is_set():
-            raise RelayError(
-                f"Transaction rejected by SSP Key: {self._txrejected_value}"
-            )
+            raise RelayError(f"Transaction rejected by SSP Key: {self._txrejected_value}")
 
         assert self._txid_value is not None
         return self._txid_value
@@ -299,8 +281,8 @@ class SSPRelayClient:
 
         try:
             await asyncio.wait_for(self._sync_event.wait(), timeout=timeout)
-        except asyncio.TimeoutError:
-            raise RelayError("Timeout waiting for SSP Key pairing")
+        except TimeoutError:
+            raise RelayError("Timeout waiting for SSP Key pairing") from None
 
         assert self._sync_value is not None
         return self._sync_value

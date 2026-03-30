@@ -13,6 +13,7 @@ from fluxwallet.tpm_keyring import TPMKeyring
 # In-memory mock of _EsapiContext
 # ---------------------------------------------------------------------------
 
+
 class FakeEsapiContext:
     _store: dict[int, bytes] = {}
 
@@ -62,6 +63,7 @@ class FakeEsapiContext:
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture(autouse=True)
 def _clear_store():
     FakeEsapiContext._store.clear()
@@ -100,6 +102,7 @@ def tpm_keyring():
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
+
 
 def test_priority_no_device(_no_tpm_device):
     with pytest.raises(RuntimeError, match="No TPM"):

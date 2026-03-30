@@ -1,8 +1,7 @@
-"""
-In-memory wallet data store with encrypted flat-file persistence.
+"""In-memory wallet data store with encrypted flat-file persistence.
 
-Replaces SQLAlchemy ORM — all wallet data lives in memory as dataclasses,
-serialized to an encrypted msgpack file on disk.
+Replaces SQLAlchemy ORM — all wallet data lives in memory as dataclasses, serialized to an encrypted msgpack file on
+disk.
 """
 
 from __future__ import annotations
@@ -10,7 +9,7 @@ from __future__ import annotations
 import re
 import secrets
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timedelta
 
 from fluxwallet.secure_mem import secure_wipe
 from fluxwallet.wallet_file import load_wallet, save_wallet
@@ -89,7 +88,7 @@ class StoredTransaction:
     witness_type: str = "legacy"
     version: int = 1
     locktime: int = 0
-    date: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    date: datetime = field(default_factory=lambda: datetime.now(UTC))
     coinbase: bool = False
     expiry_height: int = 0
     confirmations: int = 0
@@ -383,7 +382,7 @@ def _tx_from_dict(d: dict[str, object]) -> StoredTransaction:
                 o_dict: dict[str, object] = {str(k): v for k, v in o_raw.items()}
                 outputs.append(_tx_output_from_dict(o_dict))
     date_raw = d.get("date")
-    date_val: datetime = datetime.now(timezone.utc)
+    date_val: datetime = datetime.now(UTC)
     if isinstance(date_raw, str):
         date_val = datetime.fromisoformat(date_raw)
     return StoredTransaction(
@@ -537,9 +536,7 @@ class WalletStore:
         password: str | bytearray | None = None,
         master_key: bytes | None = None,
     ) -> None:
-        data: dict[str, object] = load_wallet(
-            path, password=password, master_key=master_key
-        )
+        data: dict[str, object] = load_wallet(path, password=password, master_key=master_key)
         self._file_path = path
 
         version_raw = data.get("version")
@@ -583,12 +580,8 @@ class WalletStore:
 
         self._next_wallet_id = max((w.id for w in self.wallets.values()), default=0) + 1
         self._next_key_id = max((k.id for k in self.keys.values()), default=0) + 1
-        self._next_tx_id = (
-            max((t.id for t in self.transactions.values()), default=0) + 1
-        )
-        self._next_sapling_note_id = (
-            max((n.id for n in self.sapling_notes.values()), default=0) + 1
-        )
+        self._next_tx_id = max((t.id for t in self.transactions.values()), default=0) + 1
+        self._next_sapling_note_id = max((n.id for n in self.sapling_notes.values()), default=0) + 1
 
         self._rebuild_indexes()
         self._dirty = False
@@ -600,9 +593,7 @@ class WalletStore:
             "wallets": [_wallet_to_dict(w) for w in self.wallets.values()],
             "keys": [_key_to_dict(k) for k in self.keys.values()],
             "transactions": [_tx_to_dict(t) for t in self.transactions.values()],
-            "sapling_notes": [
-                _sapling_note_to_dict(n) for n in self.sapling_notes.values()
-            ],
+            "sapling_notes": [_sapling_note_to_dict(n) for n in self.sapling_notes.values()],
         }
 
     def save(self, password: str | bytearray, path: str | None = None) -> bytes:
@@ -659,9 +650,7 @@ class WalletStore:
         self._dirty = True
         return wallet.id
 
-    def get_wallet(
-        self, name: str | None = None, wallet_id: int | None = None
-    ) -> StoredWallet | None:
+    def get_wallet(self, name: str | None = None, wallet_id: int | None = None) -> StoredWallet | None:
         if wallet_id is not None:
             return self.wallets.get(wallet_id)
         if name is not None:
@@ -688,9 +677,7 @@ class WalletStore:
         for tid in tx_ids:
             self._remove_transaction(tid)
 
-        child_ids: list[int] = [
-            w.id for w in self.wallets.values() if w.parent_id == wallet_id
-        ]
+        child_ids: list[int] = [w.id for w in self.wallets.values() if w.parent_id == wallet_id]
         for cid in child_ids:
             self.delete_wallet(cid)
 
@@ -703,10 +690,7 @@ class WalletStore:
         wallet: StoredWallet | None = self.wallets.get(wallet_id)
         if not wallet:
             raise ValueError(f"Wallet {wallet_id} not found")
-        if (
-            new_name in self._wallets_by_name
-            and self._wallets_by_name[new_name] != wallet_id
-        ):
+        if new_name in self._wallets_by_name and self._wallets_by_name[new_name] != wallet_id:
             raise ValueError(f"Wallet '{new_name}' already exists")
 
         self._wallets_by_name.pop(wallet.name, None)
@@ -814,9 +798,7 @@ class WalletStore:
     ) -> list[StoredKey]:
         return [
             k
-            for k in self.get_keys(
-                wallet_id, account_id=account_id, change=change, used=False
-            )
+            for k in self.get_keys(wallet_id, account_id=account_id, change=change, used=False)
             if depth is None or k.depth == depth
         ]
 
@@ -904,7 +886,7 @@ class WalletStore:
         key_id: int | None = None,
     ) -> list[tuple[StoredTransaction, StoredTxOutput]]:
         """Get all unspent outputs for a wallet."""
-        now: datetime = datetime.now(timezone.utc)
+        now: datetime = datetime.now(UTC)
         result: list[tuple[StoredTransaction, StoredTxOutput]] = []
         for tx in self.get_transactions(wallet_id, min_confirmations=min_confirmations):
             for out in tx.outputs:
@@ -928,7 +910,10 @@ class WalletStore:
         max_utxos: int = 50,
         key_id: int | None = None,
     ) -> list[tuple[StoredTransaction, StoredTxOutput]]:
-        """Select UTXOs to cover amount. Randomized to prevent chain analysis fingerprinting."""
+        """Select UTXOs to cover amount.
+
+        Randomized to prevent chain analysis fingerprinting.
+        """
         utxos: list[tuple[StoredTransaction, StoredTxOutput]] = self.get_utxos(
             wallet_id, min_confirmations=min_confirmations, key_id=key_id
         )
@@ -961,20 +946,14 @@ class WalletStore:
 
         return selected
 
-    def lock_utxos(
-        self, utxos: list[tuple[StoredTransaction, StoredTxOutput]], minutes: int = 5
-    ) -> None:
+    def lock_utxos(self, utxos: list[tuple[StoredTransaction, StoredTxOutput]], minutes: int = 5) -> None:
         """Mark UTXOs as locked to prevent double-selection in concurrent sends."""
-        from datetime import timedelta
-
-        lock_until: datetime = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+        lock_until: datetime = datetime.now(UTC) + timedelta(minutes=minutes)
         for _, out in utxos:
             out.locked_until = lock_until
         self._dirty = True
 
-    def mark_output_spent(
-        self, tx_id: int, output_n: int, spending_txid: bytes, spending_index_n: int
-    ) -> None:
+    def mark_output_spent(self, tx_id: int, output_n: int, spending_txid: bytes, spending_index_n: int) -> None:
         tx: StoredTransaction | None = self.transactions.get(tx_id)
         if not tx:
             return
@@ -1033,4 +1012,3 @@ class WalletStore:
     @property
     def dirty(self) -> bool:
         return self._dirty
-

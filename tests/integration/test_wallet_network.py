@@ -1,7 +1,7 @@
 """Wallet-to-service-provider integration tests.
 
-Verify that Wallet methods correctly interact with the service layer.
-Uses utxo_add() to inject UTXOs directly and mocks Service for scan/update paths.
+Verify that Wallet methods correctly interact with the service layer. Uses utxo_add() to inject UTXOs directly and mocks
+Service for scan/update paths.
 """
 
 from unittest.mock import AsyncMock, patch
@@ -12,10 +12,7 @@ from fluxwallet.services import Service
 from fluxwallet.services.models import ProviderUtxo
 from fluxwallet.wallet import Wallet
 
-KNOWN_MNEMONIC = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
+KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 
 @pytest.mark.asyncio
@@ -147,7 +144,10 @@ async def test_utxos_update_with_mocked_service(fresh_store):
         return [u for u in [fake_utxo] if u.address in addresses]
 
     with patch.object(
-        Service, "getutxos_multi", new_callable=AsyncMock, side_effect=mock_getutxos_multi
+        Service,
+        "getutxos_multi",
+        new_callable=AsyncMock,
+        side_effect=mock_getutxos_multi,
     ):
         await w.utxos_update()
 

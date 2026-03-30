@@ -1,7 +1,8 @@
 import unittest
 
-from fluxwallet.keys import HDKey, create_multisig_address, BKeyError
-from fluxwallet.encoding import hash160
+from fluxwallet.encoding import hash160, pubkeyhash_to_addr_base58
+from fluxwallet.keys import BKeyError, HDKey, create_multisig_address
+from fluxwallet.networks import Network
 from fluxwallet.scripts import Script
 
 
@@ -9,12 +10,8 @@ class TestMultisigAddress(unittest.TestCase):
     """Test t3 (P2SH multisig) address generation for Flux."""
 
     # Well-known secp256k1 public keys (generator point and 2*G)
-    PK1 = bytes.fromhex(
-        "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-    )
-    PK2 = bytes.fromhex(
-        "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
-    )
+    PK1 = bytes.fromhex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+    PK2 = bytes.fromhex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")
 
     def test_multisig_address_starts_with_t3(self):
         addr, _ = create_multisig_address([self.PK1, self.PK2], 2)
@@ -47,13 +44,8 @@ class TestMultisigAddress(unittest.TestCase):
         addr, rs = create_multisig_address([self.PK1, self.PK2], 2)
         script_hash = hash160(rs)
         # Verify by re-encoding
-        from fluxwallet.encoding import pubkeyhash_to_addr_base58
-        from fluxwallet.networks import Network
-
         net = Network("flux")
-        expected_addr = pubkeyhash_to_addr_base58(
-            script_hash, prefix=net.prefix_address_p2sh
-        )
+        expected_addr = pubkeyhash_to_addr_base58(script_hash, prefix=net.prefix_address_p2sh)
         self.assertEqual(addr, expected_addr)
 
     def test_multisig_address_known_value(self):
@@ -80,9 +72,7 @@ class TestMultisigAddress(unittest.TestCase):
         k1 = HDKey(network="flux")
         k2 = HDKey(network="flux")
         assert k1.public_byte is not None and k2.public_byte is not None
-        addr, rs = create_multisig_address(
-            [k1.public_byte, k2.public_byte], 2, "flux"
-        )
+        addr, rs = create_multisig_address([k1.public_byte, k2.public_byte], 2, "flux")
         self.assertTrue(addr.startswith("t3"))
         self.assertEqual(len(addr), 35)
 
@@ -90,12 +80,8 @@ class TestMultisigAddress(unittest.TestCase):
 class TestMultisigRedeemscriptViaScript(unittest.TestCase):
     """Test that the Script class generates identical redeemscripts."""
 
-    PK1 = bytes.fromhex(
-        "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-    )
-    PK2 = bytes.fromhex(
-        "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
-    )
+    PK1 = bytes.fromhex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+    PK2 = bytes.fromhex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")
 
     def test_script_class_matches_manual(self):
         """Script class redeemscript should match create_multisig_address."""

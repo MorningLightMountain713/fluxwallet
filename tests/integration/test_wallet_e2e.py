@@ -2,14 +2,11 @@
 
 import pytest
 
+import fluxwallet.wallet.core as _wmod
 from fluxwallet.wallet import Wallet
 from fluxwallet.wallet_store import WalletStore
-import fluxwallet.wallet.core as _wmod
 
-KNOWN_MNEMONIC = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
+KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 
 @pytest.fixture(autouse=True)
@@ -32,9 +29,7 @@ async def test_wallet_create_and_generate_keys():
 
     assert len(keys) == 3
     for k in keys:
-        assert k.address.startswith("t1"), (
-            f"Expected flux p2pkh address starting with t1, got {k.address}"
-        )
+        assert k.address.startswith("t1"), f"Expected flux p2pkh address starting with t1, got {k.address}"
 
     addresses = [k.address for k in keys]
     assert len(set(addresses)) == 3

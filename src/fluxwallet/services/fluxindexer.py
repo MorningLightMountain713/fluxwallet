@@ -1,5 +1,4 @@
-"""
-Flux service provider using the flux-blockchain-explorer API (ClickHouse-backed).
+"""Flux service provider using the flux-blockchain-explorer API (ClickHouse-backed).
 
 Primary endpoint: the FluxIndexer REST API (v1).
 """
@@ -35,9 +34,7 @@ PROVIDERNAME = "fluxindexer"
 # Maximum batch size for transaction batch endpoint.
 _BATCH_SIZE = 100
 
-_BASE58_RE = re.compile(
-    r"^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{25,35}$"
-)
+_BASE58_RE = re.compile(r"^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{25,35}$")
 _TXID_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _MAX_MONEY = 440_000_000 * 100_000_000
 
@@ -145,9 +142,7 @@ class FluxIndexerClient:
         parsed = yarl.URL(self.base_url)
         # Private/dev deployments (e.g. squidward) may use plain HTTP on a LAN.
         if parsed.scheme not in ("http", "https"):
-            raise ValueError(
-                f"FluxIndexerClient requires HTTP(S), got: {self.base_url}"
-            )
+            raise ValueError(f"FluxIndexerClient requires HTTP(S), got: {self.base_url}")
         self.provider = PROVIDERNAME
         self.units = denominator
         self.timeout = timeout
@@ -177,9 +172,9 @@ class FluxIndexerClient:
             msg = str(e)
             with contextlib.suppress(Exception):
                 msg = e.response.text
-            raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}")
+            raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}") from e
         except httpx.RequestError as e:
-            raise ClientError(f"Request failed for {url}: {e}")
+            raise ClientError(f"Request failed for {url}: {e}") from e
 
     async def _post(self, path: str, data: dict[str, object]) -> Any:
         """POST request to the FluxIndexer API.
@@ -198,9 +193,9 @@ class FluxIndexerClient:
             msg = str(e)
             with contextlib.suppress(Exception):
                 msg = e.response.text
-            raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}")
+            raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}") from e
         except httpx.RequestError as e:
-            raise ClientError(f"Request failed for {url}: {e}")
+            raise ClientError(f"Request failed for {url}: {e}") from e
 
     # --- Blockchain queries ---
 
@@ -343,14 +338,10 @@ class FluxIndexerClient:
                     {"addresses": batch},
                 )
                 if not isinstance(raw, dict):
-                    raise ClientError(
-                        f"Unexpected batch UTXO response: {type(raw)}"
-                    )
+                    raise ClientError(f"Unexpected batch UTXO response: {type(raw)}")
                 raw_utxos = raw.get("utxos", [])
                 if not isinstance(raw_utxos, list):
-                    raise ClientError(
-                        f"Unexpected utxos field: {type(raw_utxos)}"
-                    )
+                    raise ClientError(f"Unexpected utxos field: {type(raw_utxos)}")
                 raw_height = raw.get("chain_height", 0)
                 chain_height = int(raw_height) if isinstance(raw_height, (int, str)) else 0
 
@@ -362,11 +353,7 @@ class FluxIndexerClient:
                         continue
                     sats = _int_val(u, "valueSat", 0)
                     block_height = _int_val(u, "blockHeight", 0)
-                    confirmations = (
-                        max(chain_height - block_height, 0)
-                        if chain_height and block_height
-                        else 0
-                    )
+                    confirmations = max(chain_height - block_height, 0) if chain_height and block_height else 0
                     utxos.append(
                         ProviderUtxo(
                             address=_str_val(u, "address"),
@@ -391,8 +378,7 @@ class FluxIndexerClient:
     async def gettransaction(self, txid: str) -> FluxTransaction:
         """Get a transaction by txid.
 
-        The explorer returns full transaction data in JSON with vin/vout.
-        Parses into a FluxTransaction object.
+        The explorer returns full transaction data in JSON with vin/vout. Parses into a FluxTransaction object.
 
         :param txid: Transaction ID
         :returns: Parsed FluxTransaction
@@ -410,9 +396,7 @@ class FluxIndexerClient:
             # Request with includeHex=true
             tx_hex_result = await self._get(f"/transactions/{txid}?includeHex=true")
             if isinstance(tx_hex_result, dict):
-                tx_hex_data: dict[str, object] = {
-                    str(k): v for k, v in tx_hex_result.items()
-                }
+                tx_hex_data: dict[str, object] = {str(k): v for k, v in tx_hex_result.items()}
                 if tx_hex_data.get("hex"):
                     raw_hex = _str_val(tx_hex_data, "hex")
                     # Merge any additional data
@@ -503,7 +487,7 @@ class FluxIndexerClient:
         address: str,
         after_tx_index: int = 0,
         limit: int = 0,
-    ) -> collections.abc.AsyncGenerator[list[FluxTransaction], None]:
+    ) -> collections.abc.AsyncGenerator[list[FluxTransaction]]:
         """Async generator yielding transaction batches for an address.
 
         Uses cursor-based pagination from the explorer API.
@@ -585,13 +569,11 @@ class FluxIndexerClient:
             if cursor_height is None or cursor_txid is None:
                 break
 
-    async def gettransactions_by_txids(
-        self, txids: list[str]
-    ) -> tuple[list[FluxTransaction], list[str]]:
+    async def gettransactions_by_txids(self, txids: list[str]) -> tuple[list[FluxTransaction], list[str]]:
         """Fetch multiple transactions using the batch endpoint.
 
-        Returns (successful_transactions, failed_txids) so callers can
-        retry or log failures without losing the successful results.
+        Returns (successful_transactions, failed_txids) so callers can retry or log failures without losing the
+        successful results.
         """
         if not txids:
             return [], []
@@ -663,14 +645,11 @@ class FluxIndexerClient:
 
     # --- Transaction parsing ---
 
-    def _parse_address_tx(
-        self, tx_data: dict[str, object], address: str
-    ) -> FluxTransaction:
+    def _parse_address_tx(self, tx_data: dict[str, object], address: str) -> FluxTransaction:
         """Parse a transaction from the address transactions endpoint.
 
-        The address transactions endpoint returns summary data (direction,
-        receivedValue, sentValue) without full vin/vout. We construct a
-        minimal FluxTransaction with the metadata available.
+        The address transactions endpoint returns summary data (direction, receivedValue, sentValue) without full
+        vin/vout. We construct a minimal FluxTransaction with the metadata available.
         """
         t = FluxTransaction(
             inputs=[],
@@ -685,9 +664,7 @@ class FluxIndexerClient:
         t.fee = int(Decimal(fees_raw))
         return t
 
-    def _build_transaction_from_explorer(
-        self, tx_data: dict[str, object]
-    ) -> FluxTransaction:
+    def _build_transaction_from_explorer(self, tx_data: dict[str, object]) -> FluxTransaction:
         """Build a FluxTransaction from explorer API decoded transaction data.
 
         :param tx_data: Decoded transaction dict from /api/v1/transactions/:txid
@@ -729,11 +706,7 @@ class FluxIndexerClient:
                     continue
                 script_pub_key = _to_dict(vout.get("scriptPubKey"))
                 addresses_raw = script_pub_key.get("addresses", [])
-                addr = (
-                    str(addresses_raw[0])
-                    if isinstance(addresses_raw, list) and addresses_raw
-                    else ""
-                )
+                addr = str(addresses_raw[0]) if isinstance(addresses_raw, list) and addresses_raw else ""
                 value_raw = _str_val(vout, "value", "0")
                 value = int(Decimal(value_raw) * self.units)
                 if value < 0 or value > _MAX_MONEY:
@@ -742,9 +715,7 @@ class FluxIndexerClient:
                 out = Output(
                     value=value,
                     address=str(addr),
-                    lock_script=bytes.fromhex(lock_script_hex)
-                    if lock_script_hex
-                    else b"",
+                    lock_script=bytes.fromhex(lock_script_hex) if lock_script_hex else b"",
                     network=self.network.name,
                     output_n=_int_val(vout, "n", 0),
                 )
@@ -801,12 +772,10 @@ class FluxIndexerClient:
         :param from_height: Start block height (inclusive)
         :param to_height: End block height (inclusive)
         :param limit: Maximum commitments to return
-        :returns: List of commitment dicts with block_height, txid,
-                  output_index, cmu, ephemeral_key, enc_ciphertext, timestamp
+        :returns: List of commitment dicts with block_height, txid, output_index, cmu, ephemeral_key, enc_ciphertext,
+            timestamp
         """
-        result = await self._get(
-            f"/sapling/commitments?from={from_height}&to={to_height}&limit={limit}"
-        )
+        result = await self._get(f"/sapling/commitments?from={from_height}&to={to_height}&limit={limit}")
         if not isinstance(result, dict):
             raise ClientError(f"Unexpected commitments response type: {type(result)}")
         data: dict[str, object] = {str(k): v for k, v in result.items()}
@@ -826,12 +795,9 @@ class FluxIndexerClient:
         :param from_height: Start block height (inclusive)
         :param to_height: End block height (inclusive)
         :param limit: Maximum nullifiers to return
-        :returns: List of nullifier dicts with block_height, txid,
-                  spend_index, nullifier, anchor, timestamp
+        :returns: List of nullifier dicts with block_height, txid, spend_index, nullifier, anchor, timestamp
         """
-        result = await self._get(
-            f"/sapling/nullifiers?from={from_height}&to={to_height}&limit={limit}"
-        )
+        result = await self._get(f"/sapling/nullifiers?from={from_height}&to={to_height}&limit={limit}")
         if not isinstance(result, dict):
             raise ClientError(f"Unexpected nullifiers response type: {type(result)}")
         data: dict[str, object] = {str(k): v for k, v in result.items()}

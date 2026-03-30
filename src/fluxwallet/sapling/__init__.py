@@ -11,7 +11,4 @@ except ImportError:
 def require_sapling() -> None:
     """Raise if the Rust extension is not installed."""
     if not SHIELDED_AVAILABLE:
-        raise RuntimeError(
-            "fluxwallet-sapling is not installed. "
-            "Install with: pip install fluxwallet[shielded]"
-        )
+        raise RuntimeError("fluxwallet-sapling is not installed. Install with: pip install fluxwallet[shielded]")

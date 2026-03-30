@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - Security hardening tests
 #
@@ -6,7 +5,6 @@
 import unittest
 
 import pytest
-import pytest_asyncio
 
 from fluxwallet.config.secp256k1 import secp256k1_n, secp256k1_p
 from fluxwallet.flux_transaction import (
@@ -16,10 +14,11 @@ from fluxwallet.flux_transaction import (
     SaplingTx,
 )
 from fluxwallet.keys import BKeyError, Key
-from fluxwallet.scripts import Stack, decode_num, encode_num
+from fluxwallet.scripts import Stack, decode_num
 from fluxwallet.services.insight import InsightClient, _validate_address, _validate_utxo
 from fluxwallet.transactions import Output, TransactionError
 from fluxwallet.values import Value
+
 
 class TestKeyBoundaries(unittest.TestCase):
     def test_private_key_zero_rejected(self):

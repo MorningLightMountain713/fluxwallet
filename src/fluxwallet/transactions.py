@@ -51,7 +51,18 @@ from fluxwallet.encoding import (
     varbyteint_to_int,
     varstr,
 )
-from fluxwallet.flux_transaction import OutPoint, SaplingTx, TxIn, TxOut
+from fluxwallet.flux_transaction import (
+    MAX_MONEY,
+    MAX_STANDARD_TX_SIGOPS,
+    MAX_TX_SIZE_AFTER_SAPLING,
+    NULL_PREVOUT,
+    SAPLING_MIN_TX_VERSION,
+    TX_EXPIRY_HEIGHT_THRESHOLD,
+    OutPoint,
+    SaplingTx,
+    TxIn,
+    TxOut,
+)
 from fluxwallet.flux_transaction import Script as FluxScript
 from fluxwallet.keys import (
     Address,
@@ -91,6 +102,7 @@ def script_add_locktime_csv(locktime_csv: int, script: bytes) -> bytes:
 
 def dust_threshold(output_size: int = 34, min_relay_fee_per_kb: int = 1000) -> int:
     """Calculate dust threshold per daemon rules.
+
     Formula: 3 * minRelayFee * (output_size + 148) / 1000
     148 bytes = estimated input size to spend this output.
     """
@@ -113,9 +125,7 @@ def _count_script_sigops(script_bytes: bytes) -> int:
 
 
 class TransactionError(Exception):
-    """
-    Handle Transaction class Exceptions
-    """
+    """Handle Transaction class Exceptions."""
 
     def __init__(self, msg: str = "") -> None:
         self.msg = msg
@@ -125,11 +135,8 @@ class TransactionError(Exception):
         return self.msg
 
 
-def get_unlocking_script_type(
-    locking_script_type: str, witness_type: str = "legacy", multisig: bool = False
-) -> str:
-    """
-    Specify locking script type and get corresponding script type for unlocking script
+def get_unlocking_script_type(locking_script_type: str, witness_type: str = "legacy", multisig: bool = False) -> str:
+    """Specify locking script type and get corresponding script type for unlocking script.
 
     :param locking_script_type: Locking script type. I.e.: p2pkh, p2sh
     :type locking_script_type: str
@@ -137,7 +144,6 @@ def get_unlocking_script_type(
     :type witness_type: str
     :param multisig: Is multisig script or not? Default is False
     :type multisig: bool
-
     :return str: Unlocking script type such as sig_pubkey or p2sh_multisig
     """
 
@@ -154,15 +160,12 @@ def get_unlocking_script_type(
     raise TransactionError(f"Unknown locking script type {locking_script_type}")
 
 
-def transaction_update_spents(
-    txs: list[FluxTransaction], address: str
-) -> list[FluxTransaction]:
-    """
-    Update spent information for list of transactions for a specific address. This method assumes the list of
+def transaction_update_spents(txs: list[FluxTransaction], address: str) -> list[FluxTransaction]:
+    """Update spent information for list of transactions for a specific address. This method assumes the list of
     transaction complete and up-to-date.
 
-    This method loops through all the transaction and update all transaction outputs for given address, checks
-    if the output is spent and add the spending transaction ID and index number to the outputs.
+    This method loops through all the transaction and update all transaction outputs for given address, checks if the
+    output is spent and add the spending transaction ID and index number to the outputs.
 
     The same list of transactions with updates outputs will be returned
 
@@ -170,7 +173,6 @@ def transaction_update_spents(
     :type txs: list of Transaction
     :param address: Address string
     :type address: str
-
     :return list of Transaction:
     """
     spend_list: dict[tuple[str, int], FluxTransaction] = {}
@@ -197,9 +199,7 @@ def transaction_update_spents(
                 ][0].index_n
 
                 txs[txs.index(t)].outputs[to.output_n].spending_txid = spending_tx.txid
-                txs[txs.index(t)].outputs[
-                    to.output_n
-                ].spending_index_n = spending_index_n
+                txs[txs.index(t)].outputs[to.output_n].spending_index_n = spending_index_n
     return txs
 
 
@@ -265,17 +265,8 @@ class TransactionProtocol(Protocol):
         self,
         prev_txid: bytes | str,
         output_n: bytes | int,
-        keys: SequenceABC[Key | HDKey | bytes | str]
-        | Key
-        | HDKey
-        | bytes
-        | str
-        | None = None,
-        signatures: SequenceABC[Signature | bytes | str]
-        | Signature
-        | bytes
-        | str
-        | None = None,
+        keys: SequenceABC[Key | HDKey | bytes | str] | Key | HDKey | bytes | str | None = None,
+        signatures: SequenceABC[Signature | bytes | str] | Signature | bytes | str | None = None,
         public_hash: bytes = b"",
         unlocking_script: bytes | str = b"",
         unlocking_script_unsigned: bytes | str | None = None,
@@ -317,12 +308,7 @@ class TransactionProtocol(Protocol):
         self,
     ) -> dict[
         str,
-        str
-        | int
-        | bool
-        | list[dict[str, str | int | bool | list[str] | None]]
-        | datetime
-        | None,
+        str | int | bool | list[dict[str, str | int | bool | list[str] | None]] | datetime | None,
     ]: ...
     def as_json(self) -> str: ...
     def info(self) -> None: ...
@@ -332,11 +318,10 @@ class TransactionProtocol(Protocol):
 
 
 class Input:
-    """
-    Transaction Input class, used by Transaction class
+    """Transaction Input class, used by Transaction class.
 
-    An Input contains a reference to an UTXO or Unspent Transaction Output (prev_txid + output_n).
-    To spend the UTXO an unlocking script can be included to prove ownership.
+    An Input contains a reference to an UTXO or Unspent Transaction Output (prev_txid + output_n). To spend the UTXO an
+    unlocking script can be included to prove ownership.
 
     Inputs are verified by the Transaction class.
     """
@@ -345,17 +330,8 @@ class Input:
         self,
         prev_txid: bytes | str,
         output_n: bytes | int,
-        keys: SequenceABC[Key | HDKey | bytes | str]
-        | Key
-        | HDKey
-        | bytes
-        | str
-        | None = None,
-        signatures: SequenceABC[Signature | bytes | str]
-        | Signature
-        | bytes
-        | str
-        | None = None,
+        keys: SequenceABC[Key | HDKey | bytes | str] | Key | HDKey | bytes | str | None = None,
+        signatures: SequenceABC[Signature | bytes | str] | Signature | bytes | str | None = None,
         public_hash: bytes = b"",
         unlocking_script: bytes | str = b"",
         unlocking_script_unsigned: bytes | str | None = None,
@@ -378,54 +354,69 @@ class Input:
         strict: bool = True,
         network: str | Network = DEFAULT_NETWORK,
     ) -> None:
-        """
-        Create a new transaction input
+        """Create a new transaction input.
 
-        :param prev_txid: Transaction hash of the UTXO (previous output) which will be spent.
+        :param prev_txid: Transaction hash of the UTXO (previous output) which will be
+            spent.
         :type prev_txid: bytes, str
         :param output_n: Output number in previous transaction.
         :type output_n: bytes, int
-        :param keys: A list of Key objects or public / private key string in various formats. If no list is provided but a bytes or string variable, a list with one item will be created. Optional
+        :param keys: A list of Key objects or public / private key string in various
+            formats. If no list is provided but a bytes or string variable, a list with
+            one item will be created. Optional
         :type keys: list (bytes, str, Key)
         :param signatures: Specify optional signatures
         :type signatures: list (bytes, str, Signature)
-        :param public_hash: Public key hash or script hash. Specify if key is not available
+        :param public_hash: Public key hash or script hash. Specify if key is not
+            available
         :type public_hash: bytes
-        :param unlocking_script: Unlocking script (scriptSig) to prove ownership. Optional
+        :param unlocking_script: Unlocking script (scriptSig) to prove ownership.
+            Optional
         :type unlocking_script: bytes, hexstring
         :param unlocking_script_unsigned: Unlocking script for signing transaction
         :type unlocking_script_unsigned: bytes, hexstring
-        :param script_type: Type of unlocking script used, i.e. p2pkh or p2sh_multisig. Default is p2pkh
+        :param script_type: Type of unlocking script used, i.e. p2pkh or p2sh_multisig.
+            Default is p2pkh
         :type script_type: str
         :param address: Address string or object for input
         :type address: str, Address
         :param sequence: Sequence part of input, you normally do not have to touch this
         :type sequence: bytes, int
-        :param compressed: Use compressed or uncompressed public keys. Default is compressed
+        :param compressed: Use compressed or uncompressed public keys. Default is
+            compressed
         :type compressed: bool
-        :param sigs_required: Number of signatures required for a p2sh_multisig unlocking script
+        :param sigs_required: Number of signatures required for a p2sh_multisig
+            unlocking script
         :type sigs_required: int
-        :param sort: Sort public keys according to BIP0045 standard. Default is False to avoid unexpected change of key order.
+        :param sort: Sort public keys according to BIP0045 standard. Default is False to
+            avoid unexpected change of key order.
         :type sort: boolean
         :param index_n: Index of input in transaction. Used by Transaction class.
         :type index_n: int
-        :param value: Value of input in the smallest denominator integers (Satoshi's) or as Value object or string
+        :param value: Value of input in the smallest denominator integers (Satoshi's) or
+            as Value object or string
         :type value: int, Value, str
         :param double_spend: Is this input also spend in another transaction
         :type double_spend: bool
-        :param locktime_cltv: Check Lock Time Verify value. Script level absolute time lock for this input
+        :param locktime_cltv: Check Lock Time Verify value. Script level absolute time
+            lock for this input
         :type locktime_cltv: int
         :param locktime_csv: Check Sequence Verify value
         :type locktime_csv: int
         :param key_path: Key path of input key as BIP32 string or list
         :type key_path: str, list
-        :param witness_type: Specify witness/signature position: 'segwit' or 'legacy'. Determine from script, address or encoding if not specified.
+        :param witness_type: Specify witness/signature position: 'segwit' or 'legacy'.
+            Determine from script, address or encoding if not specified.
         :type witness_type: str
-        :param witnesses: List of witnesses for inputs, used for segwit transactions for instance. Argument can be list of bytes or string or a single bytes string with concatenated witnesses as found in a raw transaction.
+        :param witnesses: List of witnesses for inputs, used for segwit transactions for
+            instance. Argument can be list of bytes or string or a single bytes string
+            with concatenated witnesses as found in a raw transaction.
         :type witnesses: list of bytes, list of str, bytes
-        :param encoding: Address encoding used. For example bech32/base32 or base58. Leave empty for default
+        :param encoding: Address encoding used. For example bech32/base32 or base58.
+            Leave empty for default
         :type encoding: str
-        :param strict: Raise exception when input is malformed, incomplete or not understood
+        :param strict: Raise exception when input is malformed, incomplete or not
+            understood
         :type strict: bool
         :param network: Network, leave empty for default
         :type network: str, Network
@@ -438,13 +429,9 @@ class Input:
         else:
             self.output_n_int = int.from_bytes(output_n, "big")
             self.output_n = output_n
-        self.unlocking_script: bytes = (
-            b"" if unlocking_script is None else to_bytes(unlocking_script)
-        )
+        self.unlocking_script: bytes = b"" if unlocking_script is None else to_bytes(unlocking_script)
         self.unlocking_script_unsigned: bytes = (
-            b""
-            if unlocking_script_unsigned is None
-            else to_bytes(unlocking_script_unsigned)
+            b"" if unlocking_script_unsigned is None else to_bytes(unlocking_script_unsigned)
         )
         self.script: Script | None = None
         self.hash_type: int = SIGHASH_ALL
@@ -460,7 +447,7 @@ class Input:
         self.index_n: int = index_n
         self.value: int = value_to_satoshi(value, network=network)
         if self.value is not None and self.value < 0:
-            raise TransactionError("Input value cannot be negative: %d" % self.value)
+            raise TransactionError(f"Input value cannot be negative: {self.value}")
         if not keys:
             keys_list: list[Key | HDKey | bytes | str] = []
         elif not isinstance(keys, list):
@@ -472,19 +459,13 @@ class Input:
         if not signatures:
             sigs_list: list[Signature | bytes | str] = []
         elif not isinstance(signatures, list):
-            sigs_list = (
-                [signatures]
-                if not isinstance(signatures, SequenceABC)
-                else list(signatures)
-            )
+            sigs_list = [signatures] if not isinstance(signatures, SequenceABC) else list(signatures)
         else:
             sigs_list = list(signatures)
         self.sort: bool = sort
         if isinstance(address, Address):
             self.address: str = address.address
-            self.encoding: str = (
-                address.encoding if address.encoding is not None else "base58"
-            )
+            self.encoding: str = address.encoding if address.encoding is not None else "base58"
             if is_network(address.network):
                 self.network = address.network
             else:
@@ -494,7 +475,6 @@ class Input:
         self.signatures: list[Signature] = []
         self.redeemscript: bytes = b""
         self.script_type: str | None = script_type
-        from fluxwallet.flux_transaction import NULL_PREVOUT
 
         if self.prev_txid == b"\0" * 32:
             self.script_type = "coinbase"
@@ -523,41 +503,26 @@ class Input:
                 cursor += item_size + size
                 self.witnesses.append(witness)
         elif witnesses:
-            self.witnesses = [
-                bytes.fromhex(w) if isinstance(w, str) else w for w in witnesses
-            ]
+            self.witnesses = [bytes.fromhex(w) if isinstance(w, str) else w for w in witnesses]
         self.script_code: bytes = b""
         self.script = script
 
         # If unlocking script is specified extract keys, signatures, type from script
-        if (
-            self.unlocking_script
-            and self.script_type != "coinbase"
-            and not (signatures and keys)
-            and not script
-        ):
+        if self.unlocking_script and self.script_type != "coinbase" and not (signatures and keys) and not script:
             self.script = Script.parse_bytes(self.unlocking_script, strict=strict)
             self.keys = [k for k in self.script.keys if isinstance(k, Key)]
-            self.signatures = [
-                s for s in self.script.signatures if isinstance(s, Signature)
-            ]
+            self.signatures = [s for s in self.script.signatures if isinstance(s, Signature)]
             if len(self.signatures):
                 self.hash_type = self.signatures[0].hash_type
             sigs_required = self.script.sigs_required
-            self.redeemscript = (
-                self.script.redeemscript
-                if self.script.redeemscript
-                else self.redeemscript
-            )
+            self.redeemscript = self.script.redeemscript if self.script.redeemscript else self.redeemscript
             if len(self.script.script_types) == 1 and not self.script_type:
                 self.script_type = self.script.script_types[0]
             elif self.script.script_types == ["signature_multisig", "multisig"]:
                 self.script_type = "p2sh_multisig"
         if self.unlocking_script_unsigned and not self.signatures:
             ls = Script.parse_bytes(self.unlocking_script_unsigned, strict=strict)
-            self.public_hash = (
-                self.public_hash if not ls.public_hash else ls.public_hash
-            )
+            self.public_hash = self.public_hash if not ls.public_hash else ls.public_hash
         self.sigs_required: int = sigs_required if sigs_required else 1
 
         self.witness_type = "legacy"
@@ -592,17 +557,13 @@ class Input:
                 try:
                     parsed_sig = Signature.parse(sig)
                 except Exception as e:
-                    _logger.error(
-                        f"Could not parse signature {to_hexstring(sig)} in Input. Error: {e}"
-                    )
+                    _logger.error(f"Could not parse signature {to_hexstring(sig)} in Input. Error: {e}")
                     continue
             else:
                 continue
             if parsed_sig is None:
                 continue
-            if parsed_sig.as_der_encoded() not in [
-                x.as_der_encoded() for x in self.signatures
-            ]:
+            if parsed_sig.as_der_encoded() not in [x.as_der_encoded() for x in self.signatures]:
                 self.signatures.append(parsed_sig)
                 if parsed_sig.hash_type:
                     self.hash_type = parsed_sig.hash_type
@@ -618,8 +579,7 @@ class Input:
         network: str | Network = DEFAULT_NETWORK,
         **kwargs: bytes | str | int | bool,
     ) -> Input:
-        """
-        Parse raw BytesIO string and return Input object
+        """Parse raw BytesIO string and return Input object.
 
         :param raw: Input
         :type raw: BytesIO
@@ -629,14 +589,11 @@ class Input:
         :type strict: bool
         :param network: Network, leave empty for default
         :type network: str, Network
-
         :return Input:
         """
         prev_hash = raw.read(32)[::-1]
         if len(prev_hash) != 32:
-            raise TransactionError(
-                "Input transaction hash not found. Probably malformed raw transaction"
-            )
+            raise TransactionError("Input transaction hash not found. Probably malformed raw transaction")
         output_n = raw.read(4)[::-1]
         unlocking_script_size = read_varbyteint(raw)
         unlocking_script = raw.read(unlocking_script_size)
@@ -654,15 +611,13 @@ class Input:
         )
 
     def update_scripts(self, hash_type: int = SIGHASH_ALL) -> bool | None:
-        """
-        Method to update Input scripts.
+        """Method to update Input scripts.
 
-        Creates or updates unlocking script, witness script for segwit inputs, multisig redeemscripts and
-        locktime scripts. This method is called when initializing an Input class or when signing an input.
+        Creates or updates unlocking script, witness script for segwit inputs, multisig redeemscripts and locktime
+        scripts. This method is called when initializing an Input class or when signing an input.
 
         :param hash_type: Specific hash type, default is SIGHASH_ALL
         :type hash_type: int
-
         :return bool: Always returns True when method is completed
         """
 
@@ -679,19 +634,12 @@ class Input:
             if self.signatures and self.keys:
                 unlock_script = b"".join(
                     [
-                        bytes(
-                            varstr(
-                                self.signatures[0].as_der_encoded()
-                                if hash_type
-                                else b""
-                            )
-                        ),
+                        bytes(varstr(self.signatures[0].as_der_encoded() if hash_type else b"")),
                         bytes(varstr(self.keys[0].public_byte or b"")),
                     ]
                 )
-            if not self.unlocking_script or self.strict:
-                if unlock_script != b"":
-                    self.unlocking_script = unlock_script
+            if (not self.unlocking_script or self.strict) and unlock_script != b"":
+                self.unlocking_script = unlock_script
         elif self.script_type == "p2sh_multisig":
             if not self.redeemscript and self.keys:
                 _keys_for_script: list[Key | bytes] = list(self.keys)
@@ -710,21 +658,15 @@ class Input:
                 if not isinstance(n_tag, int):
                     n_tag = int.from_bytes(n_tag, "big")
                 self.sigs_required = n_tag - 80
-                signatures: list[bytes | str] = [
-                    s.as_der_encoded() for s in self.signatures[: self.sigs_required]
-                ]
+                signatures: list[bytes | str] = [s.as_der_encoded() for s in self.signatures[: self.sigs_required]]
                 if b"" in signatures:
                     raise TransactionError(
                         "Empty signature found in signature list when signing. "
                         "Is DER encoded version of signature defined?"
                     )
                 if len(self.signatures) >= self.sigs_required:
-                    _pub_bytes: list[Key | bytes] = [
-                        k.public_byte or b"" for k in self.keys
-                    ]
-                    _sigs_slice: list[Signature | bytes] = list(
-                        self.signatures[: self.sigs_required]
-                    )
+                    _pub_bytes: list[Key | bytes] = [k.public_byte or b"" for k in self.keys]
+                    _sigs_slice: list[Signature | bytes] = list(self.signatures[: self.sigs_required])
                     unlock_script_obj: Script = Script(
                         script_types=["p2sh_multisig"],
                         keys=_pub_bytes,
@@ -735,19 +677,12 @@ class Input:
                     unlock_script = unlock_script_obj.serialize()
                 elif self.signatures:
                     unlock_script = b"\x00"  # OP_0 (multisig bug workaround)
-                    pub_key_list: list[bytes] = [
-                        k.public_byte or b"" for k in self.keys
-                    ]
+                    pub_key_list: list[bytes] = [k.public_byte or b"" for k in self.keys]
                     for _i in range(self.sigs_required):
                         placed: bool = False
                         for sig in self.signatures:
-                            if (
-                                sig.public_key
-                                and sig.public_key.public_byte in pub_key_list
-                            ):
-                                idx: int = pub_key_list.index(
-                                    sig.public_key.public_byte
-                                )
+                            if sig.public_key and sig.public_key.public_byte in pub_key_list:
+                                idx: int = pub_key_list.index(sig.public_key.public_byte)
                                 if idx == _i:
                                     unlock_script += varstr(sig.as_der_encoded())
                                     placed = True
@@ -767,10 +702,7 @@ class Input:
                 _der_encoded: bytes | str = self.signatures[0].as_der_encoded()
                 self.unlocking_script = varstr(_der_encoded)
         elif self.script_type not in ["coinbase", "unknown"] and self.strict:
-            raise TransactionError(
-                "Unknown unlocking script type %s for input %d"
-                % (self.script_type, self.index_n)
-            )
+            raise TransactionError(f"Unknown unlocking script type {self.script_type} for input {self.index_n}")
         if addr_data and not self.address:
             self.address = Address(
                 hashed_data=addr_data,
@@ -784,27 +716,19 @@ class Input:
             self.unlocking_script_unsigned = script_add_locktime_cltv(
                 self.locktime_cltv, self.unlocking_script_unsigned
             )
-            self.unlocking_script = script_add_locktime_cltv(
-                self.locktime_cltv, self.unlocking_script
-            )
+            self.unlocking_script = script_add_locktime_cltv(self.locktime_cltv, self.unlocking_script)
         elif self.locktime_csv:
-            self.unlocking_script_unsigned = script_add_locktime_csv(
-                self.locktime_csv, self.unlocking_script_unsigned
-            )
-            self.unlocking_script = script_add_locktime_csv(
-                self.locktime_csv, self.unlocking_script
-            )
+            self.unlocking_script_unsigned = script_add_locktime_csv(self.locktime_csv, self.unlocking_script_unsigned)
+            self.unlocking_script = script_add_locktime_csv(self.locktime_csv, self.unlocking_script)
         return True
 
     def verify(self, transaction_hash: bytes) -> bool:
-        """
-        Verify input with provided transaction hash, check if signatures matches public key.
+        """Verify input with provided transaction hash, check if signatures matches public key.
 
         Does not check if UTXO is valid or has already been spent
 
         :param transaction_hash: Double SHA256 Hash of Transaction signature
         :type transaction_hash: bytes
-
         :return bool: True if enough signatures provided and if all signatures are valid
         """
 
@@ -812,7 +736,7 @@ class Input:
             self.valid = True
             return True
         if not self.signatures:
-            _logger.info("No signatures found for transaction input %d" % self.index_n)
+            _logger.info(f"No signatures found for transaction input {self.index_n}")
             return False
 
         sig_n: int = 0
@@ -821,8 +745,8 @@ class Input:
         while sigs_verified < self.sigs_required:
             if key_n >= len(self.keys):
                 _logger.info(
-                    "Not enough valid signatures provided for input %d. Found %d signatures but %d needed"
-                    % (self.index_n, sigs_verified, self.sigs_required)
+                    f"Not enough valid signatures provided for input {self.index_n}. "
+                    f"Found {sigs_verified} signatures but {self.sigs_required} needed"
                 )
                 return False
             if sig_n >= len(self.signatures):
@@ -836,10 +760,10 @@ class Input:
         return True
 
     def as_dict(self) -> dict[str, str | int | bool | list[str] | None]:
-        """
-        Get transaction input information in json format
+        """Get transaction input information in json format.
 
-        :return dict: Json with output_n, prev_txid, output_n, type, address, public_key, public_hash, unlocking_script and sequence
+        :return dict: Json with output_n, prev_txid, output_n, type, address, public_key, public_hash, unlocking_script
+            and sequence
         """
 
         pks: list[str] | str = []
@@ -877,20 +801,13 @@ class Input:
 
     def __repr__(self) -> str:
         return (
-            "<Input(prev_txid='%s', output_n=%d, address='%s', index_n=%s, type='%s')>"
-            % (
-                self.prev_txid.hex(),
-                self.output_n_int,
-                self.address,
-                self.index_n,
-                self.script_type,
-            )
+            f"<Input(prev_txid='{self.prev_txid.hex()}', output_n={self.output_n_int}, "
+            f"address='{self.address}', index_n={self.index_n}, type='{self.script_type}')>"
         )
 
 
 class Output:
-    """
-    Transaction Output class, normally part of Transaction class.
+    """Transaction Output class, normally part of Transaction class.
 
     Contains the amount and destination of a transaction.
     """
@@ -911,39 +828,47 @@ class Output:
         strict: bool = True,
         network: str | Network = DEFAULT_NETWORK,
     ) -> None:
-        """
-        Create a new transaction output
+        """Create a new transaction output.
 
-        A transaction outputs locks the specified amount to a public key. Anyone with the private key can unlock
-        this output.
+        A transaction outputs locks the specified amount to a public key. Anyone with
+        the private key can unlock this output.
 
-        The transaction output class contains an amount and the destination which can be provided either as address,
-        public key, public key hash or a locking script. Only one needs to be provided as they all can be derived
-        from each other, but you can provide as many attributes as you know to improve speed.
+        The transaction output class contains an amount and the destination which can be
+        provided either as address, public key, public key hash or a locking script.
+        Only one needs to be provided as they all can be derived from each other, but
+        you can provide as many attributes as you know to improve speed.
 
-        :param value: Amount of output in the smallest denominator integers (Satoshi's) or as Value object or string
+        :param value: Amount of output in the smallest denominator integers (Satoshi's)
+            or as Value object or string
         :type value: int, Value, str
-        :param address: Destination address of output. Leave empty to derive from other attributes you provide. An instance of an Address or HDKey class is allowed as argument.
+        :param address: Destination address of output. Leave empty to derive from other
+            attributes you provide. An instance of an Address or HDKey class is allowed
+            as argument.
         :type address: str, Address, HDKey
         :param public_hash: Hash of public key or script
         :type public_hash: bytes, str
         :param public_key: Destination public key
         :type public_key: bytes, str
-        :param lock_script: Locking script of output. If not provided a default unlocking script will be provided with a public key hash.
+        :param lock_script: Locking script of output. If not provided a default
+            unlocking script will be provided with a public key hash.
         :type lock_script: bytes, str
         :param spent: Is output already spent? Default is False
         :type spent: bool
-        :param output_n: Output index number, default is 0. Index number has to be unique per transaction and 0 for first output, 1 for second, etc
+        :param output_n: Output index number, default is 0. Index number has to be
+            unique per transaction and 0 for first output, 1 for second, etc
         :type output_n: int
-        :param script_type: Script type of output (p2pkh, p2sh, segwit p2wpkh, etc). Extracted from lock_script if provided.
+        :param script_type: Script type of output (p2pkh, p2sh, segwit p2wpkh, etc).
+            Extracted from lock_script if provided.
         :type script_type: str
-        :param encoding: Address encoding used. For example bech32/base32 or base58. Leave empty to derive from address or default base58 encoding
+        :param encoding: Address encoding used. For example bech32/base32 or base58.
+            Leave empty to derive from address or default base58 encoding
         :type encoding: str
         :param spending_txid: Transaction hash of input spending this transaction output
         :type spending_txid: str
         :param spending_index_n: Index number of input spending this transaction output
         :type spending_index_n: int
-        :param strict: Raise exception when output is malformed, incomplete or not understood
+        :param strict: Raise exception when output is malformed, incomplete or not
+            understood
         :type strict: bool
         :param network: Network, leave empty for default
         :type network: str, Network
@@ -951,8 +876,7 @@ class Output:
 
         if strict and not (address or public_hash or public_key or lock_script):
             raise TransactionError(
-                "Please specify address, lock_script, public key or public key hash when "
-                "creating output"
+                "Please specify address, lock_script, public key or public key hash when creating output"
             )
 
         if is_network(network):
@@ -961,11 +885,10 @@ class Output:
             self.network = Network(network)
         self.value: int = value_to_satoshi(value, network=network)
         if self.value is not None and self.value < 0:
-            raise TransactionError("Output value cannot be negative: %d" % self.value)
-        from fluxwallet.flux_transaction import MAX_MONEY
+            raise TransactionError(f"Output value cannot be negative: {self.value}")
 
         if self.value is not None and self.value > MAX_MONEY:
-            raise TransactionError("Output value %d exceeds MAX_MONEY" % self.value)
+            raise TransactionError(f"Output value {self.value} exceeds MAX_MONEY")
         self.lock_script: bytes = b"" if lock_script is None else to_bytes(lock_script)
         self.public_hash: bytes = to_bytes(public_hash)
         if isinstance(address, Address):
@@ -976,9 +899,7 @@ class Output:
             self._address_obj = address.address_obj
             public_key = address.public_byte or b""
             if not script_type:
-                script_type = script_type_default(
-                    address.witness_type, address.multisig, True
-                )
+                script_type = script_type_default(address.witness_type, address.multisig, True)
             self.public_hash = address.hash160
         else:
             self._address = address
@@ -997,9 +918,7 @@ class Output:
         self.script: Script | None = Script.parse_bytes(self.lock_script, strict=strict)
 
         if self._address_obj:
-            self.script_type = (
-                self._address_obj.script_type if script_type is None else script_type
-            )
+            self.script_type = self._address_obj.script_type if script_type is None else script_type
             self.public_hash = self._address_obj.hash_bytes
             if is_network(self._address_obj.network):
                 self.network = self._address_obj.network
@@ -1008,11 +927,7 @@ class Output:
             self.encoding = self._address_obj.encoding
 
         if self.script:
-            self.script_type = (
-                self.script_type
-                if not self.script.script_types
-                else self.script.script_types[0]
-            )
+            self.script_type = self.script_type if not self.script.script_types else self.script.script_types[0]
             self.public_hash = self.script.public_hash
             if self.script.keys:
                 _first_key = self.script.keys[0]
@@ -1022,39 +937,30 @@ class Output:
         if self.public_key and not self.public_hash:
             k = Key(self.public_key, is_private=False, network=network)
             self.public_hash = k.hash160
-        elif self._address and (
-            not self.public_hash or not self.script_type or not self.encoding
-        ):
-            address_dict: dict[str, str | bytes | list[str] | int | None] = (
-                deserialize_address(self._address, self.encoding, self.network.name)
+        elif self._address and (not self.public_hash or not self.script_type or not self.encoding):
+            address_dict: dict[str, str | bytes | list[str] | int | None] = deserialize_address(
+                self._address, self.encoding, self.network.name
             )
             _ad_script_type = address_dict["script_type"]
-            if _ad_script_type and not script_type:
-                if isinstance(_ad_script_type, str):
-                    self.script_type = _ad_script_type
+            if _ad_script_type and not script_type and isinstance(_ad_script_type, str):
+                self.script_type = _ad_script_type
             if not self.script_type:
-                raise TransactionError(
-                    f"Could not determine script type of address {self._address}"
-                )
+                raise TransactionError(f"Could not determine script type of address {self._address}")
             _ad_encoding = address_dict["encoding"]
             if isinstance(_ad_encoding, str):
                 self.encoding = _ad_encoding
             _ad_networks = address_dict["networks"]
-            network_guesses: list[str] = (
-                _ad_networks if isinstance(_ad_networks, list) else []
-            )
+            network_guesses: list[str] = _ad_networks if isinstance(_ad_networks, list) else []
             _ad_network = address_dict["network"]
-            if (
-                _ad_network
-                and isinstance(_ad_network, str)
-                and self.network.name != _ad_network
-            ):
+            if _ad_network and isinstance(_ad_network, str) and self.network.name != _ad_network:
                 raise TransactionError(
-                    f"Address {self._address} is from {_ad_network} network and transaction from {self.network.name} network"
+                    f"Address {self._address} is from {_ad_network} network and transaction from "
+                    f"{self.network.name} network"
                 )
             if self.network.name not in network_guesses:
                 raise TransactionError(
-                    f"Network for output address {self._address} is different from transaction network. {self.network.name} not "
+                    f"Network for output address {self._address} is different from transaction network. "
+                    f"{self.network.name} not "
                     f"in {network_guesses}"
                 )
             _ad_pubhash = address_dict["public_key_hash_bytes"]
@@ -1071,11 +977,7 @@ class Output:
         #     self.address = self.address_obj.address
         #     self.versionbyte = self.address_obj.prefix
         if not self.script and strict and (self.public_hash or self.public_key):
-            _pk_bytes: bytes = (
-                self.public_key
-                if is_bytes(self.public_key)
-                else to_bytes(self.public_key)
-            )
+            _pk_bytes: bytes = self.public_key if is_bytes(self.public_key) else to_bytes(self.public_key)
             self.script = Script(
                 script_types=[self.script_type],
                 public_hash=self.public_hash,
@@ -1083,23 +985,19 @@ class Output:
             )
             self.lock_script = self.script.serialize()
             if not self.script:
-                raise TransactionError(
-                    f"Unknown output script type {self.script_type}, please provide locking script"
-                )
+                raise TransactionError(f"Unknown output script type {self.script_type}, please provide locking script")
         self.spending_txid: str = spending_txid
         self.spending_index_n: int | None = spending_index_n
         if self.value < 0:
-            raise TransactionError("Output value cannot be negative: %d" % self.value)
+            raise TransactionError(f"Output value cannot be negative: {self.value}")
         if self.script_type != "nulldata" and self.value < self.network.dust_amount:
             raise TransactionError(
-                "Output to %s must be more than dust amount %d"
-                % (self.address, self.network.dust_amount)
+                f"Output to {self.address} must be more than dust amount {self.network.dust_amount}"
             )
 
     @property
     def address_obj(self) -> Address | None:
-        """
-        Get address object property. Create standard address object if not defined already.
+        """Get address object property. Create standard address object if not defined already.
 
         :return Address:
         """
@@ -1132,8 +1030,7 @@ class Output:
         strict: bool = True,
         network: str | Network = DEFAULT_NETWORK,
     ) -> Output:
-        """
-        Parse raw BytesIO string and return Output object
+        """Parse raw BytesIO string and return Output object.
 
         :param raw: raw output stream
         :type raw: BytesIO
@@ -1143,7 +1040,6 @@ class Output:
         :type strict: bool
         :param network: Network, leave empty for default network
         :type network: str, Network
-
         :return Output:
         """
         value = int.from_bytes(raw.read(8)[::-1], "big")
@@ -1167,22 +1063,21 @@ class Output:
         if locktime < 0:
             raise TransactionError("Relative locktime cannot be negative")
         if locktime > SEQUENCE_LOCKTIME_MASK:
-            raise TransactionError(
-                f"Relative locktime {locktime} exceeds maximum {SEQUENCE_LOCKTIME_MASK}"
-            )
+            raise TransactionError(f"Relative locktime {locktime} exceeds maximum {SEQUENCE_LOCKTIME_MASK}")
         self.sequence = locktime
 
     def set_locktime_relative_blocks(self, blocks: int) -> None:
-        """
-        Set nSequence relative locktime for this transaction input. The transaction will only be valid if the specified number of blocks has been mined since the previous UTXO is confirmed.
+        """Set nSequence relative locktime for this transaction input. The transaction will only be valid if the
+        specified number of blocks has been mined since the previous UTXO is confirmed.
 
         Maximum number of blocks is 65535 as defined in BIP-0068, which is around 455 days.
 
-        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so existing signatures for this input will be removed.
+        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so
+        existing signatures for this input will be removed.
 
-        :param blocks: The blocks value is the number of blocks since the previous transaction output has been confirmed.
+        :param blocks: The blocks value is the number of blocks since the previous transaction output has been
+            confirmed.
         :type blocks: int
-
         :return None:
         """
         # if blocks == 0 or blocks == 0xffffffff:
@@ -1194,14 +1089,16 @@ class Output:
         # self.signatures = []
 
     def set_locktime_relative_time(self, seconds: int) -> None:
-        """
-        Set nSequence relative locktime for this transaction input. The transaction will only be valid if the specified amount of seconds have been passed since the previous UTXO is confirmed.
+        """Set nSequence relative locktime for this transaction input. The transaction will only be valid if the
+        specified amount of seconds have been passed since the previous UTXO is confirmed.
 
-        Number of seconds will be rounded to the nearest 512 seconds. Any value below 512 will be interpreted as 512 seconds.
+        Number of seconds will be rounded to the nearest 512 seconds. Any value below 512 will be interpreted as 512
+        seconds.
 
         Maximum number of seconds is 33553920 (512 * 65535), which equals 384 days. See BIP-0068 definition.
 
-        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so existing signatures for this input will be removed.
+        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so
+        existing signatures for this input will be removed.
 
         :param seconds: Number of seconds since the related previous transaction output has been confirmed.
         :return:
@@ -1217,8 +1114,7 @@ class Output:
         # self.signatures = []
 
     def as_dict(self) -> dict[str, str | int | bool | list[str] | None]:
-        """
-        Get transaction output information in json format
+        """Get transaction output information in json format.
 
         :return dict: Json with amount, locking script, public key, public key hash and address
         """
@@ -1227,9 +1123,7 @@ class Output:
             "value": self.value,
             "script": self.lock_script.hex(),
             "script_type": self.script_type,
-            "public_key": self.public_key.hex()
-            if is_bytes(self.public_key)
-            else self.public_key,
+            "public_key": self.public_key.hex() if is_bytes(self.public_key) else self.public_key,
             "public_hash": self.public_hash.hex(),
             "address": self.address,
             "output_n": self.output_n,
@@ -1239,11 +1133,7 @@ class Output:
         }
 
     def __repr__(self) -> str:
-        return "<Output(value=%d, address=%s, type=%s)>" % (
-            self.value,
-            self.address,
-            self.script_type,
-        )
+        return f"<Output(value={self.value}, address={self.address}, type={self.script_type})>"
 
 
 class TransactionMixin:
@@ -1274,8 +1164,7 @@ class TransactionMixin:
         flag: str | None = None,
         expiry_height: int = 0,
     ) -> None:
-        """
-        Create a new transaction class with provided inputs and outputs.
+        """Create a new transaction class with provided inputs and outputs.
 
         You can also create an empty transaction and add input and outputs later.
 
@@ -1286,7 +1175,9 @@ class TransactionMixin:
         :type inputs: list (Input)
         :param outputs: Array of Output object. Leave empty to add later
         :type outputs: list (Output)
-        :param locktime: Transaction level locktime. Locks the transaction until a specified block (value from 1 to 5 million) or until a certain time (Timestamp in seconds after 1-jan-1970). Default value is 0 for transactions without locktime
+        :param locktime: Transaction level locktime. Locks the transaction until a specified block
+            (value from 1 to 5 million) or until a certain time (Timestamp in seconds after
+            1-jan-1970). Default value is 0 for transactions without locktime
         :type locktime: int
         :param version: Version rules. Defaults to 1 in bytes
         :type version: bytes, int
@@ -1298,9 +1189,12 @@ class TransactionMixin:
         :type fee_per_kb: int
         :param size: Transaction size in bytes
         :type size: int
-        :param txid: The transaction id (same for legacy/segwit) based on [nVersion][txins][txouts][nLockTime as hexadecimal string
+        :param txid: The transaction id (same for legacy/segwit) based on
+            [nVersion][txins][txouts][nLockTime as hexadecimal string
         :type txid: str
-        :param txhash: The transaction hash (differs from txid for witness transactions), based on [nVersion][marker][flag][txins][txouts][witness][nLockTime] in Segwit (as hexadecimal string). Unused at the moment
+        :param txhash: The transaction hash (differs from txid for witness transactions), based on
+            [nVersion][marker][flag][txins][txouts][witness][nLockTime] in Segwit
+            (as hexadecimal string). Unused at the moment
         :type txhash: str
         :param date: Confirmation date of transaction
         :type date: datetime
@@ -1322,11 +1216,11 @@ class TransactionMixin:
         :type coinbase: bool
         :param verified: Is transaction successfully verified? Updated when verified() method is called
         :type verified: bool
-        :param witness_type: Specify witness/signature position: 'segwit' or 'legacy'. Determine from script, address or encoding if not specified.
+        :param witness_type: Specify witness/signature position: 'segwit' or 'legacy'. Determine
+            from script, address or encoding if not specified.
         :type witness_type: str
         :param flag: Transaction flag to indicate version, for example for SegWit
         :type flag: bytes, str
-
         """
         self.expiry_height: int = expiry_height
 
@@ -1350,8 +1244,7 @@ class TransactionMixin:
             fee = input_total - output_total
             if fee < 0 or fee == 0 and not self.coinbase:
                 raise TransactionError(
-                    "Transaction inputs total value must be greater then total value of "
-                    "transaction outputs"
+                    "Transaction inputs total value must be greater then total value of transaction outputs"
                 )
         if not version:
             version = b"\x00\x00\x00\x01"
@@ -1398,8 +1291,7 @@ class TransactionMixin:
         return self.txid
 
     def __add__(self, other: TransactionProtocol) -> TransactionMixin:
-        """
-        Merge this transaction with another transaction keeping the original transaction intact.
+        """Merge this transaction with another transaction keeping the original transaction intact.
 
         :return Transaction:
         """
@@ -1411,12 +1303,10 @@ class TransactionMixin:
         return hash(self.txid)
 
     def __eq__(self, other: object) -> bool:
-        """
-        Compare two transaction, must have same transaction ID
+        """Compare two transaction, must have same transaction ID.
 
         :param other: Other transaction object
         :type other: Transaction
-
         :return bool:
         """
         if not isinstance(other, TransactionMixin):
@@ -1430,7 +1320,10 @@ class TransactionMixin:
         strict: bool = True,
         network: str | Network = DEFAULT_NETWORK,
     ) -> TransactionMixin:
-        """Parse a raw hexadecimal transaction string. Must be overridden by subclasses."""
+        """Parse a raw hexadecimal transaction string.
+
+        Must be overridden by subclasses.
+        """
         raise NotImplementedError("Subclasses must implement parse_hex")
 
     @classmethod
@@ -1438,23 +1331,16 @@ class TransactionMixin:
         cls,
         data: dict[
             str,
-            str
-            | int
-            | bool
-            | list[dict[str, str | int | bool | list[str] | None]]
-            | datetime
-            | None,
+            str | int | bool | list[dict[str, str | int | bool | list[str] | None]] | datetime | None,
         ],
     ) -> TransactionMixin:
-        """
-        Reconstruct a TransactionMixin (FluxTransaction) from a dictionary, as produced by :func:`as_dict`.
+        """Reconstruct a TransactionMixin (FluxTransaction) from a dictionary, as produced by :func:`as_dict`.
 
-        If a 'raw' key with a valid hex string is present, the transaction is reconstructed by parsing
-        the raw transaction bytes. Otherwise, Input and Output objects are rebuilt from the dict data.
+        If a 'raw' key with a valid hex string is present, the transaction is reconstructed by parsing the raw
+        transaction bytes. Otherwise, Input and Output objects are rebuilt from the dict data.
 
         :param data: Transaction dictionary
         :type data: dict
-
         :return Transaction:
         """
 
@@ -1483,9 +1369,7 @@ class TransactionMixin:
         raw_hex = data.get("raw")
         raw_hex_str: str = raw_hex if isinstance(raw_hex, str) else ""
         if raw_hex_str:
-            t = cls.parse_hex(
-                raw_hex_str, strict=False, network=_str("network", DEFAULT_NETWORK)
-            )
+            t = cls.parse_hex(raw_hex_str, strict=False, network=_str("network", DEFAULT_NETWORK))
             t.status = _str("status", "new")
             t.verified = _bool("verified", False)
             t.confirmations = _int_or_none("confirmations")
@@ -1514,44 +1398,38 @@ class TransactionMixin:
             if not isinstance(inp_d, dict):
                 continue
 
-            def _id_str(k: str, d: str = "") -> str:
-                v = inp_d.get(k, d)
+            def _id_str(k: str, d: str = "", _src: dict = inp_d) -> str:
+                v = _src.get(k, d)
                 return v if isinstance(v, str) else d
 
-            def _id_int(k: str, d: int = 0) -> int:
-                v = inp_d.get(k, d)
+            def _id_int(k: str, d: int = 0, _src: dict = inp_d) -> int:
+                v = _src.get(k, d)
                 return v if isinstance(v, int) and not isinstance(v, bool) else d
 
-            def _id_int_or_none(k: str) -> int | None:
-                v = inp_d.get(k)
+            def _id_int_or_none(k: str, _src: dict = inp_d) -> int | None:
+                v = _src.get(k)
                 if isinstance(v, int) and not isinstance(v, bool):
                     return v
                 return None
 
-            def _id_str_or_none(k: str) -> str | None:
-                v = inp_d.get(k)
+            def _id_str_or_none(k: str, _src: dict = inp_d) -> str | None:
+                v = _src.get(k)
                 return v if isinstance(v, str) else None
 
-            def _id_bool(k: str, d: bool = False) -> bool:
-                v = inp_d.get(k, d)
+            def _id_bool(k: str, d: bool = False, _src: dict = inp_d) -> bool:
+                v = _src.get(k, d)
                 return v if isinstance(v, bool) else d
 
-            def _id_bool_or_none(k: str) -> bool | None:
-                v = inp_d.get(k)
+            def _id_bool_or_none(k: str, _src: dict = inp_d) -> bool | None:
+                v = _src.get(k)
                 return v if isinstance(v, bool) else None
 
             _sigs_raw = inp_d.get("signatures", [])
-            _sigs_list: list[str] = (
-                [s for s in _sigs_raw if isinstance(s, str)]
-                if isinstance(_sigs_raw, list)
-                else []
-            )
+            _sigs_list: list[str] = [s for s in _sigs_raw if isinstance(s, str)] if isinstance(_sigs_raw, list) else []
 
             _pkeys_raw = inp_d.get("public_keys", [])
             _pkeys_list: list[Key | HDKey | bytes | str] = (
-                [s for s in _pkeys_raw if isinstance(s, str)]
-                if isinstance(_pkeys_raw, list)
-                else []
+                [s for s in _pkeys_raw if isinstance(s, str)] if isinstance(_pkeys_raw, list) else []
             )
 
             inp = Input(
@@ -1561,9 +1439,7 @@ class TransactionMixin:
                 signatures=[bytes.fromhex(s) for s in _sigs_list],
                 public_hash=bytes.fromhex(_id_str("public_hash")),
                 unlocking_script=bytes.fromhex(_id_str("unlocking_script")),
-                unlocking_script_unsigned=bytes.fromhex(
-                    _id_str("unlocking_script_unsigned")
-                ),
+                unlocking_script_unsigned=bytes.fromhex(_id_str("unlocking_script_unsigned")),
                 script_type=_id_str_or_none("script_type"),
                 address=_id_str("address"),
                 sequence=_id_int("sequence", 0xFFFFFFFF),
@@ -1591,26 +1467,26 @@ class TransactionMixin:
             if not isinstance(out_d, dict):
                 continue
 
-            def _od_str(k: str, d: str = "") -> str:
-                v = out_d.get(k, d)
+            def _od_str(k: str, d: str = "", _src: dict = out_d) -> str:
+                v = _src.get(k, d)
                 return v if isinstance(v, str) else d
 
-            def _od_int(k: str, d: int = 0) -> int:
-                v = out_d.get(k, d)
+            def _od_int(k: str, d: int = 0, _src: dict = out_d) -> int:
+                v = _src.get(k, d)
                 return v if isinstance(v, int) and not isinstance(v, bool) else d
 
-            def _od_int_or_none(k: str) -> int | None:
-                v = out_d.get(k)
+            def _od_int_or_none(k: str, _src: dict = out_d) -> int | None:
+                v = _src.get(k)
                 if isinstance(v, int) and not isinstance(v, bool):
                     return v
                 return None
 
-            def _od_str_or_none(k: str) -> str | None:
-                v = out_d.get(k)
+            def _od_str_or_none(k: str, _src: dict = out_d) -> str | None:
+                v = _src.get(k)
                 return v if isinstance(v, str) else None
 
-            def _od_bool(k: str, d: bool = False) -> bool:
-                v = out_d.get(k, d)
+            def _od_bool(k: str, d: bool = False, _src: dict = out_d) -> bool:
+                v = _src.get(k, d)
                 return v if isinstance(v, bool) else d
 
             out = Output(
@@ -1674,8 +1550,7 @@ class TransactionMixin:
 
     @staticmethod
     def load(txid: str | None = None, filename: str | None = None) -> TransactionMixin:
-        """
-        Load transaction object from file which has been stored with the :func:`save` method.
+        """Load transaction object from file which has been stored with the :func:`save` method.
 
         Specify transaction ID or filename.
 
@@ -1683,7 +1558,6 @@ class TransactionMixin:
         :type txid: str
         :param filename: Name of transaction object file
         :type filename: str
-
         :return Transaction:
         """
         if not filename and not txid:
@@ -1701,12 +1575,11 @@ class TransactionMixin:
         return FluxTransaction.from_dict(data)
 
     def save(self, filename: str | None = None) -> None:
-        """
-        Store transaction object as file, so it can be imported in fluxwallet later with the :func:`load` method.
+        """Store transaction object as file, so it can be imported in fluxwallet later with the :func:`load` method.
 
-        :param filename: Location and name of file, leave empty to store transaction in fluxwallet data directory: .fluxwallet/<transaction_id.tx)
+        :param filename: Location and name of file, leave empty to store transaction in
+            fluxwallet data directory: .fluxwallet/<transaction_id.tx)
         :type filename: str
-
         :return:
         """
         if not filename:
@@ -1726,12 +1599,7 @@ class TransactionMixin:
         self,
     ) -> dict[
         str,
-        str
-        | int
-        | bool
-        | list[dict[str, str | int | bool | list[str] | None]]
-        | datetime
-        | None,
+        str | int | bool | list[dict[str, str | int | bool | list[str] | None]] | datetime | None,
     ]:
         """
         Return Json dictionary with transaction information: Inputs, outputs, version and locktime
@@ -1772,8 +1640,7 @@ class TransactionMixin:
         }
 
     def as_json(self) -> str:
-        """
-        Get current key as json formatted string
+        """Get current key as json formatted string.
 
         :return str:
         """
@@ -1781,21 +1648,17 @@ class TransactionMixin:
         return json.dumps(adict, indent=4, default=str)
 
     def info(self) -> None:
-        """
-        Prints transaction information to standard output
-        """
+        """Prints transaction information to standard output."""
 
         print(f"Transaction {self.txid}")
         print(f"Date: {self.date}")
         print(f"Network: {self.network.name}")
         if self.locktime and self.locktime != 0xFFFFFFFF:
             if self.locktime < 500000000:
-                print("Locktime: Until block %d" % self.locktime)
+                print(f"Locktime: Until block {self.locktime}")
             else:
-                print(
-                    f"Locktime: Until {datetime.fromtimestamp(self.locktime, tz=None)} UTC"
-                )
-        print("Version: %d" % self.version_int)
+                print(f"Locktime: Until {datetime.fromtimestamp(self.locktime, tz=None)} UTC")
+        print(f"Version: {self.version_int}")
         print(f"Witness type: {self.witness_type}")
         print(f"Status: {self.status}")
         print(f"Verified: {self.verified}")
@@ -1815,48 +1678,28 @@ class TransactionMixin:
             elif ti.valid is False:
                 validstr = "invalid"
             print(
-                "  %s %s; sigs: %d (%d-of-%d) %s"
-                % (
-                    ti.witness_type,
-                    ti.script_type,
-                    len(ti.signatures),
-                    ti.sigs_required or 0,
-                    len(ti.keys),
-                    validstr,
-                )
+                f"  {ti.witness_type} {ti.script_type}; sigs: {len(ti.signatures)}"
+                f" ({ti.sigs_required or 0}-of-{len(ti.keys)}) {validstr}"
             )
             if ti.sequence <= SEQUENCE_REPLACE_BY_FEE:
                 replace_by_fee = True
             if ti.sequence <= SEQUENCE_LOCKTIME_DISABLE_FLAG:
                 if ti.sequence & SEQUENCE_LOCKTIME_TYPE_FLAG:
-                    print(
-                        "  Relative timelock for %d seconds"
-                        % (512 * (ti.sequence - SEQUENCE_LOCKTIME_TYPE_FLAG))
-                    )
+                    print(f"  Relative timelock for {512 * (ti.sequence - SEQUENCE_LOCKTIME_TYPE_FLAG)} seconds")
                 else:
-                    print("  Relative timelock for %d blocks" % ti.sequence)
+                    print(f"  Relative timelock for {ti.sequence} blocks")
             if ti.locktime_cltv:
                 if ti.locktime_cltv & SEQUENCE_LOCKTIME_TYPE_FLAG:
-                    print(
-                        "  Check Locktime Verify (CLTV) for %d seconds"
-                        % (512 * (ti.locktime_cltv - SEQUENCE_LOCKTIME_TYPE_FLAG))
-                    )
+                    cltv_seconds = 512 * (ti.locktime_cltv - SEQUENCE_LOCKTIME_TYPE_FLAG)
+                    print(f"  Check Locktime Verify (CLTV) for {cltv_seconds} seconds")
                 else:
-                    print(
-                        "  Check Locktime Verify (CLTV) for %d blocks"
-                        % ti.locktime_cltv
-                    )
+                    print(f"  Check Locktime Verify (CLTV) for {ti.locktime_cltv} blocks")
             if ti.locktime_csv:
                 if ti.locktime_csv & SEQUENCE_LOCKTIME_TYPE_FLAG:
-                    print(
-                        "  Check Sequence Verify Timelock (CSV) for %d seconds"
-                        % (512 * (ti.locktime_csv - SEQUENCE_LOCKTIME_TYPE_FLAG))
-                    )
+                    csv_seconds = 512 * (ti.locktime_csv - SEQUENCE_LOCKTIME_TYPE_FLAG)
+                    print(f"  Check Sequence Verify Timelock (CSV) for {csv_seconds} seconds")
                 else:
-                    print(
-                        "  Check Sequence Verify Timelock (CSV) for %d blocks"
-                        % ti.locktime_csv
-                    )
+                    print(f"  Check Sequence Verify Timelock (CSV) for {ti.locktime_csv} blocks")
 
         print("Outputs")
         for to in self.outputs:
@@ -1884,18 +1727,19 @@ class TransactionMixin:
         print(f"Block: {self.block_height}")
 
     def set_locktime_relative_blocks(self, blocks: int, input_index_n: int = 0) -> None:
-        """
-        Set nSequence relative locktime for this transaction. The transaction will only be valid if the specified number of blocks has been mined since the previous UTXO is confirmed.
+        """Set nSequence relative locktime for this transaction. The transaction will only be valid if the specified
+        number of blocks has been mined since the previous UTXO is confirmed.
 
         Maximum number of blocks is 65535 as defined in BIP-0068, which is around 455 days.
 
-        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so existing signatures for this input will be removed.
+        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so
+        existing signatures for this input will be removed.
 
-        :param blocks: The blocks value is the number of blocks since the previous transaction output has been confirmed.
+        :param blocks: The blocks value is the number of blocks since the previous transaction output has been
+            confirmed.
         :type blocks: int
         :param input_index_n: Index number of input for nSequence locktime
         :type input_index_n: int
-
         :return:
         """
         if blocks == 0 or blocks == 0xFFFFFFFF:
@@ -1903,29 +1747,27 @@ class TransactionMixin:
             self.sign(index_n=input_index_n, replace_signatures=True)
             return
         if blocks > SEQUENCE_LOCKTIME_MASK:
-            raise TransactionError(
-                "Number of nSequence timelock blocks exceeds %d"
-                % SEQUENCE_LOCKTIME_MASK
-            )
+            raise TransactionError(f"Number of nSequence timelock blocks exceeds {SEQUENCE_LOCKTIME_MASK}")
         self.inputs[input_index_n].sequence = blocks
         self.version_int = 2
         self.sign_and_update(index_n=input_index_n)
 
     def set_locktime_relative_time(self, seconds: int, input_index_n: int = 0) -> None:
-        """
-        Set nSequence relative locktime for this transaction. The transaction will only be valid if the specified amount of seconds have been passed since the previous UTXO is confirmed.
+        """Set nSequence relative locktime for this transaction. The transaction will only be valid if the specified
+        amount of seconds have been passed since the previous UTXO is confirmed.
 
-        Number of seconds will be rounded to the nearest 512 seconds. Any value below 512 will be interpreted as 512 seconds.
+        Number of seconds will be rounded to the nearest 512 seconds. Any value below 512 will be interpreted as 512
+        seconds.
 
         Maximum number of seconds is 33553920 (512 * 65535), which equals 384 days. See BIP-0068 definition.
 
-        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so existing signatures for this input will be removed.
+        When setting a relative timelock, the transaction version must be at least 2. The transaction will be updated so
+        existing signatures for this input will be removed.
 
         :param seconds: Number of seconds since the related previous transaction output has been confirmed.
         :type seconds: int
         :param input_index_n: Index number of input for nSequence locktime
         :type input_index_n: int
-
         :return:
         """
         if seconds == 0 or seconds == 0xFFFFFFFF:
@@ -1935,25 +1777,19 @@ class TransactionMixin:
         if seconds < 512:
             seconds = 512
         elif (seconds // 512) > SEQUENCE_LOCKTIME_MASK:
-            raise TransactionError(
-                "Number of relative nSeqence timelock seconds exceeds %d"
-                % SEQUENCE_LOCKTIME_MASK
-            )
-        self.inputs[input_index_n].sequence = (
-            seconds // 512 + SEQUENCE_LOCKTIME_TYPE_FLAG
-        )
+            raise TransactionError(f"Number of relative nSeqence timelock seconds exceeds {SEQUENCE_LOCKTIME_MASK}")
+        self.inputs[input_index_n].sequence = seconds // 512 + SEQUENCE_LOCKTIME_TYPE_FLAG
         self.version_int = 2
         self.sign_and_update(index_n=input_index_n)
 
     def set_locktime_blocks(self, blocks: int) -> None:
-        """
-        Set nLocktime, a transaction level absolute lock time in blocks using the transaction sequence field.
+        """Set nLocktime, a transaction level absolute lock time in blocks using the transaction sequence field.
 
         So for example if you set this value to 600000 the transaction will only be valid after block 600000.
 
-        :param blocks: Transaction is valid after supplied block number. Value must be between 0 and 500000000. Zero means no locktime.
+        :param blocks: Transaction is valid after supplied block number. Value must be between 0 and 500000000. Zero
+            means no locktime.
         :type blocks: int
-
         :return:
         """
         if blocks == 0 or blocks == 0xFFFFFFFF:
@@ -1962,9 +1798,7 @@ class TransactionMixin:
             self.verify()
             return
         if blocks > 500000000:
-            raise TransactionError(
-                "Number of locktime blocks must be below %d" % 500000000
-            )
+            raise TransactionError(f"Number of locktime blocks must be below {500000000}")
         self.locktime = blocks
         if blocks != 0 and blocks != 0xFFFFFFFF:
             for i in self.inputs:
@@ -1973,8 +1807,7 @@ class TransactionMixin:
         self.sign_and_update()
 
     def set_locktime_time(self, timestamp: int) -> None:
-        """
-        Set nLocktime, a transaction level absolute lock time in timestamp using the transaction sequence field.
+        """Set nLocktime, a transaction level absolute lock time in timestamp using the transaction sequence field.
 
         :param timestamp: Transaction is valid after the given timestamp. Value must be between 500000000 and 0xfffffffe
         :return:
@@ -1986,13 +1819,9 @@ class TransactionMixin:
             return
 
         if timestamp <= 500000000:
-            raise TransactionError(
-                "Timestamp must have a value higher then %d" % 500000000
-            )
+            raise TransactionError(f"Timestamp must have a value higher then {500000000}")
         if timestamp > 0xFFFFFFFE:
-            raise TransactionError(
-                "Timestamp must have a value lower then %d" % 0xFFFFFFFE
-            )
+            raise TransactionError(f"Timestamp must have a value lower then {0xFFFFFFFE}")
         self.locktime = timestamp
 
         # Input sequence value must be below 0xffffffff
@@ -2003,19 +1832,10 @@ class TransactionMixin:
 
     def validate(self) -> bool:
         """Validate transaction against Flux consensus rules before broadcast."""
-        from fluxwallet.flux_transaction import (
-            MAX_MONEY,
-            MAX_STANDARD_TX_SIGOPS,
-            MAX_TX_SIZE_AFTER_SAPLING,
-            NULL_PREVOUT,
-        )
-
         # Size limit
         raw = self.raw()
         if len(raw) > MAX_TX_SIZE_AFTER_SAPLING:
-            raise TransactionError(
-                f"Transaction size {len(raw)} exceeds limit {MAX_TX_SIZE_AFTER_SAPLING}"
-            )
+            raise TransactionError(f"Transaction size {len(raw)} exceeds limit {MAX_TX_SIZE_AFTER_SAPLING}")
 
         # Output value bounds + overflow
         total_output: int = 0
@@ -2045,9 +1865,7 @@ class TransactionMixin:
         # Sigop count
         sigops = self.count_sigops()
         if sigops > MAX_STANDARD_TX_SIGOPS:
-            raise TransactionError(
-                f"Sigop count {sigops} exceeds limit {MAX_STANDARD_TX_SIGOPS}"
-            )
+            raise TransactionError(f"Sigop count {sigops} exceeds limit {MAX_STANDARD_TX_SIGOPS}")
 
         return True
 
@@ -2056,9 +1874,7 @@ class TransactionMixin:
         count = 0
         for inp in self.inputs:
             if inp.script:
-                count += _count_script_sigops(
-                    inp.script.raw if hasattr(inp.script, "raw") else inp.script
-                )
+                count += _count_script_sigops(inp.script.raw if hasattr(inp.script, "raw") else inp.script)
         for out in self.outputs:
             if out.lock_script:
                 count += _count_script_sigops(out.lock_script)
@@ -2073,14 +1889,14 @@ class TransactionMixin:
         fail_on_unknown_key: bool = True,
         replace_signatures: bool = False,
     ) -> None:
-        """
-        Sign the transaction input with provided private key
+        """Sign the transaction input with provided private key.
 
         :param keys: A private key or list of private keys
         :type keys: HDKey, Key, bytes, list
         :param index_n: Index of transaction input. Leave empty to sign all inputs
         :type index_n: int
-        :param multisig_key_n: Index number of key for multisig input for segwit transactions. Leave empty if not known. If not specified all possibilities will be checked
+        :param multisig_key_n: Index number of key for multisig input for segwit transactions. Leave empty if not known.
+            If not specified all possibilities will be checked
         :type multisig_key_n: int
         :param hash_type: Specific hash type, default is SIGHASH_ALL
         :type hash_type: int
@@ -2088,7 +1904,6 @@ class TransactionMixin:
         :type fail_on_unknown_key: bool
         :param replace_signatures: Replace signature with new one if already signed.
         :type replace_signatures: bool
-
         :return None:
         """
 
@@ -2105,9 +1920,7 @@ class TransactionMixin:
         for tid in tids:
             n_signs: int = 0
             _raw_compressed = self.inputs[tid].compressed
-            _tid_compressed: bool = (
-                _raw_compressed if isinstance(_raw_compressed, bool) else True
-            )
+            _tid_compressed: bool = _raw_compressed if isinstance(_raw_compressed, bool) else True
             tid_keys: list[HDKey | Key] = [
                 k
                 if isinstance(k, (HDKey, Key))
@@ -2126,38 +1939,26 @@ class TransactionMixin:
                 self.inputs[tid].update_scripts(hash_type=hash_type)
             if self.inputs[tid].script_type == "coinbase":
                 raise TransactionError("Can not sign coinbase transactions")
-            pub_key_list: list[bytes] = [
-                k.public_byte or b"" for k in self.inputs[tid].keys
-            ]
+            pub_key_list: list[bytes] = [k.public_byte or b"" for k in self.inputs[tid].keys]
             n_total_sigs: int = len(self.inputs[tid].keys)
             _empty_sigs: list[Signature | str] = ["" for _ in range(n_total_sigs)]
             sig_domain: list[Signature | str] = _empty_sigs
 
             # this should store on the tx
-            txid: bytes = self.signature_hash(
-                tid, hash_type=hash_type, witness_type=self.inputs[tid].witness_type
-            )
+            txid: bytes = self.signature_hash(tid, hash_type=hash_type, witness_type=self.inputs[tid].witness_type)
             for key in tid_keys:
                 # Check if signature signs known key and is not already in list
                 if key.public_byte not in pub_key_list:
                     if fail_on_unknown_key:
-                        raise TransactionError(
-                            f"This key does not sign any known key: {key.public_hex}"
-                        )
-                    _logger.info(
-                        f"This key does not sign any known key: {key.public_hex}"
-                    )
+                        raise TransactionError(f"This key does not sign any known key: {key.public_hex}")
+                    _logger.info(f"This key does not sign any known key: {key.public_hex}")
                     continue
-                if not replace_signatures and key in [
-                    x.public_key for x in self.inputs[tid].signatures
-                ]:
+                if not replace_signatures and key in [x.public_key for x in self.inputs[tid].signatures]:
                     _logger.info(f"Key {key.public_hex} already signed")
                     break
 
                 if not key.private_byte:
-                    raise TransactionError(
-                        "Please provide a valid private key to sign the transaction"
-                    )
+                    raise TransactionError("Please provide a valid private key to sign the transaction")
                 sig: Signature = sign(txid, key)
                 newsig_pos: int = pub_key_list.index(key.public_byte)
                 sig_domain[newsig_pos] = sig
@@ -2185,30 +1986,22 @@ class TransactionMixin:
                             placed = True
                             break
                     if not placed:
-                        free_positions: list[int] = [
-                            i for i, s in enumerate(sig_domain) if s == ""
-                        ]
+                        free_positions: list[int] = [i for i, s in enumerate(sig_domain) if s == ""]
                         if free_positions:
                             sig_domain[free_positions[0]] = sig
                             n_sigs_to_insert -= 1
             if n_sigs_to_insert:
-                _logger.info(
-                    "Some signatures are replaced with the signatures of the provided keys"
-                )
-            self.inputs[tid].signatures = [
-                s for s in sig_domain if isinstance(s, Signature)
-            ]
+                _logger.info("Some signatures are replaced with the signatures of the provided keys")
+            self.inputs[tid].signatures = [s for s in sig_domain if isinstance(s, Signature)]
             self.inputs[tid].update_scripts(hash_type)
 
         self.validate()
 
     def sign_and_update(self, index_n: int | None = None) -> None:
-        """
-        Update transaction ID and resign. Use if some properties of the transaction changed
+        """Update transaction ID and resign. Use if some properties of the transaction changed.
 
         :param index_n: Index of transaction input. Leave empty to sign all inputs
         :type index_n: int
-
         :return:
         """
 
@@ -2225,17 +2018,8 @@ class TransactionMixin:
         self,
         prev_txid: bytes | str,
         output_n: bytes | int,
-        keys: SequenceABC[Key | HDKey | bytes | str]
-        | Key
-        | HDKey
-        | bytes
-        | str
-        | None = None,
-        signatures: SequenceABC[Signature | bytes | str]
-        | Signature
-        | bytes
-        | str
-        | None = None,
+        keys: SequenceABC[Key | HDKey | bytes | str] | Key | HDKey | bytes | str | None = None,
+        signatures: SequenceABC[Signature | bytes | str] | Signature | bytes | str | None = None,
         public_hash: bytes = b"",
         unlocking_script: bytes | str = b"",
         unlocking_script_unsigned: bytes | str | None = None,
@@ -2256,8 +2040,7 @@ class TransactionMixin:
         encoding: str | None = None,
         strict: bool = True,
     ) -> int:
-        """
-        Add input to this transaction
+        """Add input to this transaction.
 
         Wrapper for append method of Input class.
 
@@ -2285,7 +2068,8 @@ class TransactionMixin:
         :type compressed: bool
         :param sigs_required: Number of signatures required for a p2sh_multisig unlocking script
         :param sigs_required: int
-        :param sort: Sort public keys according to BIP0045 standard. Default is False to avoid unexpected change of key order.
+        :param sort: Sort public keys according to BIP0045 standard. Default is False to avoid
+            unexpected change of key order.
         :type sort: boolean
         :param index_n: Index number of position in transaction, leave empty to add input to end of inputs list
         :type index_n: int
@@ -2299,11 +2083,13 @@ class TransactionMixin:
         :type locktime_csv: int
         :param key_path: Key path of input key as BIP32 string or list
         :type key_path: str, list
-        :param witness_type: Specify witness/signature position: 'segwit' or 'legacy'. Determine from script, address or encoding if not specified.
+        :param witness_type: Specify witness/signature position: 'segwit' or 'legacy'. Determine
+            from script, address or encoding if not specified.
         :type witness_type: str
         :param witnesses: List of witnesses for inputs, used for segwit transactions for instance.
         :type witnesses: list of bytes, list of str
-        :param encoding: Address encoding used. For example bech32/base32 or base58. Leave empty to derive from script or script type
+        :param encoding: Address encoding used. For example bech32/base32 or base58. Leave empty
+            to derive from script or script type
         :type encoding: str
         :param strict: Raise exception when input is malformed or incomplete
         :type strict: bool
@@ -2318,10 +2104,7 @@ class TransactionMixin:
         else:
             sequence_int = sequence
 
-        if (
-            self.version == b"\x00\x00\x00\x01"
-            and 0 < sequence_int < SEQUENCE_LOCKTIME_DISABLE_FLAG
-        ):
+        if self.version == b"\x00\x00\x00\x01" and 0 < sequence_int < SEQUENCE_LOCKTIME_DISABLE_FLAG:
             self.version = b"\x00\x00\x00\x02"
             self.version_int = 2
 
@@ -2355,13 +2138,8 @@ class TransactionMixin:
             network=self.network.name,
         )
         for existing in self.inputs:
-            if (
-                existing.prev_txid == inp.prev_txid
-                and existing.output_n == inp.output_n
-            ):
-                raise TransactionError(
-                    "Duplicate input: %s:%d" % (inp.prev_txid, inp.output_n)
-                )
+            if existing.prev_txid == inp.prev_txid and existing.output_n == inp.output_n:
+                raise TransactionError(f"Duplicate input: {inp.prev_txid}:{inp.output_n}")
         self.inputs.append(inp)
         return index_n
 
@@ -2379,8 +2157,7 @@ class TransactionMixin:
         spending_index_n: int | None = None,
         strict: bool = True,
     ) -> int:
-        """
-        Add an output to this transaction
+        """Add an output to this transaction.
 
         Wrapper for the append method of the Output class.
 
@@ -2392,13 +2169,15 @@ class TransactionMixin:
         :type public_hash: bytes, str
         :param public_key: Destination public key
         :type public_key: bytes, str
-        :param lock_script: Locking script of output. If not provided a default unlocking script will be provided with a public key hash.
+        :param lock_script: Locking script of output. If not provided a default unlocking script will be provided with a
+            public key hash.
         :type lock_script: bytes, str
         :param spent: Has output been spent in new transaction?
         :type spent: bool, None
         :param output_n: Index number of output in transaction
         :type output_n: int
-        :param encoding: Address encoding used. For example bech32/base32 or base58. Leave empty for to derive from script or script type
+        :param encoding: Address encoding used. For example bech32/base32 or base58. Leave empty for to derive from
+            script or script type
         :type encoding: str
         :param spending_txid: Transaction hash of input spending this transaction output
         :type spending_txid: str
@@ -2406,7 +2185,6 @@ class TransactionMixin:
         :type spending_index_n: int
         :param strict: Raise exception when output is malformed or incomplete
         :type strict: bool
-
         :return int: Transaction output number (output_n)
         """
 
@@ -2414,9 +2192,7 @@ class TransactionMixin:
         if output_n is None:
             output_n = len(self.outputs)
         if not float(value).is_integer():
-            raise TransactionError(
-                "Output must be of type integer and contain no decimals"
-            )
+            raise TransactionError("Output must be of type integer and contain no decimals")
         if lock_script.startswith(b"\x6a") and value != 0:
             raise TransactionError("Output value for OP_RETURN script must be 0")
         self.outputs.append(
@@ -2438,18 +2214,16 @@ class TransactionMixin:
         return output_n
 
     def merge_transaction(self, transaction: TransactionProtocol) -> None:
-        """
-        Merge this transaction with provided Transaction object.
+        """Merge this transaction with provided Transaction object.
 
         Add all inputs and outputs of a transaction to this Transaction object. Because the transaction signature
         changes with this operation, the transaction inputs need to be signed again.
 
-        Can be used to implement CoinJoin. Where two or more unrelated Transactions are merged into 1 transaction
-        to safe fees and increase privacy.
+        Can be used to implement CoinJoin. Where two or more unrelated Transactions are merged into 1 transaction to
+        safe fees and increase privacy.
 
         :param transaction: The transaction to be merged
         :type transaction: Transaction
-
         """
         self.inputs += transaction.inputs
         self.outputs += transaction.outputs
@@ -2458,12 +2232,10 @@ class TransactionMixin:
         self.sign_and_update()
 
     def estimate_size(self, number_of_change_outputs: int = 0) -> int:
-        """
-        Get estimated vsize for current transaction based on transaction type and number of inputs and outputs.
+        """Get estimated vsize for current transaction based on transaction type and number of inputs and outputs.
 
         :param number_of_change_outputs: Number of change outputs, default is 0
         :type number_of_change_outputs: int
-
         :return int: Estimated transaction size
         """
 
@@ -2497,13 +2269,9 @@ class TransactionMixin:
             if outp.lock_script:
                 est_size += len(varstr(outp.lock_script))
             else:
-                raise TransactionError(
-                    "Need locking script for output %d to estimate size" % outp.output_n
-                )
+                raise TransactionError(f"Need locking script for output {outp.output_n} to estimate size")
         if number_of_change_outputs:
-            is_multisig: bool = (
-                bool(self.inputs and self.inputs[0].script_type == "p2sh_multisig")
-            )
+            is_multisig: bool = bool(self.inputs and self.inputs[0].script_type == "p2sh_multisig")
             co_size: int = 8
             co_size += 24 if is_multisig else 26
             est_size += number_of_change_outputs * co_size
@@ -2512,8 +2280,7 @@ class TransactionMixin:
         return est_size
 
     def calc_weight_units(self) -> int | None:
-        """
-        Calculate weight units and vsize for this Transaction.
+        """Calculate weight units and vsize for this Transaction.
 
         :return int:
         """
@@ -2528,17 +2295,14 @@ class TransactionMixin:
         return self.calc_weight_units()
 
     def calculate_fee(self) -> int:
-        """
-        Get fee for this transaction in the smallest denominator (i.e. Satoshi) based on its size and the
-        transaction.fee_per_kb value
+        """Get fee for this transaction in the smallest denominator (i.e. Satoshi) based on its size and the
+        transaction.fee_per_kb value.
 
         :return int: Estimated transaction fee
         """
 
         if not self.fee_per_kb:
-            raise TransactionError(
-                "Cannot calculate transaction fees: transaction.fee_per_kb is not set"
-            )
+            raise TransactionError("Cannot calculate transaction fees: transaction.fee_per_kb is not set")
         if self.fee_per_kb < self.network.fee_min:
             self.fee_per_kb = self.network.fee_min
         elif self.fee_per_kb > self.network.fee_max:
@@ -2550,8 +2314,7 @@ class TransactionMixin:
         return fee
 
     def update_totals(self) -> None:
-        """
-        Update input_total, output_total and fee according to inputs and outputs of this transaction
+        """Update input_total, output_total and fee according to inputs and outputs of this transaction.
 
         :return int:
         """
@@ -2565,15 +2328,13 @@ class TransactionMixin:
             self.fee = self.input_total - self.output_total
             if self.fee < 0 and not self.coinbase:
                 raise TransactionError(
-                    "Negative fee: outputs (%d) exceed inputs (%d)"
-                    % (self.output_total, self.input_total)
+                    f"Negative fee: outputs ({self.output_total}) exceed inputs ({self.input_total})"
                 )
             if self.vsize:
                 self.fee_per_kb = int((self.fee / float(self.vsize)) * 1000)
 
     def shuffle_inputs(self) -> None:
-        """
-        Shuffle transaction inputs in random order.
+        """Shuffle transaction inputs in random order.
 
         :return:
         """
@@ -2582,8 +2343,7 @@ class TransactionMixin:
             o.index_n = idx
 
     def shuffle_outputs(self) -> None:
-        """
-        Shuffle transaction outputs in random order.
+        """Shuffle transaction outputs in random order.
 
         :return:
         """
@@ -2592,8 +2352,7 @@ class TransactionMixin:
             o.output_n = idx
 
     def shuffle(self) -> None:
-        """
-        Shuffle transaction inputs and outputs in random order.
+        """Shuffle transaction inputs and outputs in random order.
 
         :return:
         """
@@ -2606,24 +2365,22 @@ class TransactionMixin:
         hash_type: int = SIGHASH_ALL,
         witness_type: str | None = None,
     ) -> str:
-        """
-        Wrapper for raw() method. Return current raw transaction hex
+        """Wrapper for raw() method. Return current raw transaction hex.
 
         :param sign_id: Create raw transaction which can be signed by transaction with this input ID
         :type sign_id: int
         :param hash_type: Specific hash type, default is SIGHASH_ALL
         :type hash_type: int
-        :param witness_type: Serialize transaction with other witness type then default. Use to create legacy raw transaction for segwit transaction to create transaction signature ID's
+        :param witness_type: Serialize transaction with other witness type then default. Use to create legacy raw
+            transaction for segwit transaction to create transaction signature ID's
         :type witness_type: str
-
         :return hexstring:
         """
 
         return self.raw(sign_id, hash_type=hash_type, witness_type=witness_type).hex()
 
     def verify(self) -> bool:
-        """
-        Verify all inputs of a transaction, check if signatures match public key.
+        """Verify all inputs of a transaction, check if signatures match public key.
 
         Does not check if UTXO is valid or has already been spent
 
@@ -2633,16 +2390,12 @@ class TransactionMixin:
         self.verified = False
         for inp in self.inputs:
             try:
-                transaction_hash: bytes = self.signature_hash(
-                    inp.index_n, inp.hash_type, inp.witness_type
-                )
+                transaction_hash: bytes = self.signature_hash(inp.index_n, inp.hash_type, inp.witness_type)
             except TransactionError as e:
                 _logger.info(f"Could not create transaction hash. Error: {e}")
                 return False
             if not transaction_hash:
-                _logger.info(
-                    "Need at least 1 key to create segwit transaction signature"
-                )
+                _logger.info("Need at least 1 key to create segwit transaction signature")
                 return False
             self.verified = inp.verify(transaction_hash)
             if not self.verified:
@@ -2685,8 +2438,7 @@ class FluxTransaction(TransactionMixin):
         strict: bool = True,
         network: str | Network = DEFAULT_NETWORK,
     ) -> FluxTransaction:
-        """
-        Parse a raw transaction and create a Transaction object
+        """Parse a raw transaction and create a Transaction object.
 
         :param rawtx: Raw transaction string
         :type rawtx: BytesIO, bytes, str
@@ -2694,7 +2446,6 @@ class FluxTransaction(TransactionMixin):
         :type strict: bool
         :param network: Network, leave empty for default network
         :type network: str, Network
-
         :return Transaction:
         """
         if isinstance(rawtx, bytes):
@@ -2711,9 +2462,8 @@ class FluxTransaction(TransactionMixin):
         strict: bool = True,
         network: str | Network = DEFAULT_NETWORK,
     ) -> FluxTransaction:
-        """
-        Parse a raw hexadecimal transaction and create a Transaction object. Wrapper for the :func:`parse_bytesio`
-        method
+        """Parse a raw hexadecimal transaction and create a Transaction object. Wrapper for the :func:`parse_bytesio`
+        method.
 
         :param rawtx: Raw transaction hexadecimal string
         :type rawtx: str
@@ -2721,7 +2471,6 @@ class FluxTransaction(TransactionMixin):
         :type strict: bool
         :param network: Network, leave empty for default network
         :type network: str, Network
-
         :return Transaction:
         """
 
@@ -2734,9 +2483,7 @@ class FluxTransaction(TransactionMixin):
         strict: bool = True,
         network: str | Network = DEFAULT_NETWORK,
     ) -> FluxTransaction:
-        """
-        Parse a raw bytes transaction and create a Transaction object.  Wrapper for the :func:`parse_bytesio`
-        method
+        """Parse a raw bytes transaction and create a Transaction object.  Wrapper for the :func:`parse_bytesio` method.
 
         :param rawtx: Raw transaction hexadecimal string
         :type rawtx: bytes
@@ -2744,7 +2491,6 @@ class FluxTransaction(TransactionMixin):
         :type strict: bool
         :param network: Network, leave empty for default network
         :type network: str, Network
-
         :return Transaction:
         """
 
@@ -2755,9 +2501,7 @@ class FluxTransaction(TransactionMixin):
         prev_hash: bytes = raw.read(32)
 
         if len(prev_hash) != 32:
-            raise TransactionError(
-                "Input transaction hash not found. Probably malformed raw transaction"
-            )
+            raise TransactionError("Input transaction hash not found. Probably malformed raw transaction")
 
         output_n: bytes = raw.read(4)
         output_n_int: int = int.from_bytes(output_n, "little")
@@ -2788,8 +2532,7 @@ class FluxTransaction(TransactionMixin):
         strict: bool = True,
         network: str | Network = DEFAULT_NETWORK,
     ) -> FluxTransaction:
-        """
-        Parse a raw transaction and create a Transaction object
+        """Parse a raw transaction and create a Transaction object.
 
         :param rawtx: Raw transaction string
         :type rawtx: BytesIO
@@ -2797,7 +2540,6 @@ class FluxTransaction(TransactionMixin):
         :type strict: bool
         :param network: Network, leave empty for default network
         :type network: str, Network
-
         :return Transaction:
         """
 
@@ -2809,11 +2551,10 @@ class FluxTransaction(TransactionMixin):
 
         try:
             pos_start: int = rawtx.tell()
-        except AttributeError:
+        except AttributeError as err:
             raise TransactionError(
-                "Provide raw transaction as BytesIO. Use parse, parse_bytes, parse_hex to parse "
-                "other data types"
-            )
+                "Provide raw transaction as BytesIO. Use parse, parse_bytes, parse_hex to parse other data types"
+            ) from err
 
         header: int = int.from_bytes(rawtx.read(4), "little")
         overwintered: bool = bool(header >> 31)
@@ -2829,7 +2570,7 @@ class FluxTransaction(TransactionMixin):
 
         inputs: list[TxIn] = []
 
-        for n in range(n_inputs):
+        for _n in range(n_inputs):
             inp: TxIn = FluxTransaction.parse_input_bytes(rawtx)
             # if inp.prevout.txid == 32 * b"\0":
             #     coinbase = True
@@ -2839,7 +2580,7 @@ class FluxTransaction(TransactionMixin):
         outputs: list[TxOut] = []
         output_total: int = 0
         n_outputs: int = read_varbyteint(rawtx)
-        for n in range(n_outputs):
+        for _n in range(n_outputs):
             out: TxOut = FluxTransaction.parse_output_bytes(rawtx)
             outputs.append(out)
             output_total += out.nValue
@@ -2963,29 +2704,16 @@ class FluxTransaction(TransactionMixin):
 
     def validate(self) -> bool:
         """Validate Flux/Sapling-specific consensus rules."""
-        from fluxwallet.flux_transaction import (
-            SAPLING_MIN_TX_VERSION,
-            TX_EXPIRY_HEIGHT_THRESHOLD,
-        )
-
         super().validate()
         if self.version_int < SAPLING_MIN_TX_VERSION:
-            raise TransactionError(
-                f"Transaction version {self.version_int} below Sapling minimum"
-            )
+            raise TransactionError(f"Transaction version {self.version_int} below Sapling minimum")
         if self.expiry_height >= TX_EXPIRY_HEIGHT_THRESHOLD:
-            raise TransactionError(
-                f"Expiry height {self.expiry_height} exceeds threshold"
-            )
+            raise TransactionError(f"Expiry height {self.expiry_height} exceeds threshold")
 
         # Non-empty transaction (daemon main.cpp:1480-1487)
-        has_shielded = bool(
-            self.sapling_tx.vShieldedSpends or self.sapling_tx.vJoinSplit
-        )
+        has_shielded = bool(self.sapling_tx.vShieldedSpends or self.sapling_tx.vJoinSplit)
         if not self.inputs and not self.outputs and not has_shielded:
-            raise TransactionError(
-                "Transaction must have at least one input, output, or shielded operation"
-            )
+            raise TransactionError("Transaction must have at least one input, output, or shielded operation")
 
         # valueBalance must be 0 when no shielded ops (daemon main.cpp:1585)
         if (
@@ -2993,22 +2721,14 @@ class FluxTransaction(TransactionMixin):
             and not self.sapling_tx.vShieldedSpends
             and not self.sapling_tx.vShieldedOutputs
         ):
-            raise TransactionError(
-                "valueBalance must be 0 when there are no shielded spends or outputs"
-            )
+            raise TransactionError("valueBalance must be 0 when there are no shielded spends or outputs")
 
         return True
 
     def __repr__(self) -> str:
         return (
-            "<FluxTransaction(id=%s, inputs=%d, outputs=%d, status=%s, network=%s)>"
-            % (
-                self.txid,
-                len(self.inputs),
-                len(self.outputs),
-                self.status,
-                self.network.name,
-            )
+            f"<FluxTransaction(id={self.txid}, inputs={len(self.inputs)}, "
+            f"outputs={len(self.outputs)}, status={self.status}, network={self.network.name})>"
         )
 
     def raw(
@@ -3039,17 +2759,11 @@ class FluxTransaction(TransactionMixin):
                 # investigate why prev_txid is reversed?!?
                 outpoint: OutPoint = OutPoint(input.prev_txid[::-1], input.output_n_int)
                 unlocking_script: FluxScript = FluxScript(input.unlocking_script)
-                self.sapling_tx.vin.append(
-                    TxIn(outpoint, unlocking_script, input.sequence)
-                )
+                self.sapling_tx.vin.append(TxIn(outpoint, unlocking_script, input.sequence))
 
             for output in self.outputs:
-                _script_raw: bytes = (
-                    output.script.raw if output.script is not None else b""
-                )
-                self.sapling_tx.vout.append(
-                    TxOut(output.value, FluxScript.from_bytes(_script_raw))
-                )
+                _script_raw: bytes = output.script.raw if output.script is not None else b""
+                self.sapling_tx.vout.append(TxOut(output.value, FluxScript.from_bytes(_script_raw)))
 
     def signature_hash(
         self,
@@ -3067,15 +2781,12 @@ class FluxTransaction(TransactionMixin):
 
         script_code: bytes = self.inputs[sign_id].unlocking_script_unsigned
 
-        sighash: bytes = self.sapling_tx.signature_hash(
-            script_code, value, sign_id, sign_id, hash_type
-        )
+        sighash: bytes = self.sapling_tx.signature_hash(script_code, value, sign_id, sign_id, hash_type)
 
         return sighash
 
     def witness_data(self) -> bytes:
-        """
-        Get witness data for all inputs of this transaction
+        """Get witness data for all inputs of this transaction.
 
         Just a hack, so we don't have to modify TransactionMixin as FLux has no witness data.
 

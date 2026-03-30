@@ -1,30 +1,26 @@
 """Shielded wallet integration tests.
 
-Covers Sapling key derivation, the commitment Merkle tree,
-and wallet-level z-address / ShieldedWallet operations.
+Covers Sapling key derivation, the commitment Merkle tree, and wallet-level z-address / ShieldedWallet operations.
 """
 
 import pytest
 
 fluxwallet_sapling = pytest.importorskip("fluxwallet_sapling")
 
-from fluxwallet.keys import Mnemonic
-from fluxwallet.sapling.keys import SaplingSpendingKey
-from fluxwallet.sapling.tree import SaplingTree
-from fluxwallet.wallet import Wallet
+from fluxwallet.keys import Mnemonic  # noqa: E402
+from fluxwallet.sapling.keys import SaplingSpendingKey  # noqa: E402
+from fluxwallet.sapling.tree import SaplingTree  # noqa: E402
+from fluxwallet.wallet import Wallet  # noqa: E402
 
-KNOWN_MNEMONIC = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
+KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 SEED = Mnemonic().to_seed(KNOWN_MNEMONIC, "")
 
 
 # -- Key derivation ----------------------------------------------------------
 
-class TestSaplingKeyDerivation:
 
+class TestSaplingKeyDerivation:
     def test_spending_key_from_seed_non_empty(self):
         sk = SaplingSpendingKey.from_seed(SEED)
         assert len(sk.raw_bytes()) > 0
@@ -55,8 +51,8 @@ class TestSaplingKeyDerivation:
 
 # -- Sapling tree -------------------------------------------------------------
 
-class TestSaplingTree:
 
+class TestSaplingTree:
     def test_empty_tree_size_zero(self):
         tree = SaplingTree()
         assert tree.size == 0
@@ -96,8 +92,8 @@ class TestSaplingTree:
 
 # -- Wallet shielded integration ---------------------------------------------
 
-class TestWalletSapling:
 
+class TestWalletSapling:
     @pytest.mark.asyncio
     async def test_z_address_prefix(self, fresh_store):
         w = await Wallet.from_mnemonic("sap_zaddr", KNOWN_MNEMONIC, network="flux")

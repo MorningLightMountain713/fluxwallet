@@ -1,27 +1,23 @@
-# -*- coding: utf-8 -*-
 #
 #    fluxwallet - SSP co-signing integration tests
 #
 
 import base64
 import json
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from fluxwallet.keys import HDKey, sign_message, verify_message, FLUX_MESSAGE_PREFIX
+import fluxwallet.wallet.core as _wmod
+from fluxwallet.keys import FLUX_MESSAGE_PREFIX, HDKey, sign_message, verify_message
 from fluxwallet.mnemonic import Mnemonic
+from fluxwallet.services.relay import SSPRelayClient
+from fluxwallet.ssp import SSPWallet, _derive_identity_key
 from fluxwallet.wallet import Wallet
 from fluxwallet.wallet_store import WalletStore
 from fluxwallet.wallets import wallet_delete_if_exists
-from fluxwallet.ssp import SSPWallet, SSP_KEY_PATH, SSP_PURPOSE, _derive_identity_key
-import fluxwallet.wallet.core as _wmod
 
-
-KNOWN_MNEMONIC = (
-    "abandon abandon abandon abandon abandon abandon "
-    "abandon abandon abandon abandon abandon about"
-)
+KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 
 @pytest.fixture(autouse=True)
@@ -34,6 +30,7 @@ def fresh_store():
 
 
 # --- Phase 1: Message Signing ---
+
 
 class TestMessageSigning:
     def test_sign_message_produces_65_bytes(self):
@@ -91,6 +88,7 @@ class TestMessageSigning:
 
 # --- BIP48 Key Derivation ---
 
+
 class TestBIP48Derivation:
     def test_identity_key_derivation(self):
         seed = Mnemonic().to_seed(KNOWN_MNEMONIC)
@@ -115,6 +113,7 @@ class TestBIP48Derivation:
 
 # --- Partial Signing ---
 
+
 @pytest.mark.asyncio
 async def test_partial_signing():
     """Sign a 2-of-2 multisig tx with only 1 key — should not raise."""
@@ -136,8 +135,11 @@ async def test_partial_signing():
     await ms.utxo_add(key.address, 100000, fake_txid, 0)
 
     dest = await ms.new_key()
-    with patch("fluxwallet.services.core.Service.blockcount",
-               new_callable=AsyncMock, return_value=2500000):
+    with patch(
+        "fluxwallet.services.core.Service.blockcount",
+        new_callable=AsyncMock,
+        return_value=2500000,
+    ):
         wt = await ms.transaction_create([(dest.address, 50000)], fee=10000)
 
     # Partial sign should NOT raise (only 1 of 2 keys)
@@ -149,8 +151,11 @@ async def test_partial_signing():
     assert len(raw) > 100
 
     # Full sign SHOULD raise (missing key #2)
-    with patch("fluxwallet.services.core.Service.blockcount",
-               new_callable=AsyncMock, return_value=2500000):
+    with patch(
+        "fluxwallet.services.core.Service.blockcount",
+        new_callable=AsyncMock,
+        return_value=2500000,
+    ):
         wt2 = await ms.transaction_create([(dest.address, 50000)], fee=10000)
 
     # verify() will fail with only 1 sig
@@ -159,6 +164,7 @@ async def test_partial_signing():
 
 
 # --- SSPWallet ---
+
 
 @pytest.mark.asyncio
 async def test_ssp_wallet_create_paired():
@@ -195,10 +201,9 @@ async def test_ssp_wallet_deterministic_identity():
 
 # --- Relay Client Auth ---
 
+
 def test_relay_auth_format():
     """Verify relay auth builds correct structure."""
-    from fluxwallet.services.relay import SSPRelayClient
-
     k = HDKey(network="flux")
     client = SSPRelayClient("https://relay.test.io", k)
 

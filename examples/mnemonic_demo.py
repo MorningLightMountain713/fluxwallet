@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Mnemonic demo — generate BIP39 seed phrases and derive keys.
+"""Mnemonic demo — generate BIP39 seed phrases and derive keys.
 
 Usage:
     uv run python examples/mnemonic_demo.py
@@ -38,7 +37,7 @@ def main():
 
     # Derive a BIP44 address: m/44'/19167'/0'/0/0
     child = master.subkey_for_path("44'/19167'/0'/0/0")
-    print(f"First address (m/44'/19167'/0'/0/0):")
+    print("First address (m/44'/19167'/0'/0/0):")
     print(f"  {child.address()}")
     print()
 

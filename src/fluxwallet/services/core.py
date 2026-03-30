@@ -23,7 +23,7 @@ import json
 import logging
 import secrets
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import wraps
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeVar, runtime_checkable
@@ -64,22 +64,14 @@ class ProviderProtocol(Protocol):
 
     async def blockcount(self) -> int: ...
     async def getbalance(self, addresslist: str | list[str]) -> int: ...
-    async def getutxos(
-        self, address: str, after_txid: str = "", limit: int = 0
-    ) -> list[ProviderUtxo]: ...
-    async def getutxos_multi(
-        self, addresslist: list[str], limit: int = 0
-    ) -> list[ProviderUtxo]: ...
+    async def getutxos(self, address: str, after_txid: str = "", limit: int = 0) -> list[ProviderUtxo]: ...
+    async def getutxos_multi(self, addresslist: list[str], limit: int = 0) -> list[ProviderUtxo]: ...
     async def gettransaction(self, txid: str) -> FluxTransaction: ...
-    async def gettransactions(
-        self, address: str, after_txid: str = "", limit: int = 50
-    ) -> list[FluxTransaction]: ...
-    async def gettransactions_by_txids(
-        self, txids: list[str]
-    ) -> tuple[list[FluxTransaction], list[str]]: ...
+    async def gettransactions(self, address: str, after_txid: str = "", limit: int = 50) -> list[FluxTransaction]: ...
+    async def gettransactions_by_txids(self, txids: list[str]) -> tuple[list[FluxTransaction], list[str]]: ...
     def get_transactions_by_address(
         self, address: str, after_tx_index: int = 0, limit: int = 0
-    ) -> AsyncGenerator[list[FluxTransaction], None]: ...
+    ) -> AsyncGenerator[list[FluxTransaction]]: ...
     async def getrawtransaction(self, txid: str) -> str: ...
     async def sendrawtransaction(self, rawtx: str) -> BroadcastResult: ...
     async def estimatefee(self, blocks: int = 1) -> int: ...
@@ -93,11 +85,10 @@ class ProviderProtocol(Protocol):
     async def close(self) -> None: ...
 
 
-T = TypeVar("T")
 R = TypeVar("R")
 
 
-def test_cache(
+def test_cache[T](
     f: Callable[..., Coroutine[object, object, T | None]],
 ) -> Callable[..., Coroutine[object, object, T | None]]:
     @wraps(f)
@@ -159,40 +150,31 @@ def provider_url_for_capability(capability: str, network: str = DEFAULT_NETWORK)
                 with fn.open("r") as f:
                     providers_defined = json.loads(f.read())
             except json.decoder.JSONDecodeError as e:
-                raise ServiceError(
-                    f"Error reading provider definitions from {fn}: {e}"
-                )
+                raise ServiceError(f"Error reading provider definitions from {fn}: {e}") from e
             break
 
     if providers_defined is None:
-        raise ServiceError(
-            "providers.json not found in user config or bundled data"
-        )
+        raise ServiceError("providers.json not found in user config or bundled data")
 
     matches = [
         pdef
         for pdef in providers_defined.values()
-        if (pdef.get("network") == network or pdef.get("network") == "")
-        and capability in pdef.get("capabilities", [])
+        if (pdef.get("network") == network or pdef.get("network") == "") and capability in pdef.get("capabilities", [])
     ]
 
     if not matches:
-        raise ServiceError(
-            f"No provider with capability '{capability}' found for network {network}"
-        )
+        raise ServiceError(f"No provider with capability '{capability}' found for network {network}")
 
     matches.sort(key=lambda p: p.get("priority", 999))
     return matches[0]["url"]
 
 
 class Service(metaclass=SingletonNetwork):
-    """
-    Class to connect to various cryptocurrency service providers. Use to receive network and blockchain information,
+    """Class to connect to various cryptocurrency service providers. Use to receive network and blockchain information,
     get specific transaction information, current network fees or push a raw transaction.
 
     The Service class connects to 1 or more service providers at random to retrieve or send information. If a service
     providers fails to correctly respond the Service class will try another available provider.
-
     """
 
     def __init__(
@@ -209,13 +191,13 @@ class Service(metaclass=SingletonNetwork):
         max_errors: int = SERVICE_MAX_ERRORS,
         strict: bool = True,
     ) -> None:
-        """
-        Create a service object for the specified network. By default, the object connect to 1 service provider, but you
-        can specify a list of providers or a minimum or maximum number of providers.
+        """Create a service object for the specified network. By default, the object connect to 1 service provider, but
+        you can specify a list of providers or a minimum or maximum number of providers.
 
         :param network: Specify network used
         :type network: str, Network
-        :param min_providers: Minimum number of providers to connect to. Default is 1. Use for instance to receive fee information from a number of providers and calculate the average fee.
+        :param min_providers: Minimum number of providers to connect to. Default is 1. Use for instance to receive fee
+            information from a number of providers and calculate the average fee.
         :type min_providers: int
         :param max_providers: Maximum number of providers to connect to. Default is 1.
         :type max_providers: int
@@ -225,11 +207,15 @@ class Service(metaclass=SingletonNetwork):
         :type timeout: int
         :param cache_uri: Database to use for caching
         :type cache_uri: str
-        :param ignore_priority: Ignores provider priority if set to True. Could be used for unit testing, so no providers are missed when testing. Default is False
+        :param ignore_priority: Ignores provider priority if set to True. Could be used for unit testing, so no
+            providers are missed when testing. Default is False
         :type ignore_priority: bool
-        :param exclude_providers: Exclude providers in this list, can be used when problems with certain providers arise.
+        :param exclude_providers: Exclude providers in this list, can be used when problems with certain providers
+            arise.
         :type exclude_providers: list of str
-        :param strict: Strict checks of valid signatures, scripts and transactions. Normally use strict=True for wallets, transaction validations etcetera. For blockchain parsing strict=False should be used, but be sure to check warnings in the log file. Default is True.
+        :param strict: Strict checks of valid signatures, scripts and transactions. Normally use strict=True for
+            wallets, transaction validations etcetera. For blockchain parsing strict=False should be used, but be sure
+            to check warnings in the log file. Default is True.
         :type strict: bool
         """
 
@@ -254,21 +240,17 @@ class Service(metaclass=SingletonNetwork):
                 except json.decoder.JSONDecodeError as e:  # pragma: no cover
                     errstr = f"Error reading provider definitions from {fn}: {e}"
                     _logger.warning(errstr)
-                    raise ServiceError(errstr)
+                    raise ServiceError(errstr) from e
                 break
         if self.providers_defined is None:
-            raise ServiceError(
-                "providers.json not found in user config or bundled data"
-            )
+            raise ServiceError("providers.json not found in user config or bundled data")
 
         for pname, pdef in list(self.providers_defined.items()):
             url = pdef.get("url", "")
             if url:
                 parsed = yarl.URL(url)
                 if parsed.scheme and parsed.scheme not in ("http", "https"):
-                    _logger.warning(
-                        "Skipping provider %s: unsupported scheme (%s)", pname, url
-                    )
+                    _logger.warning("Skipping provider %s: unsupported scheme (%s)", pname, url)
                     del self.providers_defined[pname]
 
         provider_list = [self.providers_defined[x]["provider"] for x in self.providers_defined]
@@ -280,16 +262,13 @@ class Service(metaclass=SingletonNetwork):
             providers = [providers]
         for p in providers:
             if p not in provider_list:
-                raise ServiceError(
-                    f"Provider '{p}' not found in provider definitions"
-                )
+                raise ServiceError(f"Provider '{p}' not found in provider definitions")
 
         self.providers = {}
         for p in self.providers_defined:
-            if (
-                self.providers_defined[p]["network"] == network
-                or self.providers_defined[p]["network"] == ""
-            ) and (not providers or self.providers_defined[p]["provider"] in providers):
+            if (self.providers_defined[p]["network"] == network or self.providers_defined[p]["network"] == "") and (
+                not providers or self.providers_defined[p]["provider"] in providers
+            ):
                 self.providers.update({p: self.providers_defined[p]})
         for nop in exclude_providers:
             if nop in self.providers:
@@ -363,9 +342,7 @@ class Service(metaclass=SingletonNetwork):
             return True
         return self.providers[sp]["api_key"] == "api-key-needed"
 
-    async def _execute(
-        self, caller: Callable[[ProviderProtocol], Coroutine[object, object, R]]
-    ) -> R:
+    async def _execute(self, caller: Callable[[ProviderProtocol], Coroutine[object, object, R]]) -> R:
         """Execute a typed provider method with failover across providers."""
         self._reset_results()
 
@@ -387,14 +364,10 @@ class Service(metaclass=SingletonNetwork):
                 self.errors[sp] = err
                 _logger.warning(f"Error from provider {sp}: {err}")
                 if len(self.errors) >= self.max_errors:
-                    _logger.warning(
-                        f"Aborting, max errors exceeded: {list(self.errors.keys())}"
-                    )
+                    _logger.warning(f"Aborting, max errors exceeded: {list(self.errors.keys())}")
                     if self.results:
                         return list(self.results.values())[0]
-                    raise ServiceError(
-                        f"Max errors exceeded: {list(self.errors.keys())}"
-                    )
+                    raise ServiceError(f"Max errors exceeded: {list(self.errors.keys())}") from e
 
         if not self.resultcount:
             raise ServiceError(
@@ -404,17 +377,14 @@ class Service(metaclass=SingletonNetwork):
 
         return list(self.results.values())[0]
 
-    async def getbalance(
-        self, addresslist: list[str] | str, addresses_per_request: int = 5
-    ) -> int:
-        """
-        Get total balance for address or list of addresses
+    async def getbalance(self, addresslist: list[str] | str, addresses_per_request: int = 5) -> int:
+        """Get total balance for address or list of addresses.
 
         :param addresslist: Address or list of addresses
         :type addresslist: list, str
-        :param addresses_per_request: Maximum number of addresses per request. Default is 5. Use lower setting when you experience timeouts or service request errors, or higher when possible.
+        :param addresses_per_request: Maximum number of addresses per request. Default is 5. Use lower setting when you
+            experience timeouts or service request errors, or higher when possible.
         :type addresses_per_request: int
-
         :return dict: Balance per address
         """
         if isinstance(addresslist, str):
@@ -424,9 +394,7 @@ class Service(metaclass=SingletonNetwork):
         assert self.cache is not None
         while addresslist:
             for address in addresslist:
-                db_addr_result: (
-                    dict[str, str | int | None] | None
-                ) = await self.cache.getaddress(address)
+                db_addr_result: dict[str, str | int | None] | None = await self.cache.getaddress(address)
                 if db_addr_result is not None:
                     last_block = db_addr_result.get("last_block")
                     balance_val = db_addr_result.get("balance")
@@ -441,7 +409,7 @@ class Service(metaclass=SingletonNetwork):
                         addresslist.remove(address)
 
             al = addresslist[:addresses_per_request]
-            balance = await self._execute(lambda p: p.getbalance(al))
+            balance = await self._execute(lambda p, _al=al: p.getbalance(_al))
             if balance:
                 tot_balance += balance
 
@@ -451,21 +419,19 @@ class Service(metaclass=SingletonNetwork):
             addresslist = addresslist[addresses_per_request:]
         return tot_balance
 
-    async def getutxos(
-        self, address: str, after_txid: str = "", limit: int = MAX_TRANSACTIONS
-    ) -> list[ProviderUtxo]:
-        """
-        Get list of unspent outputs (UTXO's) for specified address.
+    async def getutxos(self, address: str, after_txid: str = "", limit: int = MAX_TRANSACTIONS) -> list[ProviderUtxo]:
+        """Get list of unspent outputs (UTXO's) for specified address.
 
         Sorted from old to new, so the highest number of confirmations first.
 
         :param address: Address string
         :type address: str
-        :param after_txid: Transaction ID of last known transaction. Only check for utxos after given tx id. Default: Leave empty to return all utxos.
+        :param after_txid: Transaction ID of last known transaction. Only check for utxos after given tx id. Default:
+            Leave empty to return all utxos.
         :type after_txid: str
-        :param limit: Maximum number of utxo's to return. Sometimes ignored by service providers if more results are returned by default.
+        :param limit: Maximum number of utxo's to return. Sometimes ignored by service providers if more results are
+            returned by default.
         :type limit: int
-
         :return list: UTXO's for address
         """
         if not isinstance(address, TYPE_TEXT):
@@ -505,9 +471,7 @@ class Service(metaclass=SingletonNetwork):
 
         return utxos_cache + utxos
 
-    async def getutxos_multi(
-        self, addresslist: list[str], limit: int = 0
-    ) -> list[ProviderUtxo]:
+    async def getutxos_multi(self, addresslist: list[str], limit: int = 0) -> list[ProviderUtxo]:
         """Get UTXOs for multiple addresses in a single API call.
 
         :param addresslist: List of address strings
@@ -519,12 +483,10 @@ class Service(metaclass=SingletonNetwork):
         return await self._execute(lambda p: p.getutxos_multi(addresslist, limit))
 
     async def get_transaction(self, txid: str) -> FluxTransaction:
-        """
-        Get a transaction by its transaction hash. Convert to fluxwallet Transaction object.
+        """Get a transaction by its transaction hash. Convert to fluxwallet Transaction object.
 
         :param txid: Transaction identification hash
         :type txid: str
-
         :return Transaction: A single transaction object
         """
         tx: FluxTransaction | None = None
@@ -550,12 +512,10 @@ class Service(metaclass=SingletonNetwork):
         return tx
 
     async def get_transactions(self, txids: list[str]) -> list[FluxTransaction]:
-        """
-        Get a transaction by its transaction hash. Convert to fluxwallet Transaction object.
+        """Get a transaction by its transaction hash. Convert to fluxwallet Transaction object.
 
         :param txid: Transaction identification hash
         :type txid: str
-
         :return Transaction: A single transaction object
         """
 
@@ -576,9 +536,7 @@ class Service(metaclass=SingletonNetwork):
                 else:
                     cache_misses.append(txid)
 
-            txs_result, failed_txids = await self._execute(
-                lambda p: p.gettransactions_by_txids(cache_misses)
-            )
+            txs_result, failed_txids = await self._execute(lambda p: p.gettransactions_by_txids(cache_misses))
             txs: list[FluxTransaction] = list(txs_result)
             if failed_txids:
                 _logger.warning(
@@ -601,19 +559,18 @@ class Service(metaclass=SingletonNetwork):
 
     async def get_transactions_by_address(
         self, address: str, after_tx_index: int = 0, limit: int = MAX_TRANSACTIONS
-    ) -> AsyncGenerator[list[FluxTransaction], None]:
-        """
-        Get all transactions for specified address.
+    ) -> AsyncGenerator[list[FluxTransaction]]:
+        """Get all transactions for specified address.
 
         Sorted from old to new, so transactions with highest number of confirmations first.
 
         :param address: Address string
         :type address: str
-        :param after_txid: Transaction ID of last known transaction. Only check for transactions after given tx id. Default: Leave empty to return all transaction. If used only provide a single address
+        :param after_txid: Transaction ID of last known transaction. Only check for transactions after given tx id.
+            Default: Leave empty to return all transaction. If used only provide a single address
         :type after_txid: str
         :param limit: Maximum number of transactions to return
         :type limit: int
-
         :return list: List of Transaction objects
         """
         self._reset_results()
@@ -623,9 +580,7 @@ class Service(metaclass=SingletonNetwork):
             raise ServiceError("Address parameter must be of type text")
 
         assert self.cache is not None
-        db_addr: dict[str, str | int | None] | None = await self.cache.getaddress(
-            address
-        )
+        db_addr: dict[str, str | int | None] | None = await self.cache.getaddress(address)
         txs_cache: list[FluxTransaction] = []
 
         # Retrieve transactions from cache
@@ -661,9 +616,7 @@ class Service(metaclass=SingletonNetwork):
                     continue
                 try:
                     provider = self._get_provider(sp)
-                    tx_generator = provider.get_transactions_by_address(
-                        address, after_tx_index, limit
-                    )
+                    tx_generator = provider.get_transactions_by_address(address, after_tx_index, limit)
                     break
                 except Exception as e:
                     err = e.msg if isinstance(e, ServiceError) else str(e)
@@ -702,19 +655,15 @@ class Service(metaclass=SingletonNetwork):
             )
 
     async def getrawtransaction(self, txid: str) -> str:
-        """
-        Get a raw transaction by its transaction hash
+        """Get a raw transaction by its transaction hash.
 
         :param txid: Transaction identification hash
         :type txid: str
-
         :return str: Raw transaction as hexstring
         """
         self.results_cache_n = 0
         assert self.cache is not None
-        rawtx_result: str | None = await self.cache.getrawtransaction(
-            bytes.fromhex(txid)
-        )
+        rawtx_result: str | None = await self.cache.getrawtransaction(bytes.fromhex(txid))
         if rawtx_result:
             self.results_cache_n = 1
             return rawtx_result
@@ -722,26 +671,23 @@ class Service(metaclass=SingletonNetwork):
         return await self._execute(lambda p: p.getrawtransaction(txid))
 
     async def sendrawtransaction(self, rawtx: str) -> BroadcastResult:
-        """
-        Push a raw transaction to the network
+        """Push a raw transaction to the network.
 
         :param rawtx: Raw transaction as hexstring or bytes
         :type rawtx: str
-
         :return BroadcastResult: Send transaction result
         """
         return await self._execute(lambda p: p.sendrawtransaction(rawtx))
 
     async def estimatefee(self, blocks: int = 3, priority: str = "") -> int:
-        """
-        Estimate fee per kilobyte for a transaction for this network with expected confirmation within a certain
-        amount of blocks
+        """Estimate fee per kilobyte for a transaction for this network with expected confirmation within a certain
+        amount of blocks.
 
         :param blocks: Expected confirmation time in blocks. Default is 3.
         :type blocks: int
-        :param priority: Priority for transaction: can be 'low', 'medium' or 'high'. Overwrites value supplied in 'blocks' argument
+        :param priority: Priority for transaction: can be 'low', 'medium' or 'high'. Overwrites value supplied in
+            'blocks' argument
         :type priority: str
-
         :return int: Fee in the smallest network denominator (satoshi)
         """
         self.results_cache_n = 0
@@ -764,9 +710,7 @@ class Service(metaclass=SingletonNetwork):
             if self.network.fee_default:
                 fee = self.network.fee_default
             else:
-                raise ServiceError(
-                    "Could not estimate fees, please define default fees in network settings"
-                )
+                raise ServiceError("Could not estimate fees, please define default fees in network settings")
         if fee < self.network.fee_min:
             fee = self.network.fee_min
         elif fee > self.network.fee_max:
@@ -819,8 +763,7 @@ class Service(metaclass=SingletonNetwork):
         page: int = 1,
         limit: int | None = None,
     ) -> Block | None:
-        """
-        Get block with specified block height or block hash from service providers.
+        """Get block with specified block height or block hash from service providers.
 
         If parse_transaction is set to True a list of Transaction object will be returned otherwise a
         list of transaction ID's.
@@ -844,7 +787,8 @@ class Service(metaclass=SingletonNetwork):
         :type parse_transactions: bool
         :param page: Page number of transaction paging. Default is start from the beginning: 1
         :type page: int
-        :param limit: Maximum amount of transaction to return. Default is 25 if parse transaction is enabled, otherwise returns all txid's (9999)
+        :param limit: Maximum amount of transaction to return. Default is 25 if parse transaction is
+            enabled, otherwise returns all txid's (9999)
         :type limit: int
 
         :return Block:
@@ -872,15 +816,10 @@ class Service(metaclass=SingletonNetwork):
             not block
             or (not len(block.transactions) and limit != 0)
             or (not is_last_page and len(block.transactions) < limit)
-            or (
-                is_last_page
-                and ((page - 1) * limit - block.tx_count + len(block.transactions)) < 0
-            )
+            or (is_last_page and ((page - 1) * limit - block.tx_count + len(block.transactions)) < 0)
         ):
             self.results_cache_n = 0
-            bd = await self._execute(
-                lambda p: p.getblock(blockid, parse_transactions, page, limit)
-            )
+            bd = await self._execute(lambda p: p.getblock(blockid, parse_transactions, page, limit))
             if not bd:
                 return None
 
@@ -911,21 +850,17 @@ class Service(metaclass=SingletonNetwork):
         return block
 
     async def getcacheaddressinfo(self, address: str) -> dict[str, str | int | None]:
-        """
-        Get address information from cache. I.e. balance, number of transactions, number of utox's, etc
+        """Get address information from cache. I.e. balance, number of transactions, number of utox's, etc.
 
         Cache will only be filled after all transactions for a specific address are retrieved (with get_transactions ie)
 
         :param address: address string
         :type address: str
-
         :return dict:
         """
         addr_dict: dict[str, str | int | None] = {"address": address}
         assert self.cache is not None
-        addr_rec: dict[str, str | int | None] | None = await self.cache.getaddress(
-            address
-        )
+        addr_rec: dict[str, str | int | None] | None = await self.cache.getaddress(address)
 
         if addr_rec is not None:
             addr_dict["balance"] = addr_rec.get("balance")
@@ -936,14 +871,12 @@ class Service(metaclass=SingletonNetwork):
         return addr_dict
 
     async def isspent(self, txid: str, output_n: int) -> bool:
-        """
-        Check if the output with provided transaction ID and output number is spent.
+        """Check if the output with provided transaction ID and output number is spent.
 
         :param txid: Transaction ID hex
         :type txid: str
         :param output_n: Output number
         :type output_n: int
-
         :return bool:
         """
         assert self.cache is not None
@@ -957,15 +890,13 @@ class Service(metaclass=SingletonNetwork):
         return False
 
     async def getinputvalues(self, t: FluxTransaction) -> FluxTransaction:
-        """
-        Retrieve values for transaction inputs for given Transaction.
+        """Retrieve values for transaction inputs for given Transaction.
 
-        Raw transactions as stored on the blockchain do not contain the input values but only the previous
-        transaction hash and index number. This method retrieves the previous transaction and reads the value.
+        Raw transactions as stored on the blockchain do not contain the input values but only the previous transaction
+        hash and index number. This method retrieves the previous transaction and reads the value.
 
         :param t: Transaction
         :type t: Transaction
-
         :return Transaction:
         """
         prev_txs: list[FluxTransaction] = []
@@ -984,20 +915,17 @@ class Service(metaclass=SingletonNetwork):
 
 
 class Cache:
-    """
-    Store transaction, utxo and address information in LMDB cache to increase speed and avoid duplicate calls to
+    """Store transaction, utxo and address information in LMDB cache to increase speed and avoid duplicate calls to
     service providers.
 
     Once confirmed a transaction is immutable so we have to fetch it from a service provider only once. When checking
     for new transactions or utxo's for a certain address we only have to check the new blocks.
 
     This class is used by the Service class and normally you won't need to access it directly.
-
     """
 
     def __init__(self, network: Network, db_uri: str = "") -> None:
-        """
-        Open Cache class
+        """Open Cache class.
 
         :param network: Specify network used
         :type network: Network
@@ -1011,16 +939,13 @@ class Cache:
         self.cache_started: bool = False
 
     async def cache_enabled(self) -> bool:
-        """
-        Check if caching is enabled. Returns False if SERVICE_CACHING_ENABLED is False or no cache is available.
+        """Check if caching is enabled. Returns False if SERVICE_CACHING_ENABLED is False or no cache is available.
 
         :return bool:
         """
         if not self.cache_started and SERVICE_CACHING_ENABLED:
             try:
-                path = (
-                    self.db_uri if self.db_uri else str(Path(FW_DATA_DIR, "cache.lmdb"))
-                )
+                path = self.db_uri if self.db_uri else str(Path(FW_DATA_DIR, "cache.lmdb"))
                 self.cache = CacheStore(path)
                 self.cache_started = True
             except Exception as e:
@@ -1045,19 +970,13 @@ class Cache:
         raw_fee = tx_data.get("fee", 0)
         fee = raw_fee if isinstance(raw_fee, int) else 0
         raw_date_val = tx_data.get("date")
-        date_val: datetime | None = (
-            datetime.fromisoformat(raw_date_val)
-            if isinstance(raw_date_val, str)
-            else None
-        )
+        date_val: datetime | None = datetime.fromisoformat(raw_date_val) if isinstance(raw_date_val, str) else None
         raw_confirmations = tx_data.get("confirmations", 0)
         confirmations = raw_confirmations if isinstance(raw_confirmations, int) else 0
         raw_block_height = tx_data.get("block_height")
         block_height = raw_block_height if isinstance(raw_block_height, int) else None
         raw_witness_type = tx_data.get("witness_type", "legacy")
-        witness_type = (
-            raw_witness_type if isinstance(raw_witness_type, str) else "legacy"
-        )
+        witness_type = raw_witness_type if isinstance(raw_witness_type, str) else "legacy"
 
         t = FluxTransaction(
             locktime=locktime,
@@ -1074,9 +993,7 @@ class Cache:
 
         for n in nodes:
             if n.get("is_input"):
-                raw_ref_txid: str | int | bytes | bool | None = n.get(
-                    "ref_txid", b"\x00" * 32
-                )
+                raw_ref_txid: str | int | bytes | bool | None = n.get("ref_txid", b"\x00" * 32)
                 ref_txid_bytes: bytes
                 if isinstance(raw_ref_txid, str):
                     ref_txid_bytes = bytes.fromhex(raw_ref_txid)
@@ -1089,9 +1006,7 @@ class Cache:
                 raw_ref_index = n.get("ref_index_n", 0)
                 ref_index = raw_ref_index if isinstance(raw_ref_index, int) else 0
                 raw_script = n.get("script", b"")
-                script: bytes | str = (
-                    raw_script if isinstance(raw_script, (bytes, str)) else b""
-                )
+                script: bytes | str = raw_script if isinstance(raw_script, (bytes, str)) else b""
                 raw_address = n.get("address", "")
                 address = raw_address if isinstance(raw_address, str) else ""
                 raw_sequence = n.get("sequence", 0xFFFFFFFF)
@@ -1101,9 +1016,7 @@ class Cache:
                 raw_index_n = n.get("index_n", 0)
                 index_n = raw_index_n if isinstance(raw_index_n, int) else 0
                 raw_witnesses = n.get("witnesses", b"")
-                witnesses: bytes = (
-                    raw_witnesses if isinstance(raw_witnesses, bytes) else b""
-                )
+                witnesses: bytes = raw_witnesses if isinstance(raw_witnesses, bytes) else b""
                 t.add_input(
                     ref_txid_bytes.hex(),
                     ref_index,
@@ -1127,23 +1040,15 @@ class Cache:
                 raw_out_value = n.get("value", 0)
                 out_value = raw_out_value if isinstance(raw_out_value, int) else 0
                 raw_out_address = n.get("address", "")
-                out_address = (
-                    raw_out_address if isinstance(raw_out_address, str) else ""
-                )
+                out_address = raw_out_address if isinstance(raw_out_address, str) else ""
                 raw_lock_script = n.get("script", b"")
-                lock_script: bytes | str = (
-                    raw_lock_script
-                    if isinstance(raw_lock_script, (bytes, str))
-                    else b""
-                )
+                lock_script: bytes | str = raw_lock_script if isinstance(raw_lock_script, (bytes, str)) else b""
                 raw_spent = n.get("spent")
                 spent = raw_spent if isinstance(raw_spent, bool) else False
                 raw_out_index = n.get("index_n", 0)
                 out_index = raw_out_index if isinstance(raw_out_index, int) else 0
                 raw_spending_index = n.get("ref_index_n")
-                spending_index = (
-                    raw_spending_index if isinstance(raw_spending_index, int) else None
-                )
+                spending_index = raw_spending_index if isinstance(raw_spending_index, int) else None
                 t.add_output(
                     out_value,
                     out_address,
@@ -1163,12 +1068,10 @@ class Cache:
 
     @test_cache
     async def get_transaction(self, txid: bytes) -> FluxTransaction | None:
-        """
-        Get transaction from cache. Returns None if not available.
+        """Get transaction from cache. Returns None if not available.
 
         :param txid: Transaction identification hash
         :type txid: bytes
-
         :return Transaction: A single Transaction object
         """
         assert self.cache is not None
@@ -1193,12 +1096,10 @@ class Cache:
 
     @test_cache
     async def getaddress(self, address: str) -> dict[str, str | int | None] | None:
-        """
-        Get address information from cache.
+        """Get address information from cache.
 
         :param address: Address string
         :type address: str
-
         :return dict: Address cache data or None
         """
         assert self.cache is not None
@@ -1213,8 +1114,7 @@ class Cache:
     async def get_transactions(
         self, address: str, after_tx_index: int = 0, limit: int = MAX_TRANSACTIONS
     ) -> list[FluxTransaction]:
-        """
-        Get transactions from cache for an address. Returns empty list if none found.
+        """Get transactions from cache for an address. Returns empty list if none found.
 
         :param address: Address string
         :type address: str
@@ -1222,7 +1122,6 @@ class Cache:
         :type after_tx_index: int
         :param limit: Maximum number of transactions to return
         :type limit: int
-
         :return list: List of Transaction objects
         """
         db_addr = await self.getaddress(address)
@@ -1271,10 +1170,7 @@ class Cache:
             cursor = txn.cursor()
             for raw_txid, raw_data in cursor:
                 tx_data = self.cache._decrypt(raw_data)
-                if (
-                    tx_data.get("network_name")
-                    and tx_data["network_name"] != self.network.name
-                ):
+                if tx_data.get("network_name") and tx_data["network_name"] != self.network.name:
                     continue
                 nodes = self.cache.get_tx_nodes(raw_txid)
                 for node in nodes:
@@ -1283,17 +1179,12 @@ class Cache:
                         break
 
         # Sort by block_height, then order_n
-        results.sort(
-            key=lambda x: (x[1].get("block_height") or 0, x[1].get("order_n") or 0)
-        )
+        results.sort(key=lambda x: (x[1].get("block_height") or 0, x[1].get("order_n") or 0))
         return results
 
     @test_cache
-    async def getblocktransactions(
-        self, height: int, page: int, limit: int
-    ) -> list[FluxTransaction]:
-        """
-        Get range of transactions from a block
+    async def getblocktransactions(self, height: int, page: int, limit: int) -> list[FluxTransaction]:
+        """Get range of transactions from a block.
 
         :param height: Block height
         :type height: int
@@ -1301,7 +1192,6 @@ class Cache:
         :type page: int
         :param limit: Number of transactions per page
         :type limit: int
-
         :return:
         """
         n_from = (page - 1) * limit
@@ -1339,12 +1229,10 @@ class Cache:
 
     @test_cache
     async def getrawtransaction(self, txid: bytes) -> str | None:
-        """
-        Get a raw transaction string from cache if available.
+        """Get a raw transaction string from cache if available.
 
         :param txid: Transaction identification hash
         :type txid: bytes
-
         :return str: Raw transaction as hexstring
         """
         assert self.cache is not None
@@ -1359,19 +1247,16 @@ class Cache:
         return t.raw_hex()
 
     @test_cache
-    async def getutxos(
-        self, address: str, after_txid: bytes | None = None
-    ) -> list[dict[str, str | int | None]]:
-        """
-        Get list of unspent outputs (UTXO's) for specified address from cache.
+    async def getutxos(self, address: str, after_txid: bytes | None = None) -> list[dict[str, str | int | None]]:
+        """Get list of unspent outputs (UTXO's) for specified address from cache.
 
         Sorted from old to new, so highest number of confirmations first.
 
         :param address: Address string
         :type address: str
-        :param after_txid: Transaction ID of last known transaction. Only check for utxos after given tx id. Default: Leave empty to return all utxos.
+        :param after_txid: Transaction ID of last known transaction. Only check for utxos after given tx id. Default:
+            Leave empty to return all utxos.
         :type after_txid: bytes
-
         :return dict: UTXO's per address
         """
         # Find all transactions with outputs for this address
@@ -1410,12 +1295,10 @@ class Cache:
 
     @test_cache
     async def estimatefee(self, blocks: int) -> int | None:
-        """
-        Get fee estimation from cache for confirmation within specified amount of blocks.
+        """Get fee estimation from cache for confirmation within specified amount of blocks.
 
         :param blocks: Expected confirmation time in blocks.
         :type blocks: int
-
         :return int: Fee in the smallest network denominator (satoshi)
         """
         if blocks <= 1:
@@ -1433,12 +1316,10 @@ class Cache:
 
     @test_cache
     async def blockcount(self, never_expires: bool = False) -> int | None:
-        """
-        Get number of blocks on the current network from cache if recent data is available.
+        """Get number of blocks on the current network from cache if recent data is available.
 
         :param never_expires: Always return latest blockcount found.
         :type never_expires: bool
-
         :return int:
         """
         assert self.cache is not None
@@ -1460,12 +1341,10 @@ class Cache:
 
     @test_cache
     async def getblock(self, blockid: int | str) -> Block | None:
-        """
-        Get specific block from cache.
+        """Get specific block from cache.
 
         :param blockid: Block height or block hash
         :type blockid: int, str
-
         :return Block:
         """
         assert self.cache is not None
@@ -1474,10 +1353,7 @@ class Cache:
             block_data = self.cache.get_block(blockid)
             if not block_data:
                 return None
-            if (
-                block_data.get("network_name")
-                and block_data["network_name"] != self.network.name
-            ):
+            if block_data.get("network_name") and block_data["network_name"] != self.network.name:
                 return None
         else:
             # Search by block hash - scan blocks
@@ -1494,33 +1370,21 @@ class Cache:
                 return None
 
         raw_block_hash = block_data.get("block_hash", b"")
-        block_hash: bytes | str = (
-            raw_block_hash if isinstance(raw_block_hash, (bytes, str)) else b""
-        )
+        block_hash: bytes | str = raw_block_hash if isinstance(raw_block_hash, (bytes, str)) else b""
         raw_network_name = block_data.get("network_name", "")
         blk_network: str = raw_network_name if isinstance(raw_network_name, str) else ""
         raw_merkle = block_data.get("merkle_root", b"")
-        merkle_root: bytes | str = (
-            raw_merkle if isinstance(raw_merkle, (bytes, str)) else b""
-        )
+        merkle_root: bytes | str = raw_merkle if isinstance(raw_merkle, (bytes, str)) else b""
         raw_time = block_data.get("time", 0)
         blk_time: int = raw_time if isinstance(raw_time, int) else 0
         raw_nonce = block_data.get("nonce", 0)
-        blk_nonce: int | bytes | str = (
-            raw_nonce if isinstance(raw_nonce, (int, bytes, str)) else 0
-        )
+        blk_nonce: int | bytes | str = raw_nonce if isinstance(raw_nonce, (int, bytes, str)) else 0
         raw_version = block_data.get("version", 1)
-        blk_version: int | bytes | str = (
-            raw_version if isinstance(raw_version, (int, bytes, str)) else 1
-        )
+        blk_version: int | bytes | str = raw_version if isinstance(raw_version, (int, bytes, str)) else 1
         raw_prev = block_data.get("prev_block", b"")
-        prev_block: bytes | str = (
-            raw_prev if isinstance(raw_prev, (bytes, str)) else b""
-        )
+        prev_block: bytes | str = raw_prev if isinstance(raw_prev, (bytes, str)) else b""
         raw_bits = block_data.get("bits", 0)
-        blk_bits: int | bytes | str = (
-            raw_bits if isinstance(raw_bits, (int, bytes, str)) else 0
-        )
+        blk_bits: int | bytes | str = raw_bits if isinstance(raw_bits, (int, bytes, str)) else 0
 
         b = Block(
             block_hash=block_hash,
@@ -1535,17 +1399,15 @@ class Cache:
         )
         raw_tx_count = block_data.get("tx_count", 0)
         b.tx_count = raw_tx_count if isinstance(raw_tx_count, int) else 0
-        _logger.info("Retrieved block with height %d from cache" % b.height)
+        _logger.info(f"Retrieved block with height {b.height} from cache")
         return b
 
     @test_cache
     async def store_blockcount(self, blockcount: int | str) -> None:
-        """
-        Store network blockcount in cache for 60 seconds
+        """Store network blockcount in cache for 60 seconds.
 
         :param blockcount: Number of latest block
         :type blockcount: int, str
-
         :return:
         """
         assert self.cache is not None
@@ -1553,21 +1415,17 @@ class Cache:
             "blockcount",
             self.network.name,
             str(blockcount),
-            expires=datetime.now(timezone.utc) + timedelta(seconds=60),
+            expires=datetime.now(UTC) + timedelta(seconds=60),
         )
 
     @test_cache
-    async def store_transaction(
-        self, t: FluxTransaction, order_n: int | None = None
-    ) -> None:
-        """
-        Store transaction in cache.
+    async def store_transaction(self, t: FluxTransaction, order_n: int | None = None) -> None:
+        """Store transaction in cache.
 
         :param t: Transaction
         :type t: Transaction
         :param order_n: Order in block
         :type order_n: int
-
         :return:
         """
         assert self.cache is not None
@@ -1576,9 +1434,7 @@ class Cache:
             _logger.info("Caching failure tx: Missing transaction hash")
             return
         if not t.date or not t.block_height or not t.network:
-            _logger.info(
-                "Caching failure tx: Incomplete transaction missing date, block height or network info"
-            )
+            _logger.info("Caching failure tx: Incomplete transaction missing date, block height or network info")
             return
         if not t.coinbase and [i for i in t.inputs if not i.value]:
             _logger.info("Caching failure tx: One the transaction inputs has value 0")
@@ -1599,32 +1455,22 @@ class Cache:
             "order_n": order_n,
             "version": t.version_int,
             "locktime": t.locktime,
-            "witness_type": t.witness_type
-            if isinstance(t.witness_type, str)
-            else t.witness_type.value,
+            "witness_type": t.witness_type if isinstance(t.witness_type, str) else t.witness_type.value,
             "expiry_height": t.expiry_height,
         }
         self.cache.put_transaction(txid, tx_data)
 
         for i in t.inputs:
-            if (
-                i.value is None or i.address is None or i.output_n is None
-            ):  # pragma: no cover
-                _logger.info(
-                    "Caching failure tx: Input value, address or output_n missing"
-                )
+            if i.value is None or i.address is None or i.output_n is None:  # pragma: no cover
+                _logger.info("Caching failure tx: Input value, address or output_n missing")
                 return
 
-            witnesses = int_to_varbyteint(len(i.witnesses)) + b"".join(
-                [bytes(varstr(w)) for w in i.witnesses]
-            )
+            witnesses = int_to_varbyteint(len(i.witnesses)) + b"".join([bytes(varstr(w)) for w in i.witnesses])
 
             node_data = {
                 "address": i.address,
                 "value": i.value,
-                "ref_txid": i.prev_txid
-                if isinstance(i.prev_txid, bytes)
-                else bytes.fromhex(i.prev_txid),
+                "ref_txid": i.prev_txid if isinstance(i.prev_txid, bytes) else bytes.fromhex(i.prev_txid),
                 "ref_index_n": i.output_n_int,
                 "script": i.unlocking_script
                 if isinstance(i.unlocking_script, bytes)
@@ -1637,12 +1483,8 @@ class Cache:
             self.cache.put_tx_node(txid, i.index_n, True, node_data)
 
         for o in t.outputs:
-            if (
-                o.value is None or o.address is None or o.output_n is None
-            ):  # pragma: no cover
-                _logger.info(
-                    "Caching failure tx: Output value, address or output_n missing"
-                )
+            if o.value is None or o.address is None or o.output_n is None:  # pragma: no cover
+                _logger.info("Caching failure tx: Output value, address or output_n missing")
                 return
 
             node_data = {
@@ -1652,11 +1494,7 @@ class Cache:
                 "ref_txid": (
                     None
                     if not o.spending_txid
-                    else (
-                        bytes.fromhex(o.spending_txid)
-                        if isinstance(o.spending_txid, str)
-                        else o.spending_txid
-                    )
+                    else (bytes.fromhex(o.spending_txid) if isinstance(o.spending_txid, str) else o.spending_txid)
                 ),
                 "ref_index_n": o.spending_index_n,
                 "script": o.lock_script
@@ -1671,14 +1509,12 @@ class Cache:
 
     @test_cache
     async def store_utxo(self, txid: str, index_n: int) -> None:
-        """
-        Mark a transaction output as unspent in cache.
+        """Mark a transaction output as unspent in cache.
 
         :param txid: Transaction ID
         :type txid: str
         :param index_n: Index number of output
         :type index_n: int
-
         :return:
         """
         assert self.cache is not None
@@ -1699,8 +1535,7 @@ class Cache:
         last_txid: bytes | None = None,
         last_tx_index: int | None = None,
     ) -> None:
-        """
-        Store address information in cache.
+        """Store address information in cache.
 
         :param address: Address string
         :type address: str
@@ -1716,7 +1551,6 @@ class Cache:
         :type last_txid: bytes
         :param last_tx_index: Index of last transaction
         :type last_tx_index: int
-
         :return:
         """
         n_txs = None
@@ -1756,28 +1590,16 @@ class Cache:
                 balance = total_out - total_in
 
         existing_result = await self.getaddress(address)
-        existing: dict[str, str | int | None] | None = (
-            existing_result if isinstance(existing_result, dict) else None
-        )
+        existing: dict[str, str | int | None] | None = existing_result if isinstance(existing_result, dict) else None
 
         assert self.cache is not None
         addr_data: dict[str, str | int | None] = {
             "network_name": self.network.name,
-            "last_block": last_block
-            if last_block
-            else (existing.get("last_block") if existing else None),
-            "balance": balance
-            if balance is not None
-            else (existing.get("balance") if existing else None),
-            "n_utxos": n_utxos
-            if n_utxos is not None
-            else (existing.get("n_utxos") if existing else None),
-            "n_txs": n_txs
-            if n_txs is not None
-            else (existing.get("n_txs") if existing else None),
-            "last_txid": (
-                last_txid.hex() if isinstance(last_txid, bytes) else last_txid
-            )
+            "last_block": last_block if last_block else (existing.get("last_block") if existing else None),
+            "balance": balance if balance is not None else (existing.get("balance") if existing else None),
+            "n_utxos": n_utxos if n_utxos is not None else (existing.get("n_utxos") if existing else None),
+            "n_txs": n_txs if n_txs is not None else (existing.get("n_txs") if existing else None),
+            "last_txid": (last_txid.hex() if isinstance(last_txid, bytes) else last_txid)
             if last_txid is not None
             else (existing.get("last_txid") if existing else None),
             "last_tx_index": last_tx_index
@@ -1788,14 +1610,12 @@ class Cache:
 
     @test_cache
     async def store_estimated_fee(self, blocks: int, fee: int) -> None:
-        """
-        Store estimated fee in cache.
+        """Store estimated fee in cache.
 
         :param blocks: Confirmation within x blocks
         :type blocks: int
         :param fee: Estimated fee in satoshis
         :type fee: int
-
         :return:
         """
         if blocks <= 1:
@@ -1810,17 +1630,15 @@ class Cache:
             varname,
             self.network.name,
             str(fee),
-            expires=datetime.now(timezone.utc) + timedelta(seconds=600),
+            expires=datetime.now(UTC) + timedelta(seconds=600),
         )
 
     @test_cache
     async def store_block(self, block: Block) -> None:
-        """
-        Store block in cache.
+        """Store block in cache.
 
         :param block: Block
         :type block: Block
-
         :return:
         """
         # Genesis block exception
@@ -1833,7 +1651,8 @@ class Cache:
                 and block.bits
                 and block.version
             )
-            and block.block_hash != b"\x00\x00\x00\x00\x00\x19\xd6h\x9c\x08Z\xe1e\x83\x1e\x93O\xf7c\xaeF" b"\xa2\xa6\xc1r\xb3\xf1\xb6\n\x8c\xe2o"
+            and block.block_hash
+            != b"\x00\x00\x00\x00\x00\x19\xd6h\x9c\x08Z\xe1e\x83\x1e\x93O\xf7c\xaeF\xa2\xa6\xc1r\xb3\xf1\xb6\n\x8c\xe2o"
         ):  # Bitcoin genesis block
             _logger.info("Caching failure block: incomplete data")
             return
@@ -1853,4 +1672,4 @@ class Cache:
         }
         if block.height is not None:
             self.cache.put_block(block.height, block_data)
-        _logger.info("Stored block %d in cache" % block.height)
+        _logger.info(f"Stored block {block.height} in cache")

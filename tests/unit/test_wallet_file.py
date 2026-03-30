@@ -39,7 +39,7 @@ def test_load_key_from_stdin_empty():
 
 
 def test_try_auto_unlock_stdin_wins(tmp_path):
-    """stdin takes priority over key file and keyring."""
+    """Stdin takes priority over key file and keyring."""
     key_file = tmp_path / "key.hex"
     key_file.write_text("cc" * 32)
     key_file.chmod(0o600)

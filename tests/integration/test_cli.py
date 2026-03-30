@@ -6,11 +6,10 @@ import asyncio
 import base64
 from unittest.mock import AsyncMock, patch
 
-import pytest
 from typer.testing import CliRunner
 
 from fluxwallet.cli import app
-from fluxwallet.keys import derive_identity_key, sign_message
+from fluxwallet.keys import sign_message
 from fluxwallet.wallet import Wallet
 
 runner = CliRunner()
@@ -275,9 +274,7 @@ def test_tx_send(fresh_store):
         return k.address
 
     dest = asyncio.run(_get_dest())
-    result = runner.invoke(
-        app, ["tx", "send", "test1", dest, "0.5", "--yes", "--fee", "10000"]
-    )
+    result = runner.invoke(app, ["tx", "send", "test1", dest, "0.5", "--yes", "--fee", "10000"])
     assert result.exit_code == 0
     # Should output raw hex (a long hex string)
     out = result.output.strip()
@@ -327,7 +324,9 @@ def test_tx_send_insufficient(fresh_store):
     result = runner.invoke(
         app,
         [
-            "tx", "send", "test1",
+            "tx",
+            "send",
+            "test1",
             "t1Kef1MwEoZFQpnMEkPyEqibiHGfaLS4GYo",
             "99999",
             "--yes",

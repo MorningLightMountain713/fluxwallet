@@ -88,13 +88,10 @@ class SaplingIncomingViewingKey:
     ) -> dict | None:
         """Attempt to decrypt a note output.
 
-        Returns a dict with note fields (value, rcm, address, nullifier)
-        on success, or None if the note is not ours.
+        Returns a dict with note fields (value, rcm, address, nullifier) on success, or None if the note is not ours.
         """
         require_sapling()
-        return fluxwallet_sapling.try_decrypt_note(
-            self._ivk, cmu, epk, enc_ciphertext, height
-        )
+        return fluxwallet_sapling.try_decrypt_note(self._ivk, cmu, epk, enc_ciphertext, height)
 
     def raw_bytes(self) -> bytes:
         """Return the raw incoming viewing key bytes."""

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -30,9 +30,7 @@ _logger = logging.getLogger(__name__)
 
 
 class WalletTransaction[T: TransactionMixin]:
-    """
-    Used as attribute of Wallet class. Child of Transaction object with extra reference to
-    wallet and store object.
+    """Used as attribute of Wallet class. Child of Transaction object with extra reference to wallet and store object.
 
     All WalletTransaction items are stored via WalletStore.
     """
@@ -56,23 +54,15 @@ class WalletTransaction[T: TransactionMixin]:
         self.outgoing_tx: bool | None = None
         self.incoming_tx: bool | None = None
 
-        self.account_id: int = (
-            (self.hdwallet.default_account_id or 0)
-            if account_id is None
-            else account_id
-        )
+        self.account_id: int = (self.hdwallet.default_account_id or 0) if account_id is None else account_id
 
         if hdwallet.witness_type in ["segwit", "p2sh-segwit"]:
             self.tx.witness_type = hdwallet.witness_type
         else:
             self.tx.witness_type = "legacy"
 
-        self.outgoing_tx = bool(
-            [i.address for i in self.tx.inputs if i.address in addresslist]
-        )
-        self.incoming_tx = bool(
-            [o.address for o in self.tx.outputs if o.address in addresslist]
-        )
+        self.outgoing_tx = bool([i.address for i in self.tx.inputs if i.address in addresslist])
+        self.incoming_tx = bool([o.address for o in self.tx.outputs if o.address in addresslist])
 
     @classmethod
     async def create(
@@ -82,24 +72,15 @@ class WalletTransaction[T: TransactionMixin]:
         account_id: int | None = None,
     ) -> WalletTransaction[T]:
         addresslist = await hdwallet.addresslist()
-        return WalletTransaction(
-            hdwallet, transaction, addresslist, account_id=account_id
-        )
+        return WalletTransaction(hdwallet, transaction, addresslist, account_id=account_id)
 
     def __repr__(self) -> str:
         return (
-            "<WalletTransaction(input_count=%d, output_count=%d, status=%s, network=%s)>"
-            % (
-                len(self.tx.inputs),
-                len(self.tx.outputs),
-                self.status,
-                self.tx.network.name,
-            )
+            f"<WalletTransaction(input_count={len(self.tx.inputs)}, output_count={len(self.tx.outputs)}, "
+            f"status={self.status}, network={self.tx.network.name})>"
         )
 
-    def __deepcopy__(
-        self, memo: dict[int, WalletTransaction[T]]
-    ) -> WalletTransaction[T]:
+    def __deepcopy__(self, memo: dict[int, WalletTransaction[T]]) -> WalletTransaction[T]:
         cls = self.__class__
         result = cls.__new__(cls)
         memo[id(self)] = result
@@ -114,8 +95,7 @@ class WalletTransaction[T: TransactionMixin]:
     async def from_txid(
         cls, hdwallet: Wallet, txid: str, addresslist: list[str] | None
     ) -> WalletTransaction[FluxTransaction] | None:
-        """
-        Read single transaction from store with given transaction ID / hash.
+        """Read single transaction from store with given transaction ID / hash.
 
         :param hdwallet: Wallet object
         :param txid: Transaction hash as hexadecimal string
@@ -124,7 +104,7 @@ class WalletTransaction[T: TransactionMixin]:
         if not addresslist:
             addresslist = await hdwallet.addresslist()
 
-        from fluxwallet.wallet.core import _get_store
+        from fluxwallet.wallet.core import _get_store  # noqa: PLC0415
 
         store: WalletStore = await _get_store()
         db_tx = store.get_transaction(txid=to_bytes(txid), wallet_id=hdwallet.wallet_id)
@@ -237,8 +217,7 @@ class WalletTransaction[T: TransactionMixin]:
         replace_signatures: bool = False,
         partial: bool = False,
     ) -> None:
-        """
-        Sign this transaction. Use existing keys from wallet or use keys argument for extra keys.
+        """Sign this transaction. Use existing keys from wallet or use keys argument for extra keys.
 
         :param keys: Extra private keys to sign the transaction
         :param index_n: Transaction index_n to sign
@@ -251,9 +230,7 @@ class WalletTransaction[T: TransactionMixin]:
         """
         priv_key_list_arg: list[tuple[str | list[int] | None, HDKey]] = []
         if keys:
-            key_paths: list[str | list[int]] = [
-                ti.key_path for ti in self.tx.inputs if ti.key_path[0] == "m"
-            ]
+            key_paths: list[str | list[int]] = [ti.key_path for ti in self.tx.inputs if ti.key_path[0] == "m"]
 
             if isinstance(keys, HDKey):
                 key_list: list[HDKey | str] = [keys]
@@ -268,36 +245,22 @@ class WalletTransaction[T: TransactionMixin]:
                 else:
                     raw_key: str = key_input
                     if len(raw_key.split(" ")) > 4:
-                        resolved_key = HDKey.from_passphrase(
-                            raw_key, network=self.tx.network
-                        )
+                        resolved_key = HDKey.from_passphrase(raw_key, network=self.tx.network)
                     else:
                         resolved_key = HDKey(raw_key, network=self.tx.network.name)
 
                 priv_key_list_arg.append((None, resolved_key))
 
-                if (
-                    key_paths
-                    and resolved_key.depth == 0
-                    and resolved_key.key_type != "single"
-                ):
+                if key_paths and resolved_key.depth == 0 and resolved_key.key_type != "single":
                     for key_path in key_paths:
-                        kp: str | list[str] = (
-                            key_path
-                            if isinstance(key_path, str)
-                            else [str(x) for x in key_path]
-                        )
-                        priv_key_list_arg.append(
-                            (key_path, resolved_key.subkey_for_path(kp))
-                        )
+                        kp: str | list[str] = key_path if isinstance(key_path, str) else [str(x) for x in key_path]
+                        priv_key_list_arg.append((key_path, resolved_key.subkey_for_path(kp)))
 
         for ti in self.tx.inputs:
             priv_key_list = []
 
             for key_path, priv_key in priv_key_list_arg:
-                if (
-                    not key_path or key_path == ti.key_path
-                ) and priv_key not in priv_key_list:
+                if (not key_path or key_path == ti.key_path) and priv_key not in priv_key_list:
                     priv_key_list.append(priv_key)
 
             priv_key_list += [k for k in ti.keys if k.is_private]
@@ -316,8 +279,7 @@ class WalletTransaction[T: TransactionMixin]:
         self.error = ""
 
     async def send(self, offline: bool = False) -> None:
-        """
-        Verify and push transaction to network. Update UTXOs in store after successful send.
+        """Verify and push transaction to network. Update UTXOs in store after successful send.
 
         :param offline: Just return the transaction object and do not send it when offline = True
         :return: None
@@ -349,7 +311,7 @@ class WalletTransaction[T: TransactionMixin]:
 
         await self.store()
 
-        from fluxwallet.wallet.core import _get_store
+        from fluxwallet.wallet.core import _get_store  # noqa: PLC0415
 
         store: WalletStore = await _get_store()
         txid_bytes = bytes.fromhex(self.tx.txid)
@@ -370,38 +332,29 @@ class WalletTransaction[T: TransactionMixin]:
 
     async def sync(self) -> None:
         """Sync this wallet transaction data with the store."""
-        from fluxwallet.wallet.core import _get_store
+        from fluxwallet.wallet.core import _get_store  # noqa: PLC0415
 
         store: WalletStore = await _get_store()
-        db_tx = store.get_transaction(
-            txid=bytes.fromhex(self.tx.txid), wallet_id=self.hdwallet.wallet_id
-        )
+        db_tx = store.get_transaction(txid=bytes.fromhex(self.tx.txid), wallet_id=self.hdwallet.wallet_id)
         if not db_tx:
             return
 
-        self.tx.block_height = (
-            db_tx.block_height if db_tx.block_height else self.tx.block_height
-        )
-        self.tx.confirmations = (
-            db_tx.confirmations if db_tx.confirmations else self.tx.confirmations
-        )
+        self.tx.block_height = db_tx.block_height if db_tx.block_height else self.tx.block_height
+        self.tx.confirmations = db_tx.confirmations if db_tx.confirmations else self.tx.confirmations
         self.tx.date = db_tx.date if db_tx.date else self.tx.date
         self.status = db_tx.status if db_tx.status else self.status
 
     async def store(self) -> int:
-        """
-        Store this transaction to the wallet store.
+        """Store this transaction to the wallet store.
 
         :return int: Transaction index number
         """
-        from fluxwallet.wallet.core import _get_store
+        from fluxwallet.wallet.core import _get_store  # noqa: PLC0415
 
         store: WalletStore = await _get_store()
         txid_bytes = bytes.fromhex(self.tx.txid)
 
-        db_tx = store.get_transaction(
-            txid=txid_bytes, wallet_id=self.hdwallet.wallet_id
-        )
+        db_tx = store.get_transaction(txid=txid_bytes, wallet_id=self.hdwallet.wallet_id)
 
         if not db_tx:
             # Check for orphan tx (wallet_id not set) — not applicable in flat-file store,
@@ -418,9 +371,7 @@ class WalletTransaction[T: TransactionMixin]:
                     tx_key.used = True
                     store._dirty = True
 
-                witnesses = int_to_varbyteint(len(ti.witnesses)) + b"".join(
-                    [bytes(varstr(w)) for w in ti.witnesses]
-                )
+                witnesses = int_to_varbyteint(len(ti.witnesses)) + b"".join([bytes(varstr(w)) for w in ti.witnesses])
                 stored_inputs.append(
                     StoredTxInput(
                         index_n=ti.index_n,
@@ -468,7 +419,7 @@ class WalletTransaction[T: TransactionMixin]:
                 block_height=self.tx.block_height,
                 size=self.tx.size or 0,
                 confirmations=self.tx.confirmations or 0,
-                date=self.tx.date or datetime.now(timezone.utc),
+                date=self.tx.date or datetime.now(UTC),
                 fee=self.tx.fee or 0,
                 status=self.status,
                 input_total=self.tx.input_total,
@@ -487,24 +438,14 @@ class WalletTransaction[T: TransactionMixin]:
         else:
             # Update existing transaction
             txidn = db_tx.id
-            db_tx.block_height = (
-                self.tx.block_height if self.tx.block_height else db_tx.block_height
-            )
-            db_tx.confirmations = (
-                self.tx.confirmations if self.tx.confirmations else db_tx.confirmations
-            )
+            db_tx.block_height = self.tx.block_height if self.tx.block_height else db_tx.block_height
+            db_tx.confirmations = self.tx.confirmations if self.tx.confirmations else db_tx.confirmations
             db_tx.date = self.tx.date if self.tx.date else db_tx.date
             db_tx.fee = self.tx.fee if self.tx.fee else db_tx.fee
             db_tx.status = self.status if self.status else db_tx.status
-            db_tx.input_total = (
-                self.tx.input_total if self.tx.input_total else db_tx.input_total
-            )
-            db_tx.output_total = (
-                self.tx.output_total if self.tx.output_total else db_tx.output_total
-            )
-            db_tx.network_name = (
-                self.tx.network.name if self.tx.network.name else db_tx.network_name
-            )
+            db_tx.input_total = self.tx.input_total if self.tx.input_total else db_tx.input_total
+            db_tx.output_total = self.tx.output_total if self.tx.output_total else db_tx.output_total
+            db_tx.network_name = self.tx.network.name if self.tx.network.name else db_tx.network_name
             db_tx.raw = self.tx.rawtx if self.tx.rawtx else db_tx.raw
             db_tx.verified = self.tx.verified
             db_tx.coinbase = self.tx.coinbase

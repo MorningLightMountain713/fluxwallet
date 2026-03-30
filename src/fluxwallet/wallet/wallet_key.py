@@ -16,16 +16,13 @@ _logger: logging.Logger = logging.getLogger(__name__)
 
 
 class WalletKey:
-    """
-    Wraps an HDKey with persistent wallet metadata (StoredKey).
+    """Wraps an HDKey with persistent wallet metadata (StoredKey).
 
     All WalletKeys are stored via WalletStore.
     """
 
     @staticmethod
-    def from_stored_key(
-        stored_key: StoredKey, *, hdkey: HDKey | None = None
-    ) -> WalletKey:
+    def from_stored_key(stored_key: StoredKey, *, hdkey: HDKey | None = None) -> WalletKey:
         return WalletKey(stored_key, hdkey)
 
     @staticmethod
@@ -47,8 +44,7 @@ class WalletKey:
         multisig: bool = False,
         cosigner_id: int | None = None,
     ) -> WalletKey:
-        """
-        Create WalletKey from an HDKey object or raw key material.
+        """Create WalletKey from an HDKey object or raw key material.
 
         Normally called by the Wallet class, not directly.
 
@@ -60,9 +56,7 @@ class WalletKey:
             if network is None:
                 network = hd_key.network.name
             elif network != hd_key.network.name:
-                raise WalletError(
-                    "Specified network and key network should be the same"
-                )
+                raise WalletError("Specified network and key network should be the same")
             return WalletKey._from_hdkey_resolved(
                 name,
                 wallet_id,
@@ -83,19 +77,9 @@ class WalletKey:
         if isinstance(key, Address):
             addr_key: Address = key
             if network is None:
-                network = (
-                    addr_key.network.name
-                    if is_network(addr_key.network)
-                    else str(addr_key.network)
-                )
-            elif network != (
-                addr_key.network.name
-                if is_network(addr_key.network)
-                else str(addr_key.network)
-            ):
-                raise WalletError(
-                    "Specified network and key network should be the same"
-                )
+                network = addr_key.network.name if is_network(addr_key.network) else str(addr_key.network)
+            elif network != (addr_key.network.name if is_network(addr_key.network) else str(addr_key.network)):
+                raise WalletError("Specified network and key network should be the same")
             return WalletKey._from_address_resolved(
                 name,
                 wallet_id,
@@ -161,25 +145,18 @@ class WalletKey:
 
         resolved_network: str = network if network is not None else DEFAULT_NETWORK
 
-        wif_private: str = hd_key.wif(
-            witness_type=witness_type, multisig=multisig, is_private=True
-        )
+        wif_private: str = hd_key.wif(witness_type=witness_type, multisig=multisig, is_private=True)
         existing: StoredKey | None = store.get_key(wif=wif_private)
         if existing and existing.wallet_id == wallet_id:
-            _logger.warning(
-                "Key already exists in this wallet. Key ID: %d" % existing.id
-            )
+            _logger.warning(f"Key already exists in this wallet. Key ID: {existing.id}")
             return WalletKey(existing, hd_key)
 
-        if key_type != "single" and hd_key.depth != len(path.split("/")) - 1:
-            if path == "m" and hd_key.depth > 1:
-                path = "M"
+        if key_type != "single" and hd_key.depth != len(path.split("/")) - 1 and path == "m" and hd_key.depth > 1:
+            path = "M"
 
         address: str = hd_key.address(encoding=encoding, script_type=script_type)
 
-        wif_public: str = hd_key.wif(
-            witness_type=witness_type, multisig=multisig, is_private=False
-        )
+        wif_public: str = hd_key.wif(witness_type=witness_type, multisig=multisig, is_private=False)
         existing_by_addr: StoredKey | None = store.get_key(address=address)
         existing_by_wif: StoredKey | None = store.get_key(wif=wif_public)
 
@@ -189,9 +166,7 @@ class WalletKey:
                 existing_by_pub = k
                 break
 
-        stored_key: StoredKey | None = (
-            existing_by_addr or existing_by_wif or existing_by_pub
-        )
+        stored_key: StoredKey | None = existing_by_addr or existing_by_wif or existing_by_pub
         if stored_key and stored_key.wallet_id == wallet_id:
             stored_key.wif = wif_private
             stored_key.is_private = True
@@ -286,10 +261,7 @@ class WalletKey:
         if hdkey and is_hdkey(hdkey):
             if self._stored_key.public and self._stored_key.public != hdkey.public_byte:
                 raise ValueError("Public key mismatch between store and HDKey")
-            if (
-                self._stored_key.private
-                and self._stored_key.private != hdkey.private_byte
-            ):
+            if self._stored_key.private and self._stored_key.private != hdkey.private_byte:
                 raise ValueError("Private key mismatch between store and HDKey")
 
         self.key_id: int = self._stored_key.id
@@ -308,9 +280,7 @@ class WalletKey:
         self.is_private: bool = self._stored_key.is_private
         self.path: str = self._stored_key.path
         self.network_name: str = self._stored_key.network_name
-        self.network: Network | None = (
-            Network(self.network_name) if self.network_name else None
-        )
+        self.network: Network | None = Network(self.network_name) if self.network_name else None
         self.depth: int = self._stored_key.depth
         self.key_type: str = self._stored_key.key_type
         self.compressed: bool = self._stored_key.compressed
@@ -319,12 +289,7 @@ class WalletKey:
         self.used: bool = self._stored_key.used
 
     def __repr__(self) -> str:
-        return "<WalletKey(key_id=%d, name=%s, address=%s, path=%s)>" % (
-            self.key_id,
-            self.name,
-            self.address,
-            self.path,
-        )
+        return f"<WalletKey(key_id={self.key_id}, name={self.name}, address={self.address}, path={self.path})>"
 
     @property
     def name(self) -> str:
@@ -340,14 +305,15 @@ class WalletKey:
         if self.key_type == "multisig":
             raise WalletError("Use multisig_keys() for multisig wallet keys")
         if self.wif:
-            self.hdkey = HDKey.from_wif(
-                self.wif, network=self.network_name, compressed=self.compressed
-            )
+            self.hdkey = HDKey.from_wif(self.wif, network=self.network_name, compressed=self.compressed)
             return self.hdkey
         return None
 
     def multisig_keys(self) -> list[HDKey]:
-        """Get child HDKeys for multisig key. Returns empty list if none found."""
+        """Get child HDKeys for multisig key.
+
+        Returns empty list if none found.
+        """
         keys: list[HDKey] = []
         for _child_key_id, _order in self._stored_key.multisig_children:
             pass  # placeholder -- actual resolution needs store
@@ -358,9 +324,7 @@ class WalletKey:
         if self.key_type == "multisig":
             raise WalletError("Use multisig_keys_from_store() for multisig wallet keys")
         if self.wif:
-            self.hdkey = HDKey.from_wif(
-                self.wif, network=self.network_name, compressed=self.compressed
-            )
+            self.hdkey = HDKey.from_wif(self.wif, network=self.network_name, compressed=self.compressed)
             return self.hdkey
         return None
 
@@ -384,17 +348,13 @@ class WalletKey:
     @overload
     def balance(self, as_string: Literal[False] = ...) -> int: ...
     def balance(self, as_string: bool = False) -> int | str:
-        """
-        Get total value of unspent outputs.
+        """Get total value of unspent outputs.
 
         :param as_string: Return a string in currency format
-        :type as_string: bool
-        :return float, str: Key balance
+        :type as_string: bool :return float, str: Key balance
         """
         if as_string:
-            return Value.from_satoshi(
-                self._balance, network=self.network or DEFAULT_NETWORK
-            ).format_unit()
+            return Value.from_satoshi(self._balance, network=self.network or DEFAULT_NETWORK).format_unit()
         return self._balance
 
     def public(self) -> WalletKey:
@@ -411,9 +371,7 @@ class WalletKey:
 
         return pub_key
 
-    def as_dict(
-        self, include_private: bool = False
-    ) -> dict[str, int | str | bool | None]:
+    def as_dict(self, include_private: bool = False) -> dict[str, int | str | bool | None]:
         """Return current key information as dictionary."""
         kdict: dict[str, int | str | bool | None] = {
             "id": self.key_id,

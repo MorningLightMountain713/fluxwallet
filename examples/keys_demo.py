@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Keys demo — HD key derivation, address generation, and multisig addresses.
+"""Keys demo — HD key derivation, address generation, and multisig addresses.
 
 Usage:
     uv run python examples/keys_demo.py
@@ -48,9 +47,7 @@ def main():
     assert k1.public_byte is not None, "Key 1 must have public bytes"
     assert k2.public_byte is not None, "Key 2 must have public bytes"
 
-    address, redeem_script = create_multisig_address(
-        [k1.public_byte, k2.public_byte], n_required=2, network="flux"
-    )
+    address, redeem_script = create_multisig_address([k1.public_byte, k2.public_byte], n_required=2, network="flux")
 
     print("2-of-2 Multisig:")
     print(f"  Address:       {address}")
@@ -60,7 +57,7 @@ def main():
 
     # Public key only (no private key)
     pub_only = HDKey(k1.wif_public(), network="flux")
-    print(f"Public-only key:")
+    print("Public-only key:")
     print(f"  Address:    {pub_only.address()}")
     print(f"  Is private: {pub_only.is_private}")
 
