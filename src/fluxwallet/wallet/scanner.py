@@ -124,7 +124,10 @@ class WalletScanner:
         if network != "flux":
             return set()
         if self._wallet.scheme != "bip32" and self._wallet.scheme != "multisig" and scan_gap_limit < 2:
-            raise WalletError("The wallet scan() method is only available for BIP32 wallets")
+            raise WalletError(
+                "The wallet scan() method is only available for"
+                " BIP32 wallets. Recovery: use a BIP32 (HD) wallet"
+            )
 
         srv = Service(
             network=network,
@@ -254,7 +257,10 @@ class WalletScanner:
 
         network, account_id, _ = await self._wallet._get_account_defaults(network, account_id)
         if self._wallet.scheme != "bip32" and self._wallet.scheme != "multisig" and scan_gap_limit < 2:
-            raise WalletError("The wallet scan() method is only available for BIP32 wallets")
+            raise WalletError(
+                "The wallet scan() method is only available for"
+                " BIP32 wallets. Recovery: use a BIP32 (HD) wallet"
+            )
 
         srv = Service(
             network=network,

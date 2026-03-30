@@ -331,13 +331,14 @@ class Service(metaclass=SingletonNetwork):
                     _logger.warning(f"Aborting, max errors exceeded: {list(self.errors.keys())}")
                     if self.results:
                         return list(self.results.values())[0]
-                    raise ServiceError(f"Max errors exceeded: {list(self.errors.keys())}") from e
+                    raise ServiceError(f"All service providers failed: {list(self.errors.keys())}") from e
             finally:
                 await provider.close()
 
         if not self.resultcount:
             raise ServiceError(
-                "No successful response from any provider",
+                "No service provider responded successfully."
+                " Recovery: check your network connection or try again",
                 provider_errors=dict(self.errors),
             )
 
@@ -591,7 +592,8 @@ class Service(metaclass=SingletonNetwork):
             else:
                 if self.errors:
                     raise ServiceError(
-                        "No successful response from any provider",
+                        "No service provider responded successfully."
+                        " Recovery: check your network connection or try again",
                         provider_errors=dict(self.errors),
                     )
 
@@ -681,7 +683,10 @@ class Service(metaclass=SingletonNetwork):
             if self.network.fee_default:
                 fee = self.network.fee_default
             else:
-                raise ServiceError("Could not estimate fees, please define default fees in network settings")
+                raise ServiceError(
+                    "Could not estimate fees."
+                    " Recovery: check connectivity or set default fees"
+                )
         if fee < self.network.fee_min:
             fee = self.network.fee_min
         elif fee > self.network.fee_max:

@@ -257,7 +257,11 @@ class WalletBalanceManager:
                     limit=max_utxos,
                 )
                 if network_utxos is False:
-                    raise WalletError(f"No response from any service provider. Errors: {srv.errors}")
+                    raise WalletError(
+                        f"No response from any service provider."
+                        " Recovery: check network connectivity."
+                        f" Errors: {srv.errors}"
+                    )
 
                 self._wallet.last_updated = datetime.now()
 

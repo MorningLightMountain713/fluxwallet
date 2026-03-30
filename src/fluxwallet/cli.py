@@ -267,7 +267,10 @@ def mnemonic_generate(
     from fluxwallet.mnemonic import Mnemonic
 
     if words not in (12, 24):
-        _handle_error(Exception("--words must be 12 or 24"))
+        _handle_error(Exception(
+            "--words must be 12 or 24."
+            " Recovery: use --words 12 or --words 24"
+        ))
 
     strength = 256 if words == 24 else 128
     m = Mnemonic()
@@ -572,7 +575,10 @@ async def wallet_export(
             else:
                 wif = w.wif(is_private=True, account_id=account)
                 if wif is None:
-                    _handle_error(WalletError("Private key not available"))
+                    _handle_error(WalletError(
+                        "Private key not available."
+                        " Recovery: import the private key first"
+                    ))
                 console.print(Panel(str(wif), title="Private Key", border_style="red"))
         else:
             if w.multisig:
@@ -582,7 +588,10 @@ async def wallet_export(
             else:
                 xpub = w.wif(is_private=False, account_id=account)
                 if xpub is None:
-                    _handle_error(WalletError("Public key not available"))
+                    _handle_error(WalletError(
+                        "Public key not available."
+                        " Recovery: try generating a key first"
+                    ))
                 console.print(Panel(str(xpub), title="Public Key"))
     except (WalletError, Exception) as e:
         _handle_error(e)
@@ -765,7 +774,10 @@ async def address_sign(
             key = await w.get_key()
             hdkey = key.key()
             if hdkey is None or hdkey.private_byte is None:
-                _handle_error(WalletError("No private key available for signing"))
+                _handle_error(WalletError(
+                    "No private key available for signing."
+                    " Recovery: import a private key or use a wallet that has one"
+                ))
                 return
             sig, pubkey = sign_message(message, hdkey)
             address = key.address
@@ -1429,7 +1441,10 @@ async def db_export_key() -> None:
         mk = unwrap_master_key(wallet_path, password)
         console.print(Panel(mk.hex(), title="Master Key", border_style="red"))
     except (ValueError, OSError):
-        _handle_error(Exception("Wrong password or corrupted wallet file."))
+        _handle_error(Exception(
+            "Wrong password or corrupted wallet file."
+            " Recovery: check caps lock, or try --key-file"
+        ))
 
 
 @db_app.command("change-password")

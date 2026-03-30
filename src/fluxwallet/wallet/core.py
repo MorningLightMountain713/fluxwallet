@@ -106,7 +106,10 @@ def _resolve_single_key(
         try:
             return Address.parse(str(key), encoding=encoding, network=network)
         except (BKeyError, ValueError) as err:
-            raise WalletError(f"Invalid key or address: {key}") from err
+            raise WalletError(
+                f"Invalid key or address: {key}."
+                " Recovery: provide a valid WIF key, xpub, or address"
+            ) from err
 
 
 def _resolve_key_list(
@@ -242,7 +245,10 @@ class Wallet:
         store = await _get_store()
 
         if store.wallet_exists(name):
-            raise WalletError(f"Wallet with name '{name}' already exists")
+            raise WalletError(
+                f"Wallet with name '{name}' already exists."
+                " Recovery: choose a different name or delete it first"
+            )
         _logger.info(f"Create new wallet '{name}'")
 
         if not name:
@@ -786,7 +792,10 @@ class Wallet:
         if witness_type not in [None, "legacy", "p2sh-segwit", "segwit"]:
             raise WalletError(f"Witness type {witness_type} not supported at the moment")
         if name.isdigit():
-            raise WalletError(f"Wallet name '{name}' invalid, please include letter characters")
+            raise WalletError(
+                f"Wallet name '{name}' invalid."
+                " Recovery: use a name with at least one letter"
+            )
 
         # --- Multisig path: resolve keys and delegate to from_multisig ---
         if multisig:
@@ -947,7 +956,10 @@ class Wallet:
         sw = store.get_wallet(name=ident) if isinstance(ident, str) else store.get_wallet(wallet_id=ident)
 
         if not sw:
-            raise WalletError(f"Unable to find wallet: {ident}")
+            raise WalletError(
+                f"Unable to find wallet: {ident}."
+                " Recovery: use 'fluxwallet wallet list' to see wallets"
+            )
 
         wallet = Wallet(sw)
         await wallet._sync_from_store()
@@ -990,14 +1002,20 @@ class Wallet:
             w = store.get_wallet(name=str(wallet))
 
         if not w:
-            raise WalletError(f"Wallet '{wallet}' not found")
+            raise WalletError(
+                f"Wallet '{wallet}' not found."
+                " Recovery: use 'fluxwallet wallet list' to see wallets"
+            )
 
         wallet_id = w.id
 
         if not force:
             keys = store.get_keys(wallet_id)
             if any(k.balance and k.is_private for k in keys):
-                raise WalletError("Wallet still has unspent outputs. Use 'force=True' to delete this wallet")
+                raise WalletError(
+                    "Wallet still has unspent outputs."
+                    " Recovery: sweep funds first, or use 'force=True'"
+                )
 
         store.delete_wallet(wallet_id)
         await _save_store()
@@ -1016,7 +1034,10 @@ class Wallet:
             w = store.get_wallet(name=str(wallet))
 
         if not w:
-            raise WalletError(f"Wallet '{wallet}' not found")
+            raise WalletError(
+                f"Wallet '{wallet}' not found."
+                " Recovery: use 'fluxwallet wallet list' to see wallets"
+            )
 
         wallet_id = w.id
 

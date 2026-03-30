@@ -161,7 +161,10 @@ class ShieldedWallet:
             total += note.value
             if total >= amount_needed:
                 return selected
-        raise ValueError(f"Insufficient shielded balance: need {amount_needed}, have {total}")
+        raise ValueError(
+            f"Insufficient shielded balance: need {amount_needed},"
+            f" have {total}. Recovery: shield more funds or send less"
+        )
 
     def _build_spend_dicts(
         self,

@@ -278,7 +278,11 @@ class WalletTransactionManager:
         utxos.sort(key=lambda x: x[0].confirmations, reverse=True)
 
         if not utxos:
-            raise WalletError("Create transaction: No unspent transaction outputs found or no key available for UTXO's")
+            raise WalletError(
+                "Create transaction: No unspent transaction outputs found"
+                " or no key available for UTXO's."
+                " Recovery: run 'fluxwallet wallet scan' to sync"
+            )
 
         # Try to find one utxo with exact amount
         selected_utxos = []
@@ -434,7 +438,10 @@ class WalletTransactionManager:
             )
 
             if not selected_raw:
-                raise WalletError("Not enough unspent transaction outputs found")
+                raise WalletError(
+                    "Not enough unspent transaction outputs found."
+                    " Recovery: run 'fluxwallet wallet scan' to sync"
+                )
             selected_utxos: list[StoredTxOutput] = [u for u in selected_raw if isinstance(u, StoredTxOutput)]
 
             store = await _get_store()
@@ -593,7 +600,11 @@ class WalletTransactionManager:
             tx.fee = (tx.fee or 0) + tx.change
             tx.change = 0
         if tx.change < 0:
-            raise WalletError("Total amount of outputs is greater then total amount of inputs")
+            raise WalletError(
+                "Total amount of outputs is greater than total"
+                " amount of inputs."
+                " Recovery: reduce the send amount or check balance"
+            )
         if amount_total_input and tx.fee is not None and tx.fee > amount_total_input // 2:
             raise WalletError(
                 f"Fee ({tx.fee}) exceeds 50% of total inputs ({amount_total_input}). This is likely an error."
@@ -931,7 +942,10 @@ class WalletTransactionManager:
         input_arr = []
         total_amount = 0
         if not utxos:
-            raise WalletError("Cannot sweep wallet, no UTXO's found")
+            raise WalletError(
+                "Cannot sweep wallet, no UTXO's found."
+                " Recovery: run 'fluxwallet wallet scan' to update"
+            )
         for utxo in utxos:
             if utxo.value <= self._wallet.network.dust_amount:
                 continue
@@ -955,7 +969,11 @@ class WalletTransactionManager:
             tr_size = 125 + (len(input_arr) * 125)
             fee = (tr_size * fee_per_kb) // 1000
         if total_amount - fee <= self._wallet.network.dust_amount:
-            raise WalletError("Amount to send is smaller then dust amount: %s" % (total_amount - fee))
+            raise WalletError(
+                "Amount to send is smaller than dust amount: %s."
+                " Recovery: send a larger amount or add more UTXOs"
+                % (total_amount - fee)
+            )
 
         if isinstance(to_address, str):
             to_list = [(to_address, total_amount - fee)]
@@ -1010,7 +1028,10 @@ class WalletTransactionManager:
             explorer_url = provider_url_for_capability("shielded")
 
         if self._wallet.multisig:
-            raise WalletError("Shielded transactions not supported for multisig wallets.")
+            raise WalletError(
+                "Shielded transactions not supported for multisig"
+                " wallets. Recovery: use a single-key wallet"
+            )
         sk = await self._wallet.sapling_spending_key()
         store = await _get_store()
         sw = store.get_wallet(name=self._wallet.name)
@@ -1047,6 +1068,10 @@ class WalletTransactionManager:
             )
             gathered += utxo.value
         if gathered < total_needed:
-            raise WalletError(f"Insufficient transparent balance: need {total_needed}, have {gathered}")
+            raise WalletError(
+                f"Insufficient transparent balance: need"
+                f" {total_needed}, have {gathered}."
+                " Recovery: run 'fluxwallet wallet scan' or send less"
+            )
         return inputs
 

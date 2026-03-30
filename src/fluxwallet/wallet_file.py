@@ -102,14 +102,20 @@ def _pack_header(salt: bytes, wrapped_key: bytes) -> bytes:
 def _unpack_header(data: bytes) -> tuple[int, int, int, int, int, bytes, bytes]:
     """Returns (version, kdf_id, time_cost, mem_cost, parallelism, salt, wrapped_key)."""
     if len(data) < _HEADER_SIZE:
-        raise ValueError("File too small to contain wallet header")
+        raise ValueError(
+            "File too small to contain wallet header."
+            " Recovery: file may be corrupted; restore from backup"
+        )
 
     magic, version, kdf_id, time_cost, mem_cost, parallelism, salt, wrapped_key = struct.unpack(
         _HEADER_FMT, data[:_HEADER_SIZE]
     )
 
     if magic != MAGIC:
-        raise ValueError("Not a fluxwallet file (bad magic bytes)")
+        raise ValueError(
+            "Not a fluxwallet file (bad magic bytes)."
+            " Recovery: check the file path or restore from backup"
+        )
     if version > FORMAT_VERSION:
         raise ValueError(f"Unsupported wallet file version {version}")
     if kdf_id != KDF_ARGON2ID:

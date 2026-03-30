@@ -245,7 +245,10 @@ class WalletKeyManager:
         store = await _get_store()
         masters = store.get_keys(wallet_id=self._wallet.wallet_id, key_type="sapling")
         if not masters:
-            raise WalletError("No Sapling master key. Recreate wallet from mnemonic.")
+            raise WalletError(
+                "No Sapling master key."
+                " Recovery: recreate wallet from mnemonic"
+            )
         master = masters[0]
         if master.public is None:
             raise WalletError("Sapling master key has no viewing key")
@@ -352,7 +355,10 @@ class WalletKeyManager:
     ) -> WalletKey | None:
         """Add new single key to wallet."""
         if self._wallet.scheme not in ["bip32", "single"]:
-            raise WalletError("Keys can only be imported to a BIP32 or single type wallet, create a new wallet instead")
+            raise WalletError(
+                "Keys can only be imported to a BIP32 or single"
+                " type wallet. Recovery: create a new wallet instead"
+            )
         if isinstance(key, (HDKey, Address)):
             network = key.network.name
             hdkey = key
@@ -460,9 +466,16 @@ class WalletKeyManager:
         if not is_wallet_key(self._wallet.main_key):
             raise WalletError(f"Main wallet key is not an WalletKey instance. Type {type(self._wallet.main_key)}")
         if not hdkey.is_private or hdkey.depth != 0:
-            raise WalletError("Please supply a valid private BIP32 master key with key depth 0")
+            raise WalletError(
+                "Please supply a valid private BIP32 master key"
+                " with key depth 0."
+                " Recovery: export master key from source wallet"
+            )
         if self._wallet.main_key.is_private:
-            raise WalletError("Main key is already a private key, cannot import key")
+            raise WalletError(
+                "Main key is already a private key, cannot import."
+                " Recovery: wallet already has full signing capability"
+            )
         if (
             self._wallet.main_key.depth != 1 and self._wallet.main_key.depth != 3 and self._wallet.main_key.depth != 4
         ) or self._wallet.main_key.key_type != "bip32":
