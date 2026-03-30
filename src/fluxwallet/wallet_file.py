@@ -22,6 +22,7 @@ File format:
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import secrets
 import shutil
@@ -32,10 +33,14 @@ import zlib
 from pathlib import Path
 
 import argon2.low_level
+import keyring
+import keyring.errors
 import msgpack
 
 from fluxwallet.encoding import aes_decrypt, aes_encrypt
 from fluxwallet.secure_mem import secure_wipe
+
+_logger = logging.getLogger(__name__)
 
 MAGIC = b"FXWL"
 FORMAT_VERSION = 2
@@ -322,36 +327,31 @@ def is_wallet_file(path: str) -> bool:
 
 def store_key_in_keyring(key_hex: str) -> bool:
     try:
-        import keyring
-        import keyring.errors
-
         keyring.set_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT, key_hex)
         return True
-    except (keyring.errors.KeyringError, OSError):
+    except (keyring.errors.KeyringError, OSError) as e:
+        _logger.warning("Failed to store master key in keyring: %s", e)
         return False
 
 
 def load_key_from_keyring() -> bytes | None:
     try:
-        import keyring
-        import keyring.errors
-
         key_hex = keyring.get_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT)
         if key_hex:
             return bytes.fromhex(key_hex)
-    except (keyring.errors.KeyringError, OSError, ValueError):
-        pass
+    except (keyring.errors.KeyringError, OSError) as e:
+        _logger.warning("Failed to load master key from keyring: %s", e)
+    except ValueError as e:
+        _logger.warning("Keyring contains invalid hex data: %s", e)
     return None
 
 
 def delete_key_from_keyring() -> bool:
     try:
-        import keyring
-        import keyring.errors
-
         keyring.delete_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT)
         return True
-    except (keyring.errors.KeyringError, OSError):
+    except (keyring.errors.KeyringError, OSError) as e:
+        _logger.warning("Failed to delete master key from keyring: %s", e)
         return False
 
 
