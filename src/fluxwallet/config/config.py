@@ -178,7 +178,7 @@ def _config_get(
         if is_boolean:
             return config.getboolean(section, var, fallback=fallback)
         return config.get(section, var, fallback=fallback)
-    except Exception:
+    except (configparser.Error, ValueError):
         return fallback
 
 

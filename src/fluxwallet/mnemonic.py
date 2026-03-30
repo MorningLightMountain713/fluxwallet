@@ -26,6 +26,7 @@ from pathlib import Path
 from fluxwallet.config import DEFAULT_LANGUAGE, FW_INSTALL_DIR, TYPE_TEXT
 from fluxwallet.config.secp256k1 import secp256k1_n
 from fluxwallet.encoding import change_base, normalize_string, to_bytes
+from fluxwallet.secure_mem import secure_wipe
 
 
 class Mnemonic:
@@ -91,11 +92,11 @@ class Mnemonic:
         with open(wordlist_path) as stream:
             self._wordlist = [w.strip() for w in stream.readlines()]
 
-    def to_seed(self, words: str, password: str = "", validate: bool = True) -> bytes:
-        """Use Mnemonic words and optionally a password to create a PBKDF2 seed (Password-Based Key Derivation Function
-        2)
+    def to_seed(self, words: str, password: str = "", validate: bool = True) -> bytearray:
+        """Use Mnemonic words and optionally a password to create a PBKDF2 seed.
 
-        First use 'sanitize_mnemonic' to determine language and validate and check words
+        Returns a wipeable bytearray. Callers must call ``secure_wipe(seed)``
+        when finished with the seed material.
 
         >>> Mnemonic().to_seed('chunk gun celery million wood kite tackle twenty story episode raccoon dutch').hex()
         '6969ed4666db67fc74fae7869e2acf3c766b5ef95f5e31eb2fcebd93d76069c6de971225f700042b0b513f0ad6c8562277fc4b5ee1344b720f1686dc2dccc220'
@@ -107,20 +108,28 @@ class Mnemonic:
         :param validate: Validate checksum for given word phrase, default is True
         :type validate: bool
 
-        :return bytes: PBKDF2 seed
+        :return bytearray: PBKDF2 seed (caller must wipe with secure_wipe)
         """
         words = self.sanitize_mnemonic(words)
-        # Check if passphrase is valid
         if validate:
             self.to_entropy(words)
-        mnemonic_bytes: bytes = to_bytes(words)
-        password_bytes: bytes = to_bytes(password)
-        return hashlib.pbkdf2_hmac(
-            hash_name="sha512",
-            password=mnemonic_bytes,
-            salt=b"mnemonic" + password_bytes,
-            iterations=2048,
-        )
+
+        mnemonic_buf = bytearray(to_bytes(words))
+        password_buf = bytearray(to_bytes(password))
+        salt = bytearray(b"mnemonic") + password_buf
+        try:
+            return bytearray(
+                hashlib.pbkdf2_hmac(
+                    hash_name="sha512",
+                    password=mnemonic_buf,
+                    salt=salt,
+                    iterations=2048,
+                )
+            )
+        finally:
+            secure_wipe(mnemonic_buf)
+            secure_wipe(password_buf)
+            secure_wipe(salt)
 
     def word(self, index: int) -> str:
         """Get word from wordlist.

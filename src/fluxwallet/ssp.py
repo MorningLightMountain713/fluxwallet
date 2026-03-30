@@ -29,6 +29,7 @@ from fluxwallet.encoding import change_base, pubkeyhash_to_addr_bech32
 from fluxwallet.keys import HDKey, derive_identity_key
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import Network
+from fluxwallet.secure_mem import secure_wipe
 from fluxwallet.services.relay import RelayError, SSPRelayClient
 from fluxwallet.type_guards import is_hdkey, is_wallet_key
 from fluxwallet.wallet import Wallet, WalletError
@@ -96,7 +97,10 @@ class SSPWallet:
 
         if isinstance(keys, str) and len(keys.split()) > 1:
             seed = Mnemonic().to_seed(keys)
-            master_key = HDKey.from_seed(seed, network=network)
+            try:
+                master_key = HDKey.from_seed(seed, network=network)
+            finally:
+                secure_wipe(seed)
         elif is_hdkey(keys):
             master_key = keys
         else:

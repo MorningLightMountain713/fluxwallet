@@ -19,6 +19,7 @@ from fluxwallet.transactions import (
     Output,
     TransactionMixin,
 )
+from fluxwallet.wallet.store_access import _get_store
 from fluxwallet.wallet_store import (
     StoredTransaction,
     StoredTxInput,
@@ -104,7 +105,7 @@ class WalletTransaction[T: TransactionMixin]:
         if not addresslist:
             addresslist = await hdwallet.addresslist()
 
-        from fluxwallet.wallet.core import _get_store  # noqa: PLC0415
+
 
         store: WalletStore = await _get_store()
         db_tx = store.get_transaction(txid=to_bytes(txid), wallet_id=hdwallet.wallet_id)
@@ -311,7 +312,7 @@ class WalletTransaction[T: TransactionMixin]:
 
         await self.store()
 
-        from fluxwallet.wallet.core import _get_store  # noqa: PLC0415
+
 
         store: WalletStore = await _get_store()
         txid_bytes = bytes.fromhex(self.tx.txid)
@@ -332,7 +333,7 @@ class WalletTransaction[T: TransactionMixin]:
 
     async def sync(self) -> None:
         """Sync this wallet transaction data with the store."""
-        from fluxwallet.wallet.core import _get_store  # noqa: PLC0415
+
 
         store: WalletStore = await _get_store()
         db_tx = store.get_transaction(txid=bytes.fromhex(self.tx.txid), wallet_id=self.hdwallet.wallet_id)
@@ -349,7 +350,7 @@ class WalletTransaction[T: TransactionMixin]:
 
         :return int: Transaction index number
         """
-        from fluxwallet.wallet.core import _get_store  # noqa: PLC0415
+
 
         store: WalletStore = await _get_store()
         txid_bytes = bytes.fromhex(self.tx.txid)

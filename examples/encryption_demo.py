@@ -12,7 +12,7 @@ import os
 import tempfile
 
 from fluxwallet.wallet import Wallet
-from fluxwallet.wallet.core import _mgr
+from fluxwallet.wallet.store_access import _mgr
 from fluxwallet.wallet_file import (
     change_password,
     is_wallet_file,

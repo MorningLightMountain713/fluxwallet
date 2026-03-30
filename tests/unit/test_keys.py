@@ -324,10 +324,14 @@ class TestPublicKeyUncompressed(unittest.TestCase):
 
 class TestHDKeysImport(unittest.TestCase):
     def setUp(self):
-        self.k = HDKey.from_seed("000102030405060708090a0b0c0d0e0f")
+        self.k = HDKey.from_seed(bytearray(bytes.fromhex("000102030405060708090a0b0c0d0e0f")))
         self.k2 = HDKey.from_seed(
-            "fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a878"
-            "4817e7b7875726f6c696663605d5a5754514e4b484542"
+            bytearray(
+                bytes.fromhex(
+                    "fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a878"
+                    "4817e7b7875726f6c696663605d5a5754514e4b484542"
+                )
+            )
         )
         self.xpub = HDKey(
             "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqse"
@@ -415,10 +419,14 @@ class TestHDKeysImport(unittest.TestCase):
 
 class TestHDKeysChildKeyDerivation(unittest.TestCase):
     def setUp(self):
-        self.k = HDKey.from_seed("000102030405060708090a0b0c0d0e0f")
+        self.k = HDKey.from_seed(bytearray(bytes.fromhex("000102030405060708090a0b0c0d0e0f")))
         self.k2 = HDKey.from_seed(
-            "fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8"
-            "784817e7b7875726f6c696663605d5a5754514e4b484542"
+            bytearray(
+                bytes.fromhex(
+                    "fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8"
+                    "784817e7b7875726f6c696663605d5a5754514e4b484542"
+                )
+            )
         )
 
     def test_hdkey_path_m_0h(self):

@@ -22,6 +22,7 @@ from fluxwallet.services.models import (
     BroadcastResult,
     ProviderUtxo,
 )
+from fluxwallet.services.retry import retry_with_backoff
 from fluxwallet.transactions import FluxTransaction, Input, Output
 
 if TYPE_CHECKING:
@@ -164,13 +165,17 @@ class FluxIndexerClient:
         :raises ClientError: On HTTP errors or connection failures
         """
         url = f"{self.base_url}/api/v1{path}"
-        try:
+
+        async def _do() -> Any:
             response = await self._client.get(url)
             response.raise_for_status()
             return response.json()
+
+        try:
+            return await retry_with_backoff(_do)
         except httpx.HTTPStatusError as e:
             msg = str(e)
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(ValueError, AttributeError):
                 msg = e.response.text
             raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}") from e
         except httpx.RequestError as e:
@@ -185,13 +190,17 @@ class FluxIndexerClient:
         :raises ClientError: On HTTP errors or connection failures
         """
         url = f"{self.base_url}/api/v1{path}"
-        try:
+
+        async def _do() -> Any:
             response = await self._client.post(url, json=data)
             response.raise_for_status()
             return response.json()
+
+        try:
+            return await retry_with_backoff(_do)
         except httpx.HTTPStatusError as e:
             msg = str(e)
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(ValueError, AttributeError):
                 msg = e.response.text
             raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}") from e
         except httpx.RequestError as e:
@@ -531,7 +540,7 @@ class FluxIndexerClient:
 
             try:
                 result = await self._get(url)
-            except Exception as e:
+            except (httpx.HTTPError, ClientError, OSError) as e:
                 _logger.warning("Failed to fetch tx page for %s: %s", address, e)
                 break
 
@@ -612,7 +621,7 @@ class FluxIndexerClient:
                         fees_raw = _str_val(td, "fees", "0")
                         t.fee = int(Decimal(fees_raw) * self.units)
                         succeeded.append(t)
-                    except Exception as e:
+                    except (ValueError, KeyError, TypeError) as e:
                         _logger.warning(
                             "Failed to parse tx %s: %s",
                             _str_val(td, "txid"),
@@ -620,7 +629,7 @@ class FluxIndexerClient:
                         )
                         failed.append(_str_val(td, "txid"))
 
-            except Exception as e:
+            except (httpx.HTTPError, ClientError, OSError) as e:
                 _logger.warning("Batch tx fetch failed: %s", e)
                 failed.extend(batch_txids)
 

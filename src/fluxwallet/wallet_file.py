@@ -296,21 +296,23 @@ def is_wallet_file(path: str) -> bool:
 def store_key_in_keyring(key_hex: str) -> bool:
     try:
         import keyring
+        import keyring.errors
 
         keyring.set_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT, key_hex)
         return True
-    except Exception:
+    except (keyring.errors.KeyringError, OSError):
         return False
 
 
 def load_key_from_keyring() -> bytes | None:
     try:
         import keyring
+        import keyring.errors
 
         key_hex = keyring.get_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT)
         if key_hex:
             return bytes.fromhex(key_hex)
-    except Exception:
+    except (keyring.errors.KeyringError, OSError, ValueError):
         pass
     return None
 
@@ -318,10 +320,11 @@ def load_key_from_keyring() -> bytes | None:
 def delete_key_from_keyring() -> bool:
     try:
         import keyring
+        import keyring.errors
 
         keyring.delete_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT)
         return True
-    except Exception:
+    except (keyring.errors.KeyringError, OSError):
         return False
 
 

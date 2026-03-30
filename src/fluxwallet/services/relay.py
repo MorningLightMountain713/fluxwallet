@@ -22,6 +22,7 @@ import socketio
 import yarl
 
 from fluxwallet.keys import HDKey, sign_message
+from fluxwallet.services.retry import retry_with_backoff
 
 _logger = logging.getLogger(__name__)
 
@@ -236,9 +237,12 @@ class SSPRelayClient:
         auth = self._build_auth("action", wk_identity, body=data)
         data.update(auth)
 
-        response = await self._http.post(f"{self.relay_url}/v1/action", json=data)
-        response.raise_for_status()
-        return response.json()
+        async def _do() -> dict:
+            response = await self._http.post(f"{self.relay_url}/v1/action", json=data)
+            response.raise_for_status()
+            return response.json()
+
+        return await retry_with_backoff(_do)
 
     # --- Event Waiters ---
 
@@ -267,7 +271,8 @@ class SSPRelayClient:
         if self._txrejected_event.is_set():
             raise RelayError(f"Transaction rejected by SSP Key: {self._txrejected_value}")
 
-        assert self._txid_value is not None
+        if self._txid_value is None:
+            raise RelayError("Received txid event but value was None")
         return self._txid_value
 
     async def wait_for_sync(self, timeout: float = 300) -> dict:
@@ -284,7 +289,8 @@ class SSPRelayClient:
         except TimeoutError:
             raise RelayError("Timeout waiting for SSP Key pairing") from None
 
-        assert self._sync_value is not None
+        if self._sync_value is None:
+            raise RelayError("Received sync event but value was None")
         return self._sync_value
 
     # --- Fallback Polling ---
@@ -313,7 +319,7 @@ class SSPRelayClient:
                             await asyncio.sleep(2)
                             continue
                         return data
-            except Exception as e:
+            except (httpx.HTTPError, OSError) as e:
                 _logger.debug("Sync poll error: %s", e)
             await asyncio.sleep(2)
         return None
@@ -333,7 +339,7 @@ class SSPRelayClient:
                     data = resp.json()
                     if data and data.get("action") == "txid":
                         return data
-            except Exception as e:
+            except (httpx.HTTPError, OSError) as e:
                 _logger.debug("Action poll error: %s", e)
             await asyncio.sleep(2)
         return None

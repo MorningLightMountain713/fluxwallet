@@ -31,11 +31,11 @@ class TestMnemonics(unittest.TestCase):
         mnemo = Mnemonic(language)
         for v in vectors:
             phrase = mnemo.to_mnemonic(v[0], check_on_curve=False) if v[0] else v[1]
-            seed = change_base(mnemo.to_seed(phrase, v[4], validate=False), 256, 16)
-            # print("Test %s => %s" % (v[0], phrase))
+            seed_buf = mnemo.to_seed(phrase, v[4], validate=False)
+            seed_hex = change_base(bytes(seed_buf), 256, 16)
             self.assertEqual(v[1], phrase)
-            self.assertEqual(v[2], seed)
-            k = HDKey.from_seed(seed)
+            self.assertEqual(v[2], seed_hex)
+            k = HDKey.from_seed(seed_buf)
             self.assertEqual(k.wif(is_private=True), v[3])
 
     # From Copyright (c) 2013 Pavol Rusnak <https://github.com/trezor/python-mnemonic>

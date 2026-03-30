@@ -8,6 +8,7 @@
 
 from fluxwallet.keys import HDKey
 from fluxwallet.mnemonic import Mnemonic
+from fluxwallet.secure_mem import secure_wipe
 
 NETWORK = "testnet"
 KEY_STRENGHT = 128
@@ -17,7 +18,10 @@ print(f"A Mnemonic passphrase has been generated. Please write down and store ca
 password = input("\nEnter a password if you would like to protect passphrase []: ")
 
 seed = Mnemonic().to_seed(words, password)
-hdkey = HDKey.from_seed(seed, network=NETWORK)
+try:
+    hdkey = HDKey.from_seed(seed, network=NETWORK)
+finally:
+    secure_wipe(seed)
 public_account_wif = hdkey.public_master_multisig()
 print(f"\nPrivate key: \n{hdkey.wif_private()}")
 # print("Public key: \n%s" % hdkey.wif_public())

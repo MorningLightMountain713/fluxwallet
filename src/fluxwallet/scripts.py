@@ -418,7 +418,7 @@ class Script:
                         signatures.append(sig)
                         hash_type = sig.hash_type
                         blueprint.append("signature")
-                    except Exception as e:
+                    except (ValueError, ScriptError) as e:
                         if strict:
                             raise ScriptError(str(e)) from e
                         _logger.warning(str(e))
@@ -725,7 +725,7 @@ class Script:
                             res = method()
                         if res is False:
                             return False
-                    except Exception as e:
+                    except (ValueError, IndexError, KeyError, ScriptError) as e:
                         _logger.warning(f"Stack evaluate error: {e}")
                         return False
             else:

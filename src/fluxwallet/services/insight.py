@@ -20,6 +20,7 @@ import yarl
 from fluxwallet.config import TIMEOUT_REQUESTS
 from fluxwallet.networks import Network
 from fluxwallet.services.models import BroadcastResult, ProviderUtxo
+from fluxwallet.services.retry import retry_with_backoff
 from fluxwallet.transactions import FluxTransaction, Input, Output
 
 if TYPE_CHECKING:
@@ -118,13 +119,17 @@ class InsightClient:
         :raises ClientError: On HTTP errors or connection failures
         """
         url = f"{self.base_url}/api{path}"
-        try:
+
+        async def _do() -> dict | list | int | str:
             response = await self._client.get(url)
             response.raise_for_status()
             return response.json()
+
+        try:
+            return await retry_with_backoff(_do)
         except httpx.HTTPStatusError as e:
             msg = str(e)
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(ValueError, AttributeError):
                 msg = e.response.text
             raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}") from e
         except httpx.RequestError as e:
@@ -139,13 +144,17 @@ class InsightClient:
         :raises ClientError: On HTTP errors or connection failures
         """
         url = f"{self.base_url}/api{path}"
-        try:
+
+        async def _do() -> dict[str, str]:
             response = await self._client.post(url, json=data)
             response.raise_for_status()
             return response.json()
+
+        try:
+            return await retry_with_backoff(_do)
         except httpx.HTTPStatusError as e:
             msg = str(e)
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(ValueError, AttributeError):
                 msg = e.response.text
             raise ClientError(f"HTTP {e.response.status_code} from {url}: {msg}") from e
         except httpx.RequestError as e:
@@ -448,7 +457,7 @@ class InsightClient:
         for coro in asyncio.as_completed(pending):
             try:
                 result = await coro
-            except Exception as e:
+            except (httpx.HTTPError, ClientError, OSError) as e:
                 _logger.warning("Failed to fetch tx range for %s: %s", address, e)
                 continue
 

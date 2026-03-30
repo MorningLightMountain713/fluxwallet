@@ -67,6 +67,7 @@ from fluxwallet.networks import (
     prefix_len_by_network,
     wif_prefix_search,
 )
+from fluxwallet.secure_mem import secure_wipe
 from fluxwallet.type_guards import is_network
 
 _logger = logging.getLogger(__name__)
@@ -1397,7 +1398,7 @@ class HDKey(Key):
 
     @staticmethod
     def from_seed(
-        import_seed: str | bytes,
+        import_seed: bytearray,
         key_type: str = "bip32",
         network: str | Network = DEFAULT_NETWORK,
         compressed: bool = True,
@@ -1407,8 +1408,8 @@ class HDKey(Key):
     ) -> HDKey:
         """Used by class init function, import key from seed.
 
-        :param import_seed: Private key seed as bytes or hexstring
-        :type import_seed: str, bytes
+        :param import_seed: Private key seed as wipeable bytearray
+        :type import_seed: bytearray
         :param key_type: Specify type of key, default is BIP32
         :type key_type: str
         :param network: Network to use
@@ -1424,8 +1425,7 @@ class HDKey(Key):
         :type multisig: bool
         :return HDKey:
         """
-        seed = to_bytes(import_seed)
-        i = hmac.new(b"Bitcoin seed", seed, hashlib.sha512).digest()
+        i = hmac.new(b"Bitcoin seed", import_seed, hashlib.sha512).digest()
         key = i[:32]
         chain = i[32:]
         key_int = int.from_bytes(key, "big")
@@ -1476,15 +1476,19 @@ class HDKey(Key):
         :type multisig: bool
         :return HDKey:
         """
-        return HDKey.from_seed(
-            Mnemonic().to_seed(passphrase, password),
-            network=network,
-            key_type=key_type,
-            compressed=compressed,
-            encoding=encoding,
-            witness_type=witness_type,
-            multisig=multisig,
-        )
+        seed = Mnemonic().to_seed(passphrase, password)
+        try:
+            return HDKey.from_seed(
+                seed,
+                network=network,
+                key_type=key_type,
+                compressed=compressed,
+                encoding=encoding,
+                witness_type=witness_type,
+                multisig=multisig,
+            )
+        finally:
+            secure_wipe(seed)
 
     @staticmethod
     def from_wif(
@@ -2541,7 +2545,7 @@ class Signature:
         if self.x is not None and self.y is not None:
             try:
                 coincurve.PublicKey(_point_to_uncompressed_bytes(self.x, self.y))
-            except Exception as err:
+            except ValueError as err:
                 raise BKeyError("Invalid public key, point is not on secp256k1 curve") from err
         self._public_key = value
 
@@ -2637,7 +2641,8 @@ class Signature:
         try:
             pk = coincurve.PublicKey(pub_bytes)
             return pk.verify(sig_der, transaction_to_sign, hasher=None)
-        except Exception:
+        except ValueError:
+            # Any signature/key validation failure means invalid signature
             return False
 
 
@@ -2857,7 +2862,8 @@ def verify_message(
 
     try:
         recovered_pubkey = coincurve.PublicKey.from_signature_and_message(raw_sig, msg_hash, hasher=None)
-    except Exception:
+    except ValueError:
+        # Malformed signature or unrecoverable public key
         return False
 
     if public_key:

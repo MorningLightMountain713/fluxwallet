@@ -11,13 +11,13 @@ class SaplingSpendingKey:
     @classmethod
     def from_seed(
         cls,
-        seed: bytes,
+        seed: bytearray,
         coin_type: int = 19167,
         account: int = 0,
     ) -> SaplingSpendingKey:
-        """Derive from BIP39 seed bytes."""
+        """Derive from BIP39 seed bytearray."""
         require_sapling()
-        result = fluxwallet_sapling.sapling_key_from_seed(seed, coin_type, account)
+        result = fluxwallet_sapling.sapling_key_from_seed(bytes(seed), coin_type, account)
         return cls(
             result["spending_key"],
             result["full_viewing_key"],

@@ -28,6 +28,7 @@ from typer import rich_utils
 
 from fluxwallet.config import DEFAULT_WALLET_FILE
 from fluxwallet.encoding import bech32_decode
+from fluxwallet.keys import BKeyError
 from fluxwallet.sapling import SHIELDED_AVAILABLE
 from fluxwallet.services import Service
 from fluxwallet.services.core import ServiceError
@@ -254,7 +255,7 @@ async def network_info(
                 title="Network Status",
             )
         )
-    except Exception as e:
+    except (WalletError, ServiceError) as e:
         _handle_error(e)
 
 
@@ -393,7 +394,7 @@ async def wallet_info(
         try:
             with console.status("Updating from network..."):
                 await w.utxos_update()
-        except Exception:
+        except (WalletError, ServiceError, OSError):
             pass
         balance = await w.balance(as_string=True)
         key = await w.get_key()
@@ -414,7 +415,7 @@ async def wallet_info(
                 sw = await w.open_shielded()
                 shielded_bal = Value.from_satoshi(sw.balance(), network="flux").format_unit()
                 shielded_line = f"\n[bold]Shielded:[/bold]  {shielded_bal} ({len(sw.unspent_notes())} notes)"
-            except Exception:
+            except (WalletError, OSError, ValueError):
                 pass
 
         fluxid_line = ""
@@ -424,7 +425,7 @@ async def wallet_info(
             master_key = _get_master_key(w)
             identity = derive_identity_key(master_key)
             fluxid_line = f"\n[bold]FluxID:[/bold]    {identity.address()}"
-        except (WalletError, Exception):
+        except (WalletError, BKeyError, ValueError):
             pass
 
         info = (
@@ -515,7 +516,7 @@ async def wallet_balance(
                 sw = await w.open_shielded()
                 shielded_bal = Value.from_satoshi(sw.balance(), network="flux").format_unit()
                 shielded_line = f"\n[bold]Shielded:[/bold] {shielded_bal}"
-            except Exception:
+            except (WalletError, OSError, ValueError):
                 pass
 
         console.print(Panel(f"[bold]Balance:[/bold]  {balance}{shielded_line}", title=wallet))
@@ -543,7 +544,7 @@ async def wallet_scan(
                     new_count = await sw.sync()
                 shielded_bal = Value.from_satoshi(sw.balance(), network="flux").format_unit()
                 shielded_line = f"\n[bold]Shielded:[/bold] {shielded_bal} ({new_count} new notes)"
-            except Exception:
+            except (WalletError, ServiceError, OSError, ValueError):
                 pass
 
         console.print(Panel(f"[bold]Balance:[/bold] {balance}{shielded_line}", title="Scan Complete"))
@@ -799,7 +800,7 @@ async def address_verify(
         else:
             console.print("[red]Invalid[/red] signature.")
             raise typer.Exit(1)
-    except Exception as e:
+    except (BKeyError, ValueError) as e:
         _handle_error(e)
 
 
@@ -1022,7 +1023,7 @@ async def _tx_send_transparent(
                 )
             else:
                 console.print(wt.tx.raw_hex())
-    except Exception as e:
+    except (WalletError, ServiceError, BKeyError, ValueError) as e:
         _handle_error(e)
     finally:
         if ssp:
@@ -1074,7 +1075,7 @@ async def _tx_send_shielded(
             )
         else:
             console.print(raw_tx.hex())
-    except Exception as e:
+    except (WalletError, ServiceError, ValueError) as e:
         _handle_error(e)
 
 
@@ -1155,7 +1156,7 @@ async def tx_deshield(
             )
         else:
             console.print(raw_tx.hex())
-    except Exception as e:
+    except (WalletError, ServiceError, ValueError) as e:
         _handle_error(e)
 
 
@@ -1199,7 +1200,7 @@ async def tx_decode(
             out_val = Value.from_satoshi(out.value, network="flux").format_unit()
             lines.append(f"  [{i}] {out.address or '(unknown)'} {out_val}")
         console.print(Panel("\n".join(lines), title="Transaction"))
-    except Exception as e:
+    except (ValueError, BKeyError) as e:
         _handle_error(e)
 
 
@@ -1223,7 +1224,7 @@ async def tx_broadcast(
                 title="Transaction Broadcast",
             )
         )
-    except Exception as e:
+    except (ServiceError, ValueError) as e:
         _handle_error(e)
 
 
@@ -1330,7 +1331,7 @@ async def multisig_pair(
     except KeyboardInterrupt:
         console.print("\nPairing cancelled.")
         raise typer.Exit(1) from None
-    except Exception as e:
+    except (WalletError, ServiceError, BKeyError, ValueError, OSError) as e:
         _handle_error(e)
     finally:
         if ssp:
@@ -1427,7 +1428,7 @@ async def db_export_key() -> None:
     try:
         mk = unwrap_master_key(wallet_path, password)
         console.print(Panel(mk.hex(), title="Master Key", border_style="red"))
-    except Exception:
+    except (ValueError, OSError):
         _handle_error(Exception("Wrong password or corrupted wallet file."))
 
 
@@ -1449,7 +1450,7 @@ async def db_change_password() -> None:
     try:
         _change_wallet_password(wallet_path, old_password, new_password)
         console.print("[green]Password changed.[/green]")
-    except Exception as e:
+    except (ValueError, OSError) as e:
         _handle_error(e)
 
 

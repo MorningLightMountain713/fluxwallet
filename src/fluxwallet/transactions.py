@@ -556,7 +556,7 @@ class Input:
             elif isinstance(sig, (bytes, str)):
                 try:
                     parsed_sig = Signature.parse(sig)
-                except Exception as e:
+                except (ValueError, IndexError) as e:
                     _logger.error(f"Could not parse signature {to_hexstring(sig)} in Input. Error: {e}")
                     continue
             else:
