@@ -246,7 +246,16 @@ def load_wallet(
         raise ValueError("Provide either password or master_key")
 
     plaintext = aes_decrypt(encrypted_payload, mk)
-    return msgpack.unpackb(zlib.decompress(plaintext), raw=False)
+    data = msgpack.unpackb(zlib.decompress(plaintext), raw=False)
+
+    if not isinstance(data, dict):
+        raise ValueError("Wallet file corrupted: expected dict, got " + type(data).__name__)
+    if "wallets" not in data:
+        raise ValueError("Wallet file corrupted: missing 'wallets' key")
+    if not isinstance(data["wallets"], list):
+        raise ValueError("Wallet file corrupted: 'wallets' is not a list")
+
+    return data
 
 
 def unwrap_master_key(path: str, password: str | bytearray) -> bytes:

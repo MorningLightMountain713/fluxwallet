@@ -952,6 +952,8 @@ class Output:
 
         if self.script_type is None:
             self.script_type = "p2pkh"
+        if strict and self.value == 0 and not (self.script_type or "").startswith("nulldata"):
+            raise TransactionError("Output value cannot be zero (only OP_RETURN/nulldata outputs may have zero value)")
         # if self.public_hash and not self._address:
         #     self.address_obj = Address(hashed_data=self.public_hash, script_type=self.script_type,
         #                                encoding=self.encoding, network=self.network)

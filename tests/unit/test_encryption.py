@@ -110,14 +110,14 @@ def test_wallet_file_round_trip(tmp_path):
 
 def test_wallet_file_wrong_password(tmp_path):
     path = str(tmp_path / "test.fxwl")
-    save_wallet(path, {"data": "secret"}, "correct_pw")
+    save_wallet(path, {"wallets": [], "data": "secret"}, "correct_pw")
     with pytest.raises(Exception):  # noqa: B017
         load_wallet(path, "wrong_pw")
 
 
 def test_wallet_file_change_password(tmp_path):
     path = str(tmp_path / "test.fxwl")
-    data = {"key": b"\xaa" * 32}
+    data = {"wallets": [], "key": b"\xaa" * 32}
     save_wallet(path, data, "old_pw")
 
     change_password(path, "old_pw", "new_pw")
@@ -131,7 +131,7 @@ def test_wallet_file_change_password(tmp_path):
 
 def test_wallet_file_magic(tmp_path):
     path = str(tmp_path / "test.fxwl")
-    save_wallet(path, {}, "pw")
+    save_wallet(path, {"wallets": []}, "pw")
     assert is_wallet_file(path)
     assert not is_wallet_file("/nonexistent")
 
@@ -149,7 +149,7 @@ def test_wallet_file_permissions(tmp_path):
     if os.name == "nt":
         pytest.skip("Permission check not enforced on Windows")
     path = str(tmp_path / "test.fxwl")
-    save_wallet(path, {}, "pw")
+    save_wallet(path, {"wallets": []}, "pw")
     mode = oct(os.stat(path).st_mode & 0o777)
     assert mode == "0o600"
 
@@ -157,8 +157,8 @@ def test_wallet_file_permissions(tmp_path):
 def test_wallet_file_atomic_write(tmp_path):
     """If save fails, original file should be intact."""
     path = str(tmp_path / "test.fxwl")
-    save_wallet(path, {"version": 1}, "pw")
-    save_wallet(path, {"version": 2, "extra": "data" * 100}, "pw")
+    save_wallet(path, {"wallets": [], "version": 1}, "pw")
+    save_wallet(path, {"wallets": [], "version": 2, "extra": "data" * 100}, "pw")
     loaded = load_wallet(path, "pw")
     assert loaded["version"] == 2
 
@@ -212,14 +212,14 @@ def test_secure_wipe_rejects_immutable():
 
 def test_master_key_returned_on_save(tmp_path):
     path = str(tmp_path / "test.fxwl")
-    mk = save_wallet(path, {"test": True}, password="pw123456")
+    mk = save_wallet(path, {"wallets": [], "test": True}, password="pw123456")
     assert isinstance(mk, bytes)
     assert len(mk) == 32
 
 
 def test_master_key_direct_unlock(tmp_path):
     path = str(tmp_path / "test.fxwl")
-    mk = save_wallet(path, {"secret": "data"}, password="pw123456")
+    mk = save_wallet(path, {"wallets": [], "secret": "data"}, password="pw123456")
     loaded = load_wallet(path, master_key=mk)
     assert loaded["secret"] == "data"
 
@@ -229,7 +229,7 @@ def test_password_change_preserves_master_key(tmp_path):
     from fluxwallet.wallet_file import unwrap_master_key  # noqa: PLC0415
 
     path = str(tmp_path / "test.fxwl")
-    mk1 = save_wallet(path, {"value": 42}, password="oldpw123")
+    mk1 = save_wallet(path, {"wallets": [], "value": 42}, password="oldpw123")
 
     change_password(path, "oldpw123", "newpw456")
 
@@ -250,9 +250,9 @@ def test_password_change_rejects_wrong_old(tmp_path):
 def test_master_key_resave_preserves_header(tmp_path):
     """Saving with master_key preserves the header so password still works."""
     path = str(tmp_path / "test.fxwl")
-    mk = save_wallet(path, {"v": 1}, password="pw123456")
+    mk = save_wallet(path, {"wallets": [], "v": 1}, password="pw123456")
 
-    save_wallet(path, {"v": 2}, master_key=mk)
+    save_wallet(path, {"wallets": [], "v": 2}, master_key=mk)
 
     loaded_mk = load_wallet(path, master_key=mk)
     assert loaded_mk["v"] == 2
