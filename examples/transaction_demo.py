@@ -54,7 +54,7 @@ async def main():
 
     wt = await w.transaction_create(
         output_arr,
-        input_arr=input_arr,
+        inputs=input_arr,
         fee=10000,  # 0.0001 FLUX fee
     )
 

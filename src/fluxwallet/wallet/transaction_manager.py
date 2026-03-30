@@ -342,8 +342,8 @@ class WalletTransactionManager:
 
     async def transaction_create(
         self,
-        output_arr: list[Output] | list[tuple[str, int]] | list[tuple[str | Address | HDKey | WalletKey, int]],
-        input_arr: list[Input] | list[tuple[str, int, int, int]] | None = None,
+        outputs: list[Output] | list[tuple[str, int]] | list[tuple[str | Address | HDKey | WalletKey, int]],
+        inputs: list[Input] | list[tuple[str, int, int, int]] | None = None,
         input_key_id: int | list[int] | None = None,
         account_id: int | None = None,
         network: str | None = None,
@@ -357,21 +357,21 @@ class WalletTransactionManager:
     ) -> WalletTransaction:
         """Create new transaction with specified outputs."""
 
-        if not isinstance(output_arr, list):
+        if not isinstance(outputs, list):
             raise WalletError(
                 "Output array must be a list of tuples with address and amount. "
                 "Use 'send_to' method to send to one address"
             )
-        if not network and output_arr:
-            if isinstance(output_arr[0], Output):
-                network = output_arr[0].network.name
-            elif isinstance(output_arr[0][1], str):
-                network = Value(output_arr[0][1]).network.name
+        if not network and outputs:
+            if isinstance(outputs[0], Output):
+                network = outputs[0].network.name
+            elif isinstance(outputs[0][1], str):
+                network = Value(outputs[0][1]).network.name
         network, account_id, _ = await self._wallet._get_account_defaults(network, account_id)
 
-        if input_arr and max_utxos and len(input_arr) > max_utxos:
+        if inputs and max_utxos and len(inputs) > max_utxos:
             raise WalletError(
-                f"Input array contains {len(input_arr)} UTXO's but max_utxos={max_utxos} parameter specified"
+                f"Input array contains {len(inputs)} UTXO's but max_utxos={max_utxos} parameter specified"
             )
 
         srv = Service(
@@ -389,7 +389,7 @@ class WalletTransactionManager:
             expiry_height=expiry_height,
         )
 
-        for o in output_arr:
+        for o in outputs:
             if isinstance(o, Output):
                 tx.outputs.append(o)
                 amount_total_output += o.value
@@ -410,7 +410,7 @@ class WalletTransactionManager:
             if isinstance(fee, str):
                 priority = fee
             tx.fee_per_kb = await srv.estimatefee(blocks=n_blocks, priority=priority)
-            if not input_arr:
+            if not inputs:
                 fee_estimate = (
                     tx.estimate_size(number_of_change_outputs=number_of_change_outputs) * tx.fee_per_kb
                 ) // 1000
@@ -425,7 +425,7 @@ class WalletTransactionManager:
             sequence = 0xFFFFFFFE
         amount_total_input = 0
 
-        if input_arr is None:
+        if inputs is None:
             selected_raw = await self.select_inputs(
                 amount_total_output + fee_estimate,
                 tx.network.dust_amount,
@@ -484,7 +484,7 @@ class WalletTransactionManager:
                     witness_type=self._wallet.witness_type,
                 )
         else:
-            for inp in input_arr:
+            for inp in inputs:
                 locktime_cltv = None
                 unlocking_script_unsigned = None
                 unlocking_script_type = ""
@@ -577,7 +577,7 @@ class WalletTransactionManager:
         fee_per_output = None
         tx.size = tx.estimate_size(number_of_change_outputs=number_of_change_outputs)
         if fee is None:
-            if not input_arr:
+            if not inputs:
                 if not tx.fee_per_kb:
                     tx.fee_per_kb = await srv.estimatefee()
                 if tx.fee_per_kb < tx.network.fee_min:
@@ -722,7 +722,7 @@ class WalletTransactionManager:
             rt.tx.fee_per_kb = int(((rt.tx.fee or 0) / float(rt.tx.vsize or 1)) * 1000)
         elif isinstance(t, dict):
             td: dict[str, object] = t
-            input_arr = []
+            inputs = []
             t_inputs = td["inputs"]
             if not isinstance(t_inputs, list):
                 raise WalletError("Invalid transaction dict: inputs must be a list")
@@ -737,7 +737,7 @@ class WalletTransactionManager:
                 script = i_inp.get("script", b"")
                 address = i_inp.get("address", "")
                 i_value = i_inp["value"]
-                input_arr.append(
+                inputs.append(
                     (
                         i_inp["prev_txid"],
                         i_inp["output_n"],
@@ -748,7 +748,7 @@ class WalletTransactionManager:
                         address,
                     )
                 )
-            output_arr = []
+            outputs = []
             t_outputs = td["outputs"]
             if not isinstance(t_outputs, list):
                 raise WalletError("Invalid transaction dict: outputs must be a list")
@@ -757,7 +757,7 @@ class WalletTransactionManager:
                     continue
                 o_dict: dict[str, object] = _narrow_dict(o)
                 o_value = o_dict["value"]
-                output_arr.append(
+                outputs.append(
                     (
                         o_dict["address"],
                         int(o_value) if isinstance(o_value, (int, str)) else 0,
@@ -766,8 +766,8 @@ class WalletTransactionManager:
             td_fee = td.get("fee")
             td_network = td.get("network")
             rt = await self.transaction_create(
-                output_arr,
-                input_arr,
+                outputs,
+                inputs,
                 fee=int(td_fee) if isinstance(td_fee, (int, str)) else None,
                 network=str(td_network) if td_network else None,
                 random_output_order=False,
@@ -809,8 +809,8 @@ class WalletTransactionManager:
 
     async def send(
         self,
-        output_arr: list[tuple[str, int]] | list[tuple[str | Address | HDKey | WalletKey, int]],
-        input_arr: list[tuple[str, int, int, int]] | list[Input] | None = None,
+        outputs: list[tuple[str, int]] | list[tuple[str | Address | HDKey | WalletKey, int]],
+        inputs: list[tuple[str, int, int, int]] | list[Input] | None = None,
         input_key_id: int | list[int] | None = None,
         account_id: int | None = None,
         network: str | None = None,
@@ -825,14 +825,14 @@ class WalletTransactionManager:
     ) -> WalletTransaction:
         """Create a new transaction with specified outputs and push it to the network."""
 
-        if input_arr and max_utxos and len(input_arr) > max_utxos:
+        if inputs and max_utxos and len(inputs) > max_utxos:
             raise WalletError(
-                f"Input array contains {len(input_arr)} UTXO's but max_utxos={max_utxos} parameter specified"
+                f"Input array contains {len(inputs)} UTXO's but max_utxos={max_utxos} parameter specified"
             )
 
         transaction = await self.transaction_create(
-            output_arr,
-            input_arr,
+            outputs,
+            inputs,
             input_key_id,
             account_id,
             network,
@@ -856,8 +856,8 @@ class WalletTransactionManager:
                     "Recreate transaction with correct fee"
                 )
                 transaction = await self.transaction_create(
-                    output_arr,
-                    input_arr,
+                    outputs,
+                    inputs,
                     input_key_id,
                     account_id,
                     network,
@@ -939,7 +939,7 @@ class WalletTransactionManager:
             key_id=input_key_id,
         )
         utxos = utxos[0:max_utxos]
-        input_arr = []
+        inputs = []
         total_amount = 0
         if not utxos:
             raise WalletError(
@@ -949,7 +949,7 @@ class WalletTransactionManager:
         for utxo in utxos:
             if utxo.value <= self._wallet.network.dust_amount:
                 continue
-            input_arr.append((utxo.txid, utxo.output_n, utxo.key_id, utxo.value))
+            inputs.append((utxo.txid, utxo.output_n, utxo.key_id, utxo.value))
             total_amount += utxo.value
         srv = Service(
             network=network,
@@ -960,13 +960,13 @@ class WalletTransactionManager:
         if isinstance(fee, str):
             n_outputs = 1 if not isinstance(to_address, list) else len(to_address)
             fee_per_kb = await srv.estimatefee(priority=fee)
-            tr_size = 125 + (len(input_arr) * (77 + self._wallet.multisig_n_required * 72)) + n_outputs * 30
+            tr_size = 125 + (len(inputs) * (77 + self._wallet.multisig_n_required * 72)) + n_outputs * 30
             fee = 100 + (tr_size * fee_per_kb) // 1000
 
         if not fee:
             if fee_per_kb is None:
                 fee_per_kb = await srv.estimatefee()
-            tr_size = 125 + (len(input_arr) * 125)
+            tr_size = 125 + (len(inputs) * 125)
             fee = (tr_size * fee_per_kb) // 1000
         if total_amount - fee <= self._wallet.network.dust_amount:
             raise WalletError(
@@ -995,7 +995,7 @@ class WalletTransactionManager:
 
         return await self.send(
             to_list,
-            input_arr,
+            inputs,
             network=network,
             fee=fee,
             min_confirms=min_confirms,

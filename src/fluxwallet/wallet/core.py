@@ -1937,8 +1937,8 @@ class Wallet:
 
     async def transaction_create(
         self,
-        output_arr: list[Output] | list[tuple[str, int]] | list[tuple[str | Address | HDKey | WalletKey, int]],
-        input_arr: list[Input] | list[tuple[str, int, int, int]] | None = None,
+        outputs: list[Output] | list[tuple[str, int]] | list[tuple[str | Address | HDKey | WalletKey, int]],
+        inputs: list[Input] | list[tuple[str, int, int, int]] | None = None,
         input_key_id: int | list[int] | None = None,
         account_id: int | None = None,
         network: str | None = None,
@@ -1952,7 +1952,7 @@ class Wallet:
     ) -> WalletTransaction:
         """Create new transaction with specified outputs."""
         return await self._tx_mgr.transaction_create(
-            output_arr, input_arr, input_key_id, account_id, network, fee,
+            outputs, inputs, input_key_id, account_id, network, fee,
             min_confirms, max_utxos, locktime, number_of_change_outputs,
             random_output_order, message,
         )
@@ -1972,8 +1972,8 @@ class Wallet:
 
     async def send(
         self,
-        output_arr: list[tuple[str, int]] | list[tuple[str | Address | HDKey | WalletKey, int]],
-        input_arr: list[tuple[str, int, int, int]] | list[Input] | None = None,
+        outputs: list[tuple[str, int]] | list[tuple[str | Address | HDKey | WalletKey, int]],
+        inputs: list[tuple[str, int, int, int]] | list[Input] | None = None,
         input_key_id: int | list[int] | None = None,
         account_id: int | None = None,
         network: str | None = None,
@@ -1988,7 +1988,7 @@ class Wallet:
     ) -> WalletTransaction:
         """Create a new transaction with specified outputs and push it to the network."""
         return await self._tx_mgr.send(
-            output_arr, input_arr, input_key_id, account_id, network, fee,
+            outputs, inputs, input_key_id, account_id, network, fee,
             min_confirms, priv_keys, max_utxos, locktime, offline,
             number_of_change_outputs, message,
         )
