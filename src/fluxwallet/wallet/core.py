@@ -35,7 +35,7 @@ from fluxwallet.wallet.errors import WalletError
 from fluxwallet.wallet.key_manager import WalletKeyManager, _coerce_key_type, _KeyType
 from fluxwallet.wallet.scanner import WalletScanner
 from fluxwallet.wallet.store_access import _get_store, _mgr, _save_store, _StoreManager
-from fluxwallet.wallet.transaction_manager import WalletTransactionManager
+from fluxwallet.wallet.transaction_manager import TransactionBuilder, WalletTransactionManager
 from fluxwallet.wallet.wallet_key import WalletKey
 from fluxwallet.wallet_store import (
     StoredKey,
@@ -1939,6 +1939,15 @@ class Wallet:
     async def transaction_import(self, t: TransactionMixin | dict[str, object]) -> WalletTransaction:
         """Import a Transaction into this wallet."""
         return await self._tx_mgr.transaction_import(t)
+
+    def build_transaction(self, **kwargs: object) -> TransactionBuilder:
+        """Return a fluent TransactionBuilder.
+
+        Usage::
+
+            wt = await wallet.build_transaction().to("t1abc...", 50000).fee(10000).send()
+        """
+        return self._tx_mgr.build_transaction(**kwargs)
 
     async def send(
         self,

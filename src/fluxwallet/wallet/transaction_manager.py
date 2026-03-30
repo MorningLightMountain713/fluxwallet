@@ -50,6 +50,142 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 
 
+class TransactionBuilder:
+    """Fluent builder for constructing and sending wallet transactions.
+
+    Usage::
+
+        wt = await (
+            wallet.build_transaction()
+            .to("t1abc...", 50000)
+            .to("t1def...", 30000)
+            .fee(10000)
+            .offline()
+            .send()
+        )
+
+    All parameters can also be passed at construction::
+
+        wt = await wallet.build_transaction(
+            outputs=[("t1abc...", 50000)],
+            fee=10000,
+        ).send()
+    """
+
+    def __init__(
+        self,
+        tx_mgr: WalletTransactionManager,
+        *,
+        outputs: list[tuple[str, int]] | None = None,
+        inputs: list[tuple[str, int, int, int]] | list[Input] | None = None,
+        input_key_id: int | list[int] | None = None,
+        account_id: int | None = None,
+        network: str | None = None,
+        fee: int | None = None,
+        min_confirms: int = 1,
+        priv_keys: HDKey | list[HDKey] | list[HDKey | str] | None = None,
+        max_utxos: int | None = None,
+        locktime: int = 0,
+        offline: bool = True,
+        number_of_change_outputs: int = 1,
+        message: str = "",
+    ) -> None:
+        self._tx_mgr = tx_mgr
+        self._outputs: list[tuple[str | Address | HDKey | WalletKey, int]] = list(outputs) if outputs else []
+        self._inputs = inputs
+        self._input_key_id = input_key_id
+        self._account_id = account_id
+        self._network = network
+        self._fee = fee
+        self._min_confirms = min_confirms
+        self._priv_keys = priv_keys
+        self._max_utxos = max_utxos
+        self._locktime = locktime
+        self._offline = offline
+        self._change_outputs = number_of_change_outputs
+        self._message = message
+
+    def to(self, address: str | Address | HDKey | WalletKey, amount: int) -> TransactionBuilder:
+        """Add an output destination."""
+        self._outputs.append((address, amount))
+        return self
+
+    def from_inputs(self, inputs: list[tuple[str, int, int, int]] | list[Input]) -> TransactionBuilder:
+        """Specify explicit inputs."""
+        self._inputs = inputs
+        return self
+
+    def fee(self, fee: int) -> TransactionBuilder:
+        """Set the transaction fee in satoshis."""
+        self._fee = fee
+        return self
+
+    def min_confirms(self, n: int) -> TransactionBuilder:
+        """Set minimum confirmations for UTXO selection."""
+        self._min_confirms = n
+        return self
+
+    def max_utxos(self, n: int) -> TransactionBuilder:
+        """Limit the number of UTXOs used as inputs."""
+        self._max_utxos = n
+        return self
+
+    def locktime(self, locktime: int) -> TransactionBuilder:
+        """Set the transaction locktime."""
+        self._locktime = locktime
+        return self
+
+    def offline(self, offline: bool = True) -> TransactionBuilder:
+        """Set offline mode (don't broadcast)."""
+        self._offline = offline
+        return self
+
+    def change_outputs(self, n: int) -> TransactionBuilder:
+        """Set the number of change outputs."""
+        self._change_outputs = n
+        return self
+
+    def message(self, msg: str) -> TransactionBuilder:
+        """Attach an OP_RETURN message."""
+        self._message = msg
+        return self
+
+    def sign_with(self, priv_keys: HDKey | list[HDKey] | list[HDKey | str]) -> TransactionBuilder:
+        """Provide private keys for signing."""
+        self._priv_keys = priv_keys
+        return self
+
+    def account(self, account_id: int) -> TransactionBuilder:
+        """Set the account ID."""
+        self._account_id = account_id
+        return self
+
+    def network(self, network: str) -> TransactionBuilder:
+        """Set the network."""
+        self._network = network
+        return self
+
+    async def send(self) -> WalletTransaction:
+        """Build, sign, and send the transaction."""
+        if not self._outputs:
+            raise WalletError("No outputs specified — use .to(address, amount)")
+        return await self._tx_mgr.send(
+            self._outputs,
+            self._inputs,
+            self._input_key_id,
+            self._account_id,
+            self._network,
+            self._fee,
+            self._min_confirms,
+            self._priv_keys,
+            self._max_utxos,
+            self._locktime,
+            self._offline,
+            self._change_outputs,
+            self._message,
+        )
+
+
 def _narrow_dict(d: object) -> dict[str, object]:
     """Safely narrow an untyped dict to dict[str, object]."""
     if not isinstance(d, dict):
@@ -62,6 +198,10 @@ class WalletTransactionManager:
 
     def __init__(self, wallet: Wallet) -> None:
         self._wallet = wallet
+
+    def build_transaction(self, **kwargs: object) -> TransactionBuilder:
+        """Return a TransactionBuilder for fluent transaction construction."""
+        return TransactionBuilder(self, **kwargs)  # type: ignore[arg-type]
 
     async def _objects_by_key_id(
         self, key_id: int,
