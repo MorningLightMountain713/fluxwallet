@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import os
 import secrets
+import shutil
 import stat
 import struct
 import tempfile
@@ -143,6 +144,14 @@ def _atomic_write(path: str, blob: bytes) -> None:
             os.chmod(tmp_path, 0o600)
         os.replace(tmp_path, path)
         tmp_path = None
+        # Fsync the directory so the rename is durable after power loss.
+        # Not needed on Windows — NTFS journals metadata automatically.
+        if os.name != "nt":
+            dir_fd = os.open(dir_path, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
     finally:
         if fd is not None:
             os.close(fd)
@@ -259,8 +268,11 @@ def unwrap_master_key(path: str, password: str | bytearray) -> bytes:
 def change_password(path: str, old_password: str | bytearray, new_password: str | bytearray) -> None:
     """Re-wrap the master key with a new password.
 
-    Only rewrites the header.
+    Creates a .bak backup before rewriting. Only rewrites the header.
     """
+    backup_path = path + ".bak"
+    shutil.copy2(path, backup_path)
+
     with open(path, "rb") as f:
         raw = f.read()
 
@@ -282,8 +294,8 @@ def change_password(path: str, old_password: str | bytearray, new_password: str 
         secure_wipe(new_wrapping)
 
     new_header = _pack_header(new_salt, new_wrapped)
-    # Replace just the header, keep the payload intact
     _atomic_write(path, new_header + raw[_HEADER_SIZE:])
+    os.unlink(backup_path)
 
 
 def is_wallet_file(path: str) -> bool:
