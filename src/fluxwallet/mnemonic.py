@@ -147,7 +147,7 @@ class Mnemonic:
         """
         return self._wordlist
 
-    def generate(self, strength: int = 128, add_checksum: bool = True) -> str:
+    def generate(self, strength: int = 256, add_checksum: bool = True) -> str:
         """Generate a random Mnemonic key.
 
         Uses cryptographically secure os.urandom() function to generate data. Then creates a Mnemonic sentence with the

@@ -23,6 +23,7 @@ os.environ.setdefault("TSS2_LOG", "all+NONE")
 
 from keyring import credentials, errors
 from keyring.backend import KeyringBackend
+from keyring.compat import properties
 
 # ---- TPM constants --------------------------------------------------------
 
@@ -294,8 +295,8 @@ def _machine_auth() -> bytes:
 class TPMKeyring(KeyringBackend):
     """Store secrets in a TPM 2.0 NV index via libtss2-esys."""
 
-    @property
-    def priority(self) -> float:
+    @properties.classproperty
+    def priority(cls) -> float:
         if not Path(_TPM_DEVICE).exists():
             raise RuntimeError("No TPM resource manager device")
         if not ctypes.util.find_library("tss2-esys"):
