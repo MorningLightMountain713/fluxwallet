@@ -15,6 +15,7 @@ import asyncio
 import base64
 import io
 import json
+import sys
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from pathlib import Path
@@ -78,6 +79,14 @@ class _Output:
 
 
 output = _Output()
+
+
+def _json_prompt(label: str, *, hide_input: bool = False) -> str:
+    """typer.prompt wrapper that errors in JSON mode when stdin is not piped."""
+    if output.json_mode and sys.stdin.isatty():
+        output.error(f"'{label}' requires piped stdin in JSON mode")
+    return typer.prompt(label, hide_input=hide_input)
+
 
 # ---------------------------------------------------------------------------
 # Async bridge
@@ -261,7 +270,7 @@ def _global_options(
         output.json_mode = True
         console = Console(quiet=True)
     Wallet.configure(key_file=key_file)
-    Wallet.set_password_prompt(lambda: typer.prompt("Wallet password", hide_input=True))
+    Wallet.set_password_prompt(lambda: _json_prompt("Wallet password", hide_input=True))
 
 
 app = typer.Typer(
@@ -470,7 +479,7 @@ async def wallet_restore(
     if peer and not multisig:
         _handle_error(Exception("--peer requires --multisig"))
 
-    mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
+    mnemonic = _json_prompt("Mnemonic seed phrase", hide_input=True)
 
     if multisig:
         await _create_multisig(wallet, mnemonic, relay, peer=peer)
@@ -897,7 +906,7 @@ async def address_import(
 ) -> None:
     """Import a private key (WIF) or public key into a wallet."""
     try:
-        key = typer.prompt("Key (WIF or public)")
+        key = _json_prompt("Key (WIF or public)")
         w = await Wallet.open(wallet)
         wk = await w.import_key(key)
         if wk is None:
@@ -1655,6 +1664,96 @@ async def multisig_pair(
             await ssp.close()
 
 
+@multisig_app.command("pair-start")
+@async_command
+async def multisig_pair_start(
+    wallet: Annotated[str, typer.Argument(help="Multisig wallet to pair")],
+    relay: Annotated[str, typer.Option("--relay", help="Relay server URL")] = "relay.sspwallet.io",
+) -> None:
+    """Output pairing data for automation. Use pair-complete to finalize."""
+    try:
+        w = await Wallet.open(wallet)
+        if not w.multisig:
+            _handle_error(WalletError(
+                f"'{wallet}' is not a multisig wallet."
+                " Recovery: use 'wallet create --multisig' to create one"
+            ))
+        if w.ssp_peer_pubkey:
+            _handle_error(WalletError("Already paired. Use 'multisig pair' to re-pair."))
+
+        ssp = await SSPWallet.pair_existing(w, relay)
+        try:
+            btc_xpub = ssp.xpub_identity()
+            flux_xpub = ssp.xpub()
+            identity = ssp.identity_key()
+
+            output.data({
+                "wallet": wallet,
+                "btc_xpub": btc_xpub,
+                "flux_xpub": flux_xpub,
+                "identity": identity.address(),
+            })
+            console.print(Panel("BTC Identity xpub — scan with SSP Key", title="Step 1"))
+            _print_qr(btc_xpub)
+            console.print(f"Manual: btc:{btc_xpub}", soft_wrap=True)
+            console.print(Panel("Flux chain xpub — switch to Flux in SSP Key, then scan", title="Step 2"))
+            _print_qr(flux_xpub)
+            console.print(f"Manual: flux:{flux_xpub}", soft_wrap=True)
+            console.print(f"Identity: {identity.address()}")
+            console.print(f"\nRun [bold]fluxwallet multisig pair-complete {wallet}[/bold] to finalize.")
+        finally:
+            await ssp.close()
+    except (WalletError, ServiceError, BKeyError, ValueError, OSError) as e:
+        _handle_error(e)
+
+
+@multisig_app.command("pair-complete")
+@async_command
+async def multisig_pair_complete(
+    wallet: Annotated[str, typer.Argument(help="Multisig wallet to complete pairing")],
+    relay: Annotated[str, typer.Option("--relay", help="Relay server URL")] = "relay.sspwallet.io",
+    timeout: Annotated[int, typer.Option("--timeout", help="Seconds to wait for SSP Key")] = 300,
+) -> None:
+    """Wait for SSP Key response and complete pairing."""
+    try:
+        w = await Wallet.open(wallet)
+        if not w.multisig:
+            _handle_error(WalletError(
+                f"'{wallet}' is not a multisig wallet."
+                " Recovery: use 'wallet create --multisig' to create one"
+            ))
+        if w.ssp_peer_pubkey:
+            _handle_error(WalletError("Already paired. Use 'multisig pair' to re-pair."))
+
+        ssp = await SSPWallet.pair_existing(w, relay)
+        try:
+            with console.status("Waiting for SSP Key BTC sync..."):
+                await ssp.wait_for_btc_sync(timeout=timeout)
+            console.print("[green]BTC sync received.[/green]")
+
+            with console.status("Waiting for SSP Key Flux sync..."):
+                await ssp.wait_for_chain_sync(timeout=timeout)
+            console.print("[green]Flux sync received.[/green]")
+
+            await ssp.complete_pairing()
+            key = await w.get_key()
+
+            output.data({"wallet": wallet, "address": key.address, "paired": True})
+            console.print(
+                Panel(
+                    f"[bold]Wallet:[/bold]  {wallet}\n[bold]Address:[/bold] {key.address}",
+                    title="Multisig Wallet Paired",
+                )
+            )
+        finally:
+            await ssp.close()
+    except KeyboardInterrupt:
+        console.print("\nPairing cancelled.")
+        raise typer.Exit(1) from None
+    except (WalletError, ServiceError, BKeyError, ValueError, OSError) as e:
+        _handle_error(e)
+
+
 @multisig_app.command("info")
 @async_command
 async def multisig_info(
@@ -1750,7 +1849,7 @@ async def db_export_key() -> None:
 
     _confirm("This will display your master encryption key. Anyone with this key can decrypt your wallet.")
 
-    password = typer.prompt("Wallet password", hide_input=True)
+    password = _json_prompt("Wallet password", hide_input=True)
     try:
         mk = unwrap_master_key(wallet_path, password)
         output.data({"master_key": mk.hex()})
@@ -1771,9 +1870,9 @@ async def db_change_password() -> None:
         console.print("No wallet file found. Create a wallet first.")
         return
 
-    old_password = typer.prompt("Current password", hide_input=True)
-    new_password = typer.prompt("New password", hide_input=True)
-    confirm = typer.prompt("Confirm new password", hide_input=True)
+    old_password = _json_prompt("Current password", hide_input=True)
+    new_password = _json_prompt("New password", hide_input=True)
+    confirm = _json_prompt("Confirm new password", hide_input=True)
     if new_password != confirm:
         _handle_error(Exception("Passwords do not match"))
 
@@ -1800,8 +1899,8 @@ async def db_migrate(
         _handle_error(Exception(f"Source file not found: {source}"))
 
     if not password:
-        password = typer.prompt("Choose a password for the new wallet file", hide_input=True)
-        confirm = typer.prompt("Confirm password", hide_input=True)
+        password = _json_prompt("Choose a password for the new wallet file", hide_input=True)
+        confirm = _json_prompt("Confirm password", hide_input=True)
         if password != confirm:
             _handle_error(Exception("Passwords do not match"))
 
