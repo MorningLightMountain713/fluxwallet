@@ -35,6 +35,7 @@ from fluxwallet.migrate import migrate_sqlite_to_store
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.sapling import SHIELDED_AVAILABLE
 from fluxwallet.sapling.keys import SaplingPaymentAddress
+from fluxwallet.secure_mem import secure_wipe
 from fluxwallet.services import Service
 from fluxwallet.services.core import ServiceError
 from fluxwallet.ssp import SSPWallet, _derive_relay_auth
@@ -154,6 +155,14 @@ def _handle_error(e: Exception) -> None:
     else:
         console.print(f"[bold red]Error:[/bold red] {e}")
     raise typer.Exit(1)
+
+
+def _save_mnemonic(name: str, mnemonic: str) -> Path:
+    """Write mnemonic to a file with restricted permissions."""
+    path = Path(f"{name}-mnemonic.txt")
+    path.write_text(mnemonic + "\n")
+    path.chmod(0o600)
+    return path
 
 
 def _confirm(message: str) -> None:
@@ -393,44 +402,57 @@ async def wallet_create(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
     multisig: Annotated[bool, typer.Option("--multisig", "-m", help="Create SSP multisig wallet")] = False,
+    peer: Annotated[bool, typer.Option("--peer", help="Immediately pair with SSP Key (requires --multisig)")] = False,
     relay: Annotated[str, typer.Option("--relay", help="SSP relay server URL")] = "relay.sspwallet.io",
+    show_mnemonic: Annotated[
+        bool, typer.Option("--show-mnemonic", help="Display mnemonic on screen"),
+    ] = False,
 ) -> None:
     """Create a new wallet from a generated mnemonic."""
-
-    if multisig:
-        await _create_multisig(wallet, Mnemonic().generate(), relay)
-        return
+    if peer and not multisig:
+        _handle_error(Exception("--peer requires --multisig"))
 
     try:
         await _ensure_encrypted()
         mnemonic = Mnemonic().generate()
+        mnemonic_path = _save_mnemonic(wallet, mnemonic)
+
+        if multisig:
+            await _create_multisig(
+                wallet, mnemonic, relay,
+                peer=peer, show_mnemonic=show_mnemonic, mnemonic_path=mnemonic_path,
+            )
+            return
+
         w = await Wallet.from_mnemonic(wallet, mnemonic, network=network)
         key = await w.new_key()
 
-        z_line = ""
         data: dict[str, object] = {
             "name": w.name,
             "network": w.network.name,
             "address": key.address,
-            "mnemonic": mnemonic,
+            "mnemonic_file": str(mnemonic_path),
         }
+        if show_mnemonic:
+            data["mnemonic"] = mnemonic
+
+        z_line = ""
         if SHIELDED_AVAILABLE:
             z_addr = await w.z_address()
             z_line = f"[bold]z-receive:[/bold] {z_addr}\n"
             data["z_address"] = z_addr
 
         output.data(data)
-        console.print(
-            Panel(
-                f"[bold]Name:[/bold]      {w.name}\n"
-                f"[bold]Network:[/bold]   {w.network.name}\n"
-                f"[bold]Receive:[/bold]   {key.address}\n"
-                f"{z_line}"
-                f"[bold]Mnemonic:[/bold]  {mnemonic}",
-                title="Wallet Created",
-            )
+        info = (
+            f"[bold]Name:[/bold]      {w.name}\n"
+            f"[bold]Network:[/bold]   {w.network.name}\n"
+            f"[bold]Receive:[/bold]   {key.address}\n"
+            f"{z_line}"
         )
-        console.print("[yellow]Write down your mnemonic and store it safely![/yellow]")
+        console.print(Panel(info.rstrip(), title="Wallet Created"))
+        if show_mnemonic:
+            console.print(Panel(mnemonic, title="Mnemonic", border_style="red"))
+        console.print(f"[yellow]Mnemonic saved to:[/yellow] {mnemonic_path}")
     except (WalletError, ServiceError) as e:
         _handle_error(e)
 
@@ -441,13 +463,17 @@ async def wallet_restore(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
     network: Annotated[str, typer.Option("--network", "-n", help="Network name")] = "flux",
     multisig: Annotated[bool, typer.Option("--multisig", "-m", help="Restore SSP multisig wallet")] = False,
+    peer: Annotated[bool, typer.Option("--peer", help="Immediately pair with SSP Key (requires --multisig)")] = False,
     relay: Annotated[str, typer.Option("--relay", help="SSP relay server URL")] = "relay.sspwallet.io",
 ) -> None:
     """Restore a wallet from a mnemonic seed phrase."""
+    if peer and not multisig:
+        _handle_error(Exception("--peer requires --multisig"))
+
     mnemonic = typer.prompt("Mnemonic seed phrase", hide_input=True)
 
     if multisig:
-        await _create_multisig(wallet, mnemonic, relay)
+        await _create_multisig(wallet, mnemonic, relay, peer=peer)
         return
 
     try:
@@ -539,8 +565,8 @@ async def wallet_info(
         except (WalletError, BKeyError, ValueError):
             pass
 
-        if w.ssp_peer_pubkey:
-            data["paired"] = True
+        if w.multisig:
+            data["paired"] = bool(w.ssp_peer_pubkey)
 
         info = (
             f"[bold]Name:[/bold]      {w.name}\n"
@@ -553,8 +579,10 @@ async def wallet_info(
             f"{z_addr_line}"
             f"{fluxid_line}"
         )
-        if w.ssp_peer_pubkey:
+        if w.multisig and w.ssp_peer_pubkey:
             info += "\n[bold]Multisig:[/bold] paired"
+        elif w.multisig:
+            info += f"\n[bold]Multisig:[/bold] [yellow]unpaired[/yellow] — run `fluxwallet multisig pair {w.name}`"
 
         output.data(data)
         console.print(Panel(info, title=w.name))
@@ -1476,10 +1504,8 @@ async def tx_broadcast(
 # ---------------------------------------------------------------------------
 
 
-async def _ssp_pairing_flow(
-    ssp: SSPWallet, name: str, *, is_repair: bool, seed_phrase: str | None = None,
-) -> None:
-    """Run the interactive SSP Key pairing/re-pairing QR flow."""
+async def _ssp_pairing_flow(ssp: SSPWallet, *, is_repair: bool) -> None:
+    """Run the interactive SSP Key QR scan flow and complete pairing/repair."""
     btc_xpub = ssp.xpub_identity()
     identity = ssp.identity_key()
 
@@ -1504,42 +1530,78 @@ async def _ssp_pairing_flow(
 
     if is_repair:
         await ssp.complete_repair()
-        output.data({"wallet": name, "paired": True})
-        console.print(Panel(f"Re-pairing complete for: {name}", title="Done"))
     else:
-        ms_wallet = await ssp.complete_pairing()
-        key = await ms_wallet.new_key()
-        data: dict[str, object] = {"wallet": ms_wallet.name, "address": key.address, "paired": True}
-        if seed_phrase:
-            data["mnemonic"] = seed_phrase
-        output.data(data)
-        console.print(
-            Panel(
-                f"[bold]Wallet:[/bold]  {ms_wallet.name}\n[bold]Address:[/bold] {key.address}",
-                title="Multisig Wallet Created",
-            )
-        )
+        await ssp.complete_pairing()
 
 
-async def _create_multisig(name: str, seed_phrase: str, relay: str) -> None:
-    """Create a new multisig wallet and run the SSP pairing flow."""
-
+async def _create_multisig(
+    name: str,
+    seed_phrase: str,
+    relay: str,
+    *,
+    peer: bool,
+    show_mnemonic: bool = False,
+    mnemonic_path: Path | None = None,
+) -> None:
+    """Create a multisig wallet, optionally pairing immediately."""
     ssp = None
     try:
         if await wallet_exists(name):
             _handle_error(WalletError(f"Wallet '{name}' already exists"))
 
-        console.print(
-            Panel(
-                seed_phrase,
-                title="Generated Mnemonic — SAVE THIS",
-                border_style="red",
-            )
+        seed = Mnemonic().to_seed(seed_phrase)
+        try:
+            master_key = HDKey.from_seed(seed, network="flux")
+        finally:
+            secure_wipe(seed)
+
+        w = await Wallet.from_multisig(
+            name,
+            [master_key],
+            2,
+            network="flux",
+            cosigner_id=0,
+            key_path=["m", "purpose'", "coin_type'", "account'", "script_type'", "change", "address_index"],
+            purpose=48,
+            pending=True,
         )
 
-        await _ensure_encrypted()
-        ssp = await SSPWallet.create_paired(name, seed_phrase, relay)
-        await _ssp_pairing_flow(ssp, name, is_repair=False, seed_phrase=seed_phrase)
+        if show_mnemonic:
+            console.print(Panel(seed_phrase, title="Mnemonic", border_style="red"))
+        if mnemonic_path:
+            console.print(f"[yellow]Mnemonic saved to:[/yellow] {mnemonic_path}")
+
+        if peer:
+            ssp = await SSPWallet.pair_existing(w, relay)
+            await _ssp_pairing_flow(ssp, is_repair=False)
+            key = await w.get_key()
+            data: dict[str, object] = {
+                "wallet": name,
+                "network": "flux",
+                "address": key.address,
+                "paired": True,
+            }
+            if mnemonic_path:
+                data["mnemonic_file"] = str(mnemonic_path)
+            output.data(data)
+        else:
+            unpaired_data: dict[str, object] = {
+                "wallet": name,
+                "network": "flux",
+                "paired": False,
+            }
+            if mnemonic_path:
+                unpaired_data["mnemonic_file"] = str(mnemonic_path)
+            output.data(unpaired_data)
+            console.print(
+                Panel(
+                    f"[bold]Name:[/bold]      {name}\n"
+                    f"[bold]Network:[/bold]   flux\n"
+                    f"[bold]Multisig:[/bold]  2-of-2 (unpaired)",
+                    title="Multisig Wallet Created",
+                )
+            )
+            console.print(f"To pair with SSP Key, run: [bold]fluxwallet multisig pair {name}[/bold]")
     except KeyboardInterrupt:
         console.print("\nPairing cancelled.")
         raise typer.Exit(1) from None
@@ -1553,10 +1615,10 @@ async def _create_multisig(name: str, seed_phrase: str, relay: str) -> None:
 @multisig_app.command("pair")
 @async_command
 async def multisig_pair(
-    wallet: Annotated[str, typer.Argument(help="Multisig wallet to re-pair")],
+    wallet: Annotated[str, typer.Argument(help="Multisig wallet to pair or re-pair")],
     relay: Annotated[str, typer.Option("--relay", help="Relay server URL")] = "relay.sspwallet.io",
 ) -> None:
-    """Re-pair an existing multisig wallet with SSP Key."""
+    """Pair or re-pair a multisig wallet with SSP Key."""
 
     ssp = None
     try:
@@ -1566,8 +1628,23 @@ async def multisig_pair(
                 f"'{wallet}' is not a multisig wallet."
                 " Recovery: use 'wallet create --multisig' to create one"
             ))
-        ssp = await SSPWallet.repair(w, relay)
-        await _ssp_pairing_flow(ssp, wallet, is_repair=True)
+
+        if w.ssp_peer_pubkey:
+            ssp = await SSPWallet.repair(w, relay)
+            await _ssp_pairing_flow(ssp, is_repair=True)
+            output.data({"wallet": wallet, "paired": True})
+            console.print(Panel(f"Re-pairing complete for: {wallet}", title="Done"))
+        else:
+            ssp = await SSPWallet.pair_existing(w, relay)
+            await _ssp_pairing_flow(ssp, is_repair=False)
+            key = await w.get_key()
+            output.data({"wallet": wallet, "address": key.address, "paired": True})
+            console.print(
+                Panel(
+                    f"[bold]Wallet:[/bold]  {wallet}\n[bold]Address:[/bold] {key.address}",
+                    title="Multisig Wallet Paired",
+                )
+            )
     except KeyboardInterrupt:
         console.print("\nPairing cancelled.")
         raise typer.Exit(1) from None

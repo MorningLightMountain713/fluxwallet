@@ -10,6 +10,11 @@ Usage — new wallet:
     wallet = await ssp.complete_pairing()
     txid = await ssp.send([(addr, amount)])
 
+Usage — pair pending wallet:
+    ssp = await SSPWallet.pair_existing(wallet, "relay.sspwallet.io")
+    # ... scan QR codes in SSP Key ...
+    wallet = await ssp.complete_pairing()
+
 Usage — re-pair existing:
     ssp = await SSPWallet.repair(wallet, "relay.sspwallet.io")
     # ... scan QR codes in SSP Key ...
@@ -35,6 +40,7 @@ from fluxwallet.secure_mem import secure_wipe
 from fluxwallet.services.relay import RelayError, SSPRelayClient
 from fluxwallet.type_guards import is_hdkey, is_wallet_key
 from fluxwallet.wallet import Wallet, WalletError
+from fluxwallet.wallets import wallet_exists
 
 _logger = logging.getLogger(__name__)
 
@@ -163,6 +169,50 @@ class SSPWallet:
             master_key = mk
         else:
             raise WalletError("Expected HDKey from main_key.key()")
+        identity_key = _derive_identity_key(master_key)
+        relay = SSPRelayClient(relay_url, identity_key)
+
+        return cls(wallet, relay, master_key)
+
+    @classmethod
+    async def pair_existing(
+        cls,
+        wallet: Wallet,
+        relay_url: str,
+    ) -> SSPWallet:
+        """Pair a pending multisig wallet with SSP Key for the first time.
+
+        For wallets created with ``from_multisig(pending=True)`` that don't yet
+        have a peer xpub. After the pairing flow, call ``complete_pairing()``.
+
+        :param wallet: Pending multisig Wallet (single cosigner, no peer xpub)
+        :param relay_url: SSP Relay server URL
+        :returns: SSPWallet instance ready for first-time pairing
+        """
+        if not wallet.multisig:
+            raise WalletError("pair_existing() requires a multisig wallet")
+
+        private_cosigner = None
+        for cs in wallet.cosigner:
+            if cs.main_key and cs.main_key.is_private:
+                private_cosigner = cs
+                break
+        if not private_cosigner:
+            raise WalletError("No private key found in multisig cosigners")
+
+        mk = private_cosigner.main_key
+        if is_wallet_key(mk):
+            mk_result = mk.key()
+            if mk_result is None:
+                raise WalletError("Expected HDKey from main_key.key()")
+            master_key = mk_result
+        elif is_hdkey(mk):
+            master_key = mk
+        else:
+            raise WalletError("Expected HDKey from main_key.key()")
+
+        # No peer xpub yet, so derive identity key directly (like create_paired)
+        # rather than using _derive_relay_auth which needs the peer pubkey.
         identity_key = _derive_identity_key(master_key)
         relay = SSPRelayClient(relay_url, identity_key)
 
@@ -345,39 +395,42 @@ class SSPWallet:
     async def complete_pairing(self) -> Wallet:
         """Create the 2-of-2 multisig wallet from both xpubs.
 
-        Must be called after wait_for_pairing() succeeds. Only for new wallets created via create_paired().
+        Must be called after wait_for_chain_sync() succeeds. Works for both new wallets (via create_paired())
+        and pending wallets (via pair_existing()).
 
-        :returns: The new multisig Wallet
+        :returns: The new or completed multisig Wallet
         """
         if not self._peer_xpub:
             raise WalletError("Not paired yet — call wait_for_pairing() first")
+
         if self.wallet and self.wallet.multisig:
-            raise WalletError("Wallet already exists. Use complete_repair() instead.")
+            # Existing pending wallet — add the peer as second cosigner
+            await self.wallet.add_cosigner(self._peer_xpub.public())
+            ms_wallet = self.wallet
+        else:
+            # New wallet — create from scratch (legacy flow)
+            name = self._wallet_name
+            network = self._network
 
-        name = self._wallet_name
-        network = self._network
+            if await wallet_exists(name):
+                raise WalletError(f"Wallet '{name}' already exists")
 
-        from fluxwallet.wallets import wallet_exists  # noqa: PLC0415
-
-        if await wallet_exists(name):
-            raise WalletError(f"Wallet '{name}' already exists")
-
-        ms_wallet = await Wallet.from_multisig(
-            name,
-            [self._master_key, self._peer_xpub.public()],
-            2,
-            network=network,
-            cosigner_id=0,
-            key_path=SSP_KEY_PATH,
-            purpose=SSP_PURPOSE,
-        )
+            ms_wallet = await Wallet.from_multisig(
+                name,
+                [self._master_key, self._peer_xpub.public()],
+                2,
+                network=network,
+                cosigner_id=0,
+                key_path=SSP_KEY_PATH,
+                purpose=SSP_PURPOSE,
+            )
 
         if not self._peer_btc_identity_pubkey:
             raise WalletError("BTC identity not synced. Call wait_for_btc_sync() first.")
         await ms_wallet.set_ssp_peer_pubkey(self._peer_btc_identity_pubkey)
 
         self.wallet = ms_wallet
-        _logger.info("Created SSP multisig wallet: %s", name)
+        _logger.info("Created SSP multisig wallet: %s", ms_wallet.name)
         return ms_wallet
 
     async def complete_repair(self) -> None:

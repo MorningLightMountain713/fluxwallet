@@ -575,6 +575,7 @@ class Wallet:
         encoding: str | None = None,
         cosigner_id: int | None = None,
         key_path: list[str] | str | None = None,
+        pending: bool = False,
     ) -> Wallet:
         """Create multisig wallet from a list of HDKeys.
 
@@ -602,11 +603,15 @@ class Wallet:
         :type cosigner_id: int
         :param key_path: Key path for multisig wallet
         :type key_path: list, str
+        :param pending: Allow creation with a single key, second cosigner added later via add_cosigner()
+        :type pending: bool
         :return Wallet:
         """
-        if not keys or len(keys) < 2:
-            raise WalletError("Multisig wallet requires at least 2 keys")
-        if sigs_required > len(keys):
+        if not keys:
+            raise WalletError("Multisig wallet requires at least 1 key")
+        if len(keys) < 2 and not pending:
+            raise WalletError("Multisig wallet requires at least 2 keys (use pending=True for single-key creation)")
+        if not pending and sigs_required > len(keys):
             raise WalletError("Number of keys required to sign is greater then number of keys provided")
         if len(keys) > 15:
             raise WalletError(
@@ -1202,6 +1207,47 @@ class Wallet:
             sw.ssp_peer_pubkey = value
             store._dirty = True
         await _save_store()
+
+    async def add_cosigner(self, key: HDKey) -> None:
+        """Add the second cosigner to a pending multisig wallet.
+
+        Called during SSP pairing to add the peer's public key.
+        """
+        if not self.multisig:
+            raise WalletError("Not a multisig wallet")
+        if len(self.cosigner) != 1:
+            raise WalletError(f"Expected 1 cosigner, found {len(self.cosigner)}")
+
+        wlt_cos_id = 1
+        wn = f"{self.name}-cosigner-{wlt_cos_id}"
+
+        existing = self.cosigner[0]
+
+        co_scheme = "bip32"
+        c_key_path: list[str] | str | None = existing.key_path
+        if key.key_type == "single":
+            co_scheme = "single"
+            c_key_path = ["m"]
+
+        w = await Wallet._create(
+            name=wn,
+            key=key,
+            owner=existing.owner,
+            network=self.network.name,
+            account_id=existing.default_account_id or 0,
+            purpose=self.purpose,
+            scheme=co_scheme,
+            parent_id=self.wallet_id,
+            sort_keys=self.sort_keys,
+            witness_type=self.witness_type,
+            encoding=self.encoding,
+            multisig=True,
+            sigs_required=None,
+            cosigner_id=wlt_cos_id,
+            key_path=c_key_path,
+            db_uri=None,
+        )
+        self.cosigner.append(w)
 
     @property
     def name(self) -> str:
