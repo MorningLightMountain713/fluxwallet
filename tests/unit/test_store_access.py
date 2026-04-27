@@ -1,0 +1,68 @@
+"""Tests for _StoreManager — wallet persistence on first create."""
+
+import pytest
+
+from fluxwallet.wallet.store_access import _StoreManager
+from fluxwallet.wallet_store import StoredWallet, WalletStore
+
+
+@pytest.fixture
+def mgr(tmp_path):
+    m = _StoreManager()
+    m.path = tmp_path / "test.fxwl"
+    yield m
+    _StoreManager._password_prompt = None
+
+
+@pytest.mark.asyncio
+async def test_new_store_prompts_for_password(mgr):
+    _StoreManager._password_prompt = lambda: "testpass"
+    store = await mgr.get()
+    assert isinstance(store, WalletStore)
+    assert mgr.password == "testpass"
+
+
+@pytest.mark.asyncio
+async def test_new_store_persists_after_save(mgr):
+    _StoreManager._password_prompt = lambda: "testpass"
+    store = await mgr.get()
+    store.add_wallet(StoredWallet(id=0, name="oracle", network_name="flux"))
+    await mgr.save()
+    assert mgr.path.exists()
+
+    store2 = WalletStore()
+    store2.load(str(mgr.path), "testpass")
+    assert store2.wallet_exists("oracle")
+
+
+@pytest.mark.asyncio
+async def test_new_store_no_prompt_no_password(mgr):
+    _StoreManager._password_prompt = None
+    store = await mgr.get()
+    store.add_wallet(StoredWallet(id=0, name="oracle", network_name="flux"))
+    await mgr.save()
+    assert not mgr.path.exists()
+
+
+@pytest.mark.asyncio
+async def test_save_stores_master_key(mgr):
+    _StoreManager._password_prompt = lambda: "testpass"
+    store = await mgr.get()
+    store.add_wallet(StoredWallet(id=0, name="w", network_name="flux"))
+    await mgr.save()
+    assert mgr.master_key is not None
+    assert isinstance(mgr.master_key, bytes)
+
+
+@pytest.mark.asyncio
+async def test_reload_with_master_key(mgr):
+    _StoreManager._password_prompt = lambda: "testpass"
+    store = await mgr.get()
+    store.add_wallet(StoredWallet(id=0, name="w", network_name="flux"))
+    await mgr.save()
+
+    mgr2 = _StoreManager()
+    mgr2.path = mgr.path
+    mgr2.master_key = mgr.master_key
+    store2 = await mgr2.get()
+    assert store2.wallet_exists("w")
