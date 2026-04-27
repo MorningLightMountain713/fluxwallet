@@ -329,7 +329,7 @@ def store_key_in_keyring(key_hex: str) -> bool:
     try:
         keyring.set_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT, key_hex)
         return True
-    except (keyring.errors.KeyringError, OSError) as e:
+    except (keyring.errors.KeyringError, OSError, RuntimeError) as e:
         _logger.warning("Failed to store master key in keyring: %s", e)
         return False
 
@@ -339,7 +339,7 @@ def load_key_from_keyring() -> bytes | None:
         key_hex = keyring.get_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT)
         if key_hex:
             return bytes.fromhex(key_hex)
-    except (keyring.errors.KeyringError, OSError) as e:
+    except (keyring.errors.KeyringError, OSError, RuntimeError) as e:
         _logger.warning("Failed to load master key from keyring: %s", e)
     except ValueError as e:
         _logger.warning("Keyring contains invalid hex data: %s", e)
