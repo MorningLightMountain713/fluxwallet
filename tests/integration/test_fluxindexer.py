@@ -190,21 +190,23 @@ async def test_get_sapling_tree_state(client: FluxIndexerClient, httpx_mock: HTT
 
 @pytest.mark.asyncio
 async def test_http_500_error(client: FluxIndexerClient, httpx_mock: HTTPXMock):
-    httpx_mock.add_response(
-        url=f"{BASE_URL}/api/v1/status",
-        status_code=500,
-        text="Internal Server Error",
-    )
+    for _ in range(3):
+        httpx_mock.add_response(
+            url=f"{BASE_URL}/api/v1/status",
+            status_code=500,
+            text="Internal Server Error",
+        )
     with pytest.raises(ClientError, match="HTTP 500"):
         await client.blockcount()
 
 
 @pytest.mark.asyncio
 async def test_connection_error(client: FluxIndexerClient, httpx_mock: HTTPXMock):
-    httpx_mock.add_exception(
-        httpx.ConnectError("Connection refused"),
-        url=f"{BASE_URL}/api/v1/status",
-    )
+    for _ in range(3):
+        httpx_mock.add_exception(
+            httpx.ConnectError("Connection refused"),
+            url=f"{BASE_URL}/api/v1/status",
+        )
     with pytest.raises(ClientError, match="Request failed"):
         await client.blockcount()
 

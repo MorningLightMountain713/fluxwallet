@@ -141,7 +141,7 @@ async def test_execute_raises_service_error_on_provider_failure():
     mock_provider.blockcount = AsyncMock(side_effect=Exception("connection timeout"))
     svc = _build_service_with_mock_provider(mock_provider)
 
-    with pytest.raises(ServiceError, match="No successful response"):
+    with pytest.raises(ServiceError, match="No service provider responded successfully"):
         await svc._execute(lambda p: p.blockcount())
 
     # The error dict should contain the provider name

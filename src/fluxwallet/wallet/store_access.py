@@ -44,6 +44,8 @@ class _StoreManager:
         path = self.path or DEFAULT_WALLET_FILE
         if not Path(path).exists():
             self.path = Path(path)
+            if not self.password and self._password_prompt:
+                self.password = self._password_prompt()
             return self.store
 
         # Try auto-unlock once; prompt for password if it fails
@@ -75,16 +77,20 @@ class _StoreManager:
     async def save(self) -> None:
         if not self.store or not self.store.dirty:
             return
-        if not self.store._file_path:
+
+        path = self.store._file_path or (str(self.path) if self.path else None)
+        if not path:
             return
 
         def _save() -> None:
             if self.store is None:
                 raise RuntimeError("Store not initialized")
             if self.master_key:
-                self.store.save_with_key(self.master_key)
+                self.store.save_with_key(self.master_key, path=path)
             elif self.password:
-                self.store.save(self.password)
+                mk = self.store.save(self.password, path=path)
+                self.master_key = mk
+                store_key_in_keyring(mk.hex())
 
         await asyncio.to_thread(_save)
 
