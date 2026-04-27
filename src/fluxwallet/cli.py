@@ -44,6 +44,7 @@ from fluxwallet.type_guards import is_hdkey, is_wallet_key
 from fluxwallet.values import Value, value_to_satoshi
 from fluxwallet.wallet import Wallet, WalletError
 from fluxwallet.wallet.core import AUTH_ONLY_NETWORKS
+from fluxwallet.wallet.store_access import _get_store
 from fluxwallet.wallet_file import change_password as _change_wallet_password
 from fluxwallet.wallet_file import is_wallet_file, store_key_in_keyring, unwrap_master_key
 from fluxwallet.wallets import wallet_delete as _wallet_delete
@@ -270,7 +271,17 @@ def _global_options(
         output.json_mode = True
         console = Console(quiet=True)
     Wallet.configure(key_file=key_file, tpm_auth_file=tpm_auth_file)
-    Wallet.set_password_prompt(lambda: _json_prompt("Wallet password", hide_input=True))
+    def _new_password_with_confirm() -> str:
+        pw = _json_prompt("Choose wallet password", hide_input=True)
+        confirm = _json_prompt("Confirm wallet password", hide_input=True)
+        if pw != confirm:
+            _handle_error(Exception("Passwords do not match"))
+        return pw
+
+    Wallet.set_password_prompt(
+        lambda: _json_prompt("Wallet password", hide_input=True),
+        new_callback=_new_password_with_confirm,
+    )
 
 
 app = typer.Typer(
@@ -434,7 +445,7 @@ async def wallet_create(
             return
 
         w = await Wallet.from_mnemonic(wallet, mnemonic, network=network)
-        key = await w.new_key()
+        key = await w.get_key()
 
         data: dict[str, object] = {
             "name": w.name,
@@ -488,7 +499,7 @@ async def wallet_restore(
     try:
         await _ensure_encrypted()
         w = await Wallet.from_mnemonic(wallet, mnemonic, network=network)
-        key = await w.new_key()
+        key = await w.get_key()
 
         z_line = ""
         data: dict[str, object] = {
@@ -861,8 +872,11 @@ async def address_list(
         })
 
         console.print(table)
-        console.print(f"\n[bold]Receive:[/bold] {receive.address}")
-        console.print(f"[bold]Change:[/bold]  {change.address}")
+        console.print(Panel(
+            f"[bold]Receive:[/bold] {receive.address}\n"
+            f"[bold]Change:[/bold]  {change.address}",
+            title=f"Current — {wallet}",
+        ))
         if qr:
             _print_qr(receive.address)
     except (WalletError, ServiceError) as e:
@@ -902,17 +916,31 @@ async def address_new(
 @address_app.command("pubkey")
 @async_command
 async def address_pubkey(
-    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    address: Annotated[str, typer.Argument(help="Flux address to look up")],
 ) -> None:
-    """Show the compressed public key for the wallet's main receive address."""
+    """Show the compressed public key for an address in the wallet."""
     try:
-        w = await Wallet.open(wallet)
-        key = await w.get_key()
-        hd_key = key.key()
+        await Wallet.ensure_loaded()
+        store = await _get_store()
+        sk = store.get_key(address=address)
+        if sk is None:
+            _handle_error(WalletError(
+                f"Address {address} not found in any wallet."
+                " Recovery: check the address or use 'address list' to see available addresses"
+            ))
+            return
+        if not sk.public:
+            _handle_error(WalletError(f"No public key stored for {address}"))
+            return
+        hd_key = HDKey.from_key(sk.public, network=sk.network_name or "flux")
         pubkey_hex = hd_key.public_hex
-        output.data({"address": key.address, "pubkey": pubkey_hex})
-        console.print(f"[bold]Address:[/bold] {key.address}")
-        console.print(f"[bold]Pubkey:[/bold]  {pubkey_hex}")
+
+        output.data({"address": sk.address, "pubkey": pubkey_hex})
+        console.print(Panel(
+            f"[bold]Address:[/bold] {sk.address}\n"
+            f"[bold]Pubkey:[/bold]  {pubkey_hex}",
+            title="Public Key",
+        ))
     except (WalletError, ServiceError) as e:
         _handle_error(e)
 

@@ -10,21 +10,28 @@ from fluxwallet.wallet_store import StoredWallet, WalletStore
 def mgr(tmp_path):
     m = _StoreManager()
     m.path = tmp_path / "test.fxwl"
-    yield m
-    _StoreManager._password_prompt = None
+    return m
 
 
 @pytest.mark.asyncio
 async def test_new_store_prompts_for_password(mgr):
-    _StoreManager._password_prompt = lambda: "testpass"
+    mgr.password_prompt = lambda: "testpass"
     store = await mgr.get()
     assert isinstance(store, WalletStore)
     assert mgr.password == "testpass"
 
 
 @pytest.mark.asyncio
+async def test_new_store_uses_new_password_prompt(mgr):
+    mgr.password_prompt = lambda: "wrong"
+    mgr.new_password_prompt = lambda: "newpass"
+    store = await mgr.get()
+    assert mgr.password == "newpass"
+
+
+@pytest.mark.asyncio
 async def test_new_store_persists_after_save(mgr):
-    _StoreManager._password_prompt = lambda: "testpass"
+    mgr.password_prompt = lambda: "testpass"
     store = await mgr.get()
     store.add_wallet(StoredWallet(id=0, name="oracle", network_name="flux"))
     await mgr.save()
@@ -37,7 +44,6 @@ async def test_new_store_persists_after_save(mgr):
 
 @pytest.mark.asyncio
 async def test_new_store_no_prompt_no_password(mgr):
-    _StoreManager._password_prompt = None
     store = await mgr.get()
     store.add_wallet(StoredWallet(id=0, name="oracle", network_name="flux"))
     await mgr.save()
@@ -46,7 +52,7 @@ async def test_new_store_no_prompt_no_password(mgr):
 
 @pytest.mark.asyncio
 async def test_save_stores_master_key(mgr):
-    _StoreManager._password_prompt = lambda: "testpass"
+    mgr.password_prompt = lambda: "testpass"
     store = await mgr.get()
     store.add_wallet(StoredWallet(id=0, name="w", network_name="flux"))
     await mgr.save()
@@ -56,7 +62,7 @@ async def test_save_stores_master_key(mgr):
 
 @pytest.mark.asyncio
 async def test_reload_with_master_key(mgr):
-    _StoreManager._password_prompt = lambda: "testpass"
+    mgr.password_prompt = lambda: "testpass"
     store = await mgr.get()
     store.add_wallet(StoredWallet(id=0, name="w", network_name="flux"))
     await mgr.save()

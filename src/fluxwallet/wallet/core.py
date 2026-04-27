@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from enum import Enum
-from typing import TYPE_CHECKING, ClassVar, Literal, overload
+from typing import TYPE_CHECKING, Literal, overload
 
 from fluxwallet.config import (
     DEFAULT_NETWORK,
@@ -184,13 +184,20 @@ class Wallet:
     and addresses.
     """
 
-    _password_prompt: ClassVar[Callable[[], str] | None] = None
-
     @classmethod
-    def set_password_prompt(cls, callback: Callable[[], str] | None) -> None:
-        """Register a UI callback for password prompting."""
-        cls._password_prompt = callback
-        _StoreManager._password_prompt = callback
+    def set_password_prompt(
+        cls,
+        callback: Callable[[], str] | None,
+        new_callback: Callable[[], str] | None = None,
+    ) -> None:
+        """Register UI callbacks for password prompting.
+
+        *callback* is used to unlock an existing wallet.
+        *new_callback* is used when creating a new wallet file (should
+        prompt + confirm). Falls back to *callback* if not provided.
+        """
+        _mgr.password_prompt = callback
+        _mgr.new_password_prompt = new_callback
 
     @classmethod
     def configure(cls, *, key_file: str | None = None, tpm_auth_file: str | None = None) -> None:

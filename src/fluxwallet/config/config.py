@@ -154,9 +154,9 @@ class _Config:
     # Paths
     config_file: Path = Path("~/.fluxwallet/config.ini")
     data_dir: Path = Path("~/.fluxwallet")
-    wallet_dir: Path = Path("~/.fluxwallet/data")
-    wallet_file: Path = Path("~/.fluxwallet/data/fluxwallet.fxwl")
-    cache_dir: Path = Path("~/.fluxwallet/data/cache")
+    wallet_dir: Path = Path("~/.fluxwallet/wallets")
+    wallet_file: Path = Path("~/.fluxwallet/wallets/fluxwallet.fxwl")
+    cache_dir: Path = Path("~/.fluxwallet/wallets/cache")
     log_file: Path = Path("~/.fluxwallet/fluxwallet.log")
 
     # Logging
@@ -224,7 +224,7 @@ def read_config() -> bool:
 
     _cfg.wallet_dir = Path(
         _cfg.data_dir,
-        str(_config_get(config, "locations", "wallet_dir", fallback="data")),
+        str(_config_get(config, "locations", "wallet_dir", fallback="wallets")),
     )
     _cfg.wallet_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     _cfg.wallet_file = _cfg.wallet_dir / "fluxwallet.fxwl"

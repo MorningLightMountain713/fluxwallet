@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING
 
 from fluxwallet.config import DEFAULT_WALLET_FILE, TPM_AUTH_FILE
 from fluxwallet.wallet_file import store_key_in_keyring, try_auto_unlock, unwrap_master_key
@@ -24,10 +24,6 @@ _logger = logging.getLogger(__name__)
 class _StoreManager:
     """Manages the singleton WalletStore lifecycle."""
 
-    # Set by Wallet.set_password_prompt() — kept here to break the
-    # circular dependency between _StoreManager and Wallet.
-    _password_prompt: ClassVar[Callable[[], str] | None] = None
-
     def __init__(self) -> None:
         self.store: WalletStore | None = None
         self.password: str | None = None
@@ -35,6 +31,8 @@ class _StoreManager:
         self.path: Path | None = None
         self.key_file: str | None = None
         self.tpm_auth_file: str | None = TPM_AUTH_FILE or None
+        self.password_prompt: Callable[[], str] | None = None
+        self.new_password_prompt: Callable[[], str] | None = None
 
     async def get(self) -> WalletStore:
         if self.store is not None:
@@ -44,14 +42,16 @@ class _StoreManager:
         path = self.path or DEFAULT_WALLET_FILE
         if not Path(path).exists():
             self.path = Path(path)
-            if not self.password and _StoreManager._password_prompt:
-                self.password = _StoreManager._password_prompt()
+            if not self.password:
+                prompt = self.new_password_prompt or self.password_prompt
+                if prompt:
+                    self.password = prompt()
             return self.store
 
         # Try auto-unlock once; prompt for password if it fails
         auto_mk = try_auto_unlock(str(path), key_file=self.key_file)
-        if auto_mk is None and not self.password and _StoreManager._password_prompt:
-            self.password = _StoreManager._password_prompt()
+        if auto_mk is None and not self.password and self.password_prompt:
+            self.password = self.password_prompt()
 
         def _load() -> None:
             if self.store is None:
