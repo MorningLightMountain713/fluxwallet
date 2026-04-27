@@ -42,10 +42,6 @@ class _StoreManager:
         path = self.path or DEFAULT_WALLET_FILE
         if not Path(path).exists():
             self.path = Path(path)
-            if not self.password:
-                prompt = self.new_password_prompt or self.password_prompt
-                if prompt:
-                    self.password = prompt()
             return self.store
 
         # Try auto-unlock once; prompt for password if it fails
@@ -81,6 +77,11 @@ class _StoreManager:
         path = self.store._file_path or (str(self.path) if self.path else None)
         if not path:
             return
+
+        if not self.master_key and not self.password:
+            prompt = self.new_password_prompt or self.password_prompt
+            if prompt:
+                self.password = prompt()
 
         def _save() -> None:
             if self.store is None:

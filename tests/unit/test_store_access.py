@@ -14,28 +14,39 @@ def mgr(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_new_store_prompts_for_password(mgr):
+async def test_new_store_no_prompt_on_get(mgr):
     mgr.password_prompt = lambda: "testpass"
     store = await mgr.get()
     assert isinstance(store, WalletStore)
-    assert mgr.password == "testpass"
+    assert mgr.password is None
 
 
 @pytest.mark.asyncio
-async def test_new_store_uses_new_password_prompt(mgr):
-    mgr.password_prompt = lambda: "wrong"
-    mgr.new_password_prompt = lambda: "newpass"
-    store = await mgr.get()
-    assert mgr.password == "newpass"
-
-
-@pytest.mark.asyncio
-async def test_new_store_persists_after_save(mgr):
+async def test_save_prompts_for_password(mgr):
     mgr.password_prompt = lambda: "testpass"
     store = await mgr.get()
     store.add_wallet(StoredWallet(id=0, name="oracle", network_name="flux"))
     await mgr.save()
+    assert mgr.password == "testpass"
     assert mgr.path.exists()
+
+
+@pytest.mark.asyncio
+async def test_save_uses_new_password_prompt(mgr):
+    mgr.password_prompt = lambda: "wrong"
+    mgr.new_password_prompt = lambda: "newpass"
+    store = await mgr.get()
+    store.add_wallet(StoredWallet(id=0, name="oracle", network_name="flux"))
+    await mgr.save()
+    assert mgr.password == "newpass"
+
+
+@pytest.mark.asyncio
+async def test_persisted_wallet_reloads(mgr):
+    mgr.password_prompt = lambda: "testpass"
+    store = await mgr.get()
+    store.add_wallet(StoredWallet(id=0, name="oracle", network_name="flux"))
+    await mgr.save()
 
     store2 = WalletStore()
     store2.load(str(mgr.path), "testpass")
@@ -43,7 +54,7 @@ async def test_new_store_persists_after_save(mgr):
 
 
 @pytest.mark.asyncio
-async def test_new_store_no_prompt_no_password(mgr):
+async def test_no_prompt_no_save(mgr):
     store = await mgr.get()
     store.add_wallet(StoredWallet(id=0, name="oracle", network_name="flux"))
     await mgr.save()
