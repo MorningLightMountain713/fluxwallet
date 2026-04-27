@@ -10,17 +10,5 @@
     "denominator": 100000000,
     "network_overrides": null,
     "capabilities": ["transparent"]
-  },
-  "fluxindexer": {
-    "provider": "fluxindexer",
-    "network": "flux",
-    "client_class": "FluxIndexerClient",
-    "provider_coin_id": "",
-    "url": "http://178.79.183.164:42067",
-    "api_key": "",
-    "priority": 20,
-    "denominator": 100000000,
-    "network_overrides": null,
-    "capabilities": ["transparent", "shielded"]
   }
 }
