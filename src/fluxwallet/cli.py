@@ -35,7 +35,6 @@ from fluxwallet.keys import BKeyError, HDKey, derive_identity_key, sign_message,
 from fluxwallet.migrate import migrate_sqlite_to_store
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.sapling import SHIELDED_AVAILABLE
-from fluxwallet.sapling.keys import SaplingPaymentAddress
 from fluxwallet.secure_mem import secure_wipe
 from fluxwallet.services import Service
 from fluxwallet.services.core import ServiceError
@@ -1304,7 +1303,7 @@ async def _tx_send_shielded(
         sw = await w.open_shielded()
 
         addr_bytes = bech32_decode(address, prefix="za")
-        dest = SaplingPaymentAddress(addr_bytes)
+        dest = _SaplingPaymentAddress(addr_bytes)
         amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
         if not yes:
             _confirm(f"Send {amt_str} to {address[:20]}...?")
@@ -1931,3 +1930,15 @@ async def db_migrate(
         console.print("[green]Master key stored in OS keychain.[/green]")
     else:
         console.print("[yellow]No keychain available — you'll need your password to unlock.[/yellow]")
+
+
+# ---------------------------------------------------------------------------
+# Sapling type injection (same pattern as wallet/key_manager.py)
+# ---------------------------------------------------------------------------
+
+if SHIELDED_AVAILABLE:
+    from fluxwallet.sapling.keys import SaplingPaymentAddress as _SaplingPaymentAddress
+else:
+
+    def _SaplingPaymentAddress(_addr_bytes: bytes):  # type: ignore[misc]
+        raise RuntimeError("fluxwallet-sapling is not installed")
