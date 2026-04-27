@@ -10,7 +10,6 @@ import logging
 from enum import Enum
 from typing import TYPE_CHECKING
 
-import fluxwallet_sapling
 from fluxwallet.config import (
     DEFAULT_NETWORK,
     WALLET_KEY_STRUCTURES,
@@ -26,7 +25,7 @@ from fluxwallet.keys import (
 )
 from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import Network
-from fluxwallet.sapling.keys import SaplingSpendingKey
+from fluxwallet.sapling import SHIELDED_AVAILABLE
 from fluxwallet.scripts import Script
 from fluxwallet.secure_mem import secure_wipe
 from fluxwallet.type_guards import is_hdkey, is_network, is_wallet_key
@@ -239,54 +238,6 @@ class WalletKeyManager:
     ) -> WalletKey:
         """Create new change key."""
         return await self.new_key(name=name, account_id=account_id, network=network, change=1)
-
-    async def new_sapling_key(self, change: int = 0, name: str = "") -> StoredKey:
-        """Create a new diversified Sapling z-address (receive or change)."""
-        store = await _get_store()
-        masters = store.get_keys(wallet_id=self._wallet.wallet_id, key_type="sapling")
-        if not masters:
-            raise WalletError(
-                "No Sapling master key."
-                " Recovery: recreate wallet from mnemonic"
-            )
-        master = masters[0]
-        if master.public is None:
-            raise WalletError("Sapling master key has no viewing key")
-
-        # Find highest diversifier for this change value
-        existing = store.get_keys(wallet_id=self._wallet.wallet_id, key_type="sapling_address", change=change)
-        existing.sort(key=lambda k: k.address_index, reverse=True)
-        next_index = (existing[0].address_index + 1) if existing else 0
-
-        # Derive via Rust (finds next valid diversifier >= next_index)
-        result = fluxwallet_sapling.sapling_derive_address(master.public, next_index)
-        addr_bytes: bytes = result["payment_address"]
-        found_div = int.from_bytes(result["diversifier"][:8], "little")
-
-        all_sapling_addrs = store.get_keys(wallet_id=self._wallet.wallet_id, key_type="sapling_address")
-
-        addr_key = StoredKey(
-            id=0,
-            wallet_id=self._wallet.wallet_id,
-            parent_id=master.id,
-            name=name or f"{self._wallet.name}_z{len(all_sapling_addrs)}",
-            key_type="sapling_address",
-            depth=5,
-            change=change,
-            address_index=found_div,
-            address=bech32_encode("za", addr_bytes),
-            path=f"m/32'/19167'/0'/{change}/{found_div}",
-            network_name=self._wallet.network.name,
-            encoding="bech32",
-            purpose=32,
-        )
-        store.add_key(addr_key)
-        await _save_store()
-        return addr_key
-
-    async def new_sapling_key_change(self, name: str = "") -> StoredKey:
-        """Create a new Sapling change z-address."""
-        return await self.new_sapling_key(change=1, name=name)
 
     async def new_account(
         self, name: str = "", account_id: int | None = None, network: str | None = None
@@ -1191,30 +1142,10 @@ class WalletKeyManager:
             pm_list.append(await cs.public_master(account_id, name, as_private, network))
         return pm_list
 
-    async def sapling_spending_key(self) -> SaplingSpendingKey:
-        """Load the Sapling spending key for this wallet."""
-        store = await _get_store()
-        for k in store.keys.values():
-            if k.key_type == "sapling" and k.wallet_id == self._wallet.wallet_id:
-                if k.private is None:
-                    raise WalletError(f"Sapling key for '{self._wallet.name}' has no private key")
-                if not k.public:
-                    raise WalletError(f"Sapling key for '{self._wallet.name}' has no viewing key")
-                return SaplingSpendingKey(k.private, k.public)
-        raise WalletError(
-            f"No Sapling key found for wallet '{self._wallet.name}'. "
-            "Recreate the wallet from its mnemonic to enable shielded support."
-        )
 
-    async def z_address(self, change: int = 0) -> str:
-        """Get the latest Sapling z-address for this wallet."""
-        store = await _get_store()
-        addrs = store.get_keys(
-            wallet_id=self._wallet.wallet_id,
-            key_type="sapling_address",
-            change=change,
-        )
-        if not addrs:
-            raise WalletError(f"No z-address for wallet '{self._wallet.name}'")
-        addrs.sort(key=lambda k: k.address_index, reverse=True)
-        return addrs[0].address
+if SHIELDED_AVAILABLE:
+    from fluxwallet.sapling.key_manager import SaplingKeyMixin
+
+    # Inject sapling methods into WalletKeyManager at import time
+    for _name in ("new_sapling_key", "new_sapling_key_change", "sapling_spending_key", "z_address"):
+        setattr(WalletKeyManager, _name, getattr(SaplingKeyMixin, _name))
