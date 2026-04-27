@@ -88,7 +88,7 @@ class TransactionBuilder:
         locktime: int = 0,
         offline: bool = True,
         number_of_change_outputs: int = 1,
-        message: str = "",
+        message: str | bytes = "",
     ) -> None:
         self._tx_mgr = tx_mgr
         self._outputs: list[tuple[str | Address | HDKey | WalletKey, int]] = list(outputs) if outputs else []
@@ -145,7 +145,7 @@ class TransactionBuilder:
         self._change_outputs = n
         return self
 
-    def message(self, msg: str) -> TransactionBuilder:
+    def message(self, msg: str | bytes) -> TransactionBuilder:
         """Attach an OP_RETURN message."""
         self._message = msg
         return self
@@ -353,7 +353,7 @@ class WalletTransactionManager:
         locktime: int = 0,
         number_of_change_outputs: int = 1,
         random_output_order: bool = True,
-        message: str = "",
+        message: str | bytes = "",
     ) -> WalletTransaction:
         """Create new transaction with specified outputs."""
 
@@ -667,7 +667,8 @@ class WalletTransactionManager:
             tx.shuffle()
 
         if message:
-            lock_script = b"j" + varstr(bytes(message, encoding="utf-8"))
+            msg_bytes = message if isinstance(message, bytes) else message.encode("utf-8")
+            lock_script = b"\x6a" + varstr(msg_bytes)
             tx.add_output(0, lock_script=lock_script)
 
         tx.input_total = sum([i.value for i in tx.inputs])
@@ -821,7 +822,7 @@ class WalletTransactionManager:
         locktime: int = 0,
         offline: bool = True,
         number_of_change_outputs: int = 1,
-        message: str = "",
+        message: str | bytes = "",
     ) -> WalletTransaction:
         """Create a new transaction with specified outputs and push it to the network."""
 
@@ -841,6 +842,7 @@ class WalletTransactionManager:
             max_utxos,
             locktime,
             number_of_change_outputs,
+            message=message,
         )
         transaction.sign(priv_keys)
         if fee is None and transaction.tx.fee_per_kb and transaction.tx.change:

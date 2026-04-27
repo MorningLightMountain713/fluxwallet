@@ -333,7 +333,8 @@ def __getattr__(name: str) -> Path | bool | str | int:
 # Initialize on import
 read_config()
 
-with open(Path(FW_INSTALL_DIR, "config/VERSION")) as f:
-    _cfg.version = f.read().strip()
+from importlib.metadata import version as _pkg_version
+
+_cfg.version = _pkg_version("fluxwallet")
 
 initialize_lib()

@@ -108,7 +108,7 @@ class Script:
             case x if x == OP_RETURN:
                 size = read_varbyteint(bio)
                 data = bio.read(size)
-                msg = MessageScript(data.decode())
+                msg = MessageScript(data)
             case x if x == OP_HASH160:
                 # p2sh
                 size = read_varbyteint(bio)
@@ -154,8 +154,9 @@ class P2SHScript(Script):
 
 
 class MessageScript(Script):
-    def __init__(self, message: str) -> None:
-        self._script = self.encode([OP_RETURN, message.encode("utf-8")])
+    def __init__(self, message: str | bytes) -> None:
+        data = message if isinstance(message, bytes) else message.encode("utf-8")
+        self._script = self.encode([OP_RETURN, data])
 
 
 @dataclass
