@@ -167,8 +167,8 @@ class TransactionBuilder:
 
     async def send(self) -> WalletTransaction:
         """Build, sign, and send the transaction."""
-        if not self._outputs:
-            raise WalletError("No outputs specified — use .to(address, amount)")
+        if not self._outputs and not self._message:
+            raise WalletError("No outputs specified — use .to(address, amount) or .message(data)")
         return await self._tx_mgr.send(
             self._outputs,
             self._inputs,
