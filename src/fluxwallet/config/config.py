@@ -262,6 +262,10 @@ def read_config() -> bool:
         _config_get(config, "common", "default_witness_type", fallback=_cfg.default_witness_type)
     )
     _cfg.tpm_auth_file = str(_config_get(config, "common", "tpm_auth_file", fallback=_cfg.tpm_auth_file))
+    if not _cfg.tpm_auth_file:
+        default_tpm_path = _cfg.data_dir / "tpm-auth-secret"
+        if default_tpm_path.exists():
+            _cfg.tpm_auth_file = str(default_tpm_path)
 
     full_db_test: str | None = os.environ.get("UNITTESTS_FULL_DATABASE_TEST")
     if full_db_test and full_db_test in [1, True, "True", "true", "TRUE"]:
