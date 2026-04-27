@@ -899,6 +899,24 @@ async def address_new(
         _handle_error(e)
 
 
+@address_app.command("pubkey")
+@async_command
+async def address_pubkey(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+) -> None:
+    """Show the compressed public key for the wallet's main receive address."""
+    try:
+        w = await Wallet.open(wallet)
+        key = await w.get_key()
+        hd_key = key.key()
+        pubkey_hex = hd_key.public_hex
+        output.data({"address": key.address, "pubkey": pubkey_hex})
+        console.print(f"[bold]Address:[/bold] {key.address}")
+        console.print(f"[bold]Pubkey:[/bold]  {pubkey_hex}")
+    except (WalletError, ServiceError) as e:
+        _handle_error(e)
+
+
 @address_app.command("import")
 @async_command
 async def address_import(
