@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from fluxwallet.tpm_keyring import TPMKeyring
+from fluxwallet.tpm_keyring import TPMKeyring, configure_tpm_auth
 
 # ---------------------------------------------------------------------------
 # In-memory mock of _EsapiContext
@@ -166,3 +166,49 @@ def test_delete_removes(tpm_keyring):
     tpm_keyring.set_password("fluxwallet", "master_key", "ab" * 32)
     tpm_keyring.delete_password("fluxwallet", "master_key")
     assert tpm_keyring.get_password("fluxwallet", "master_key") is None
+
+
+# ---------------------------------------------------------------------------
+# Auth secret file tests
+# ---------------------------------------------------------------------------
+
+
+def test_configure_sets_and_clears():
+    configure_tpm_auth("/custom/path/secret")
+    import fluxwallet.tpm_keyring as mod
+
+    assert mod._tpm_auth_file == Path("/custom/path/secret")
+    configure_tpm_auth(None)
+    assert mod._tpm_auth_file is None
+
+
+def test_round_trip_with_auth_secret(tmp_path):
+    secret_file = tmp_path / "tpm-auth-secret"
+    secret_file.write_bytes(b"some-random-entropy-here")
+
+    configure_tpm_auth(str(secret_file))
+    try:
+        with patch(
+            "fluxwallet.tpm_keyring._EsapiContext",
+            return_value=FakeEsapiContext(),
+        ):
+            kr = TPMKeyring()
+            kr.set_password("fluxwallet", "master_key", "cc" * 32)
+            assert kr.get_password("fluxwallet", "master_key") == "cc" * 32
+    finally:
+        configure_tpm_auth(None)
+
+
+def test_default_convention_path_used_when_exists(tmp_path):
+    secret_file = tmp_path / "tpm-auth-secret"
+    secret_file.write_bytes(b"convention-entropy")
+
+    with patch("fluxwallet.tpm_keyring._DEFAULT_AUTH_SECRET", secret_file):
+        configure_tpm_auth(None)
+        with patch(
+            "fluxwallet.tpm_keyring._EsapiContext",
+            return_value=FakeEsapiContext(),
+        ):
+            kr = TPMKeyring()
+            kr.set_password("fluxwallet", "master_key", "dd" * 32)
+            assert kr.get_password("fluxwallet", "master_key") == "dd" * 32

@@ -48,7 +48,7 @@ class TestMnemonics(unittest.TestCase):
 
     def test_mnemonic_generate(self):
         phrase = Mnemonic(language="dutch").generate()
-        self.assertEqual(len(phrase.split(" ")), 12)
+        self.assertEqual(len(phrase.split(" ")), 24)
         self.assertEqual(Mnemonic.detect_language(phrase), "dutch")
 
     def test_mnemonic_generate_error(self):

@@ -193,9 +193,17 @@ class Wallet:
         _StoreManager._password_prompt = callback
 
     @classmethod
-    def configure(cls, *, key_file: str | None = None) -> None:
+    def configure(cls, *, key_file: str | None = None, tpm_auth_file: str | None = None) -> None:
         """Set store unlock credentials before any wallet operations."""
         _mgr.key_file = key_file
+        if tpm_auth_file:
+            from fluxwallet.tpm_keyring import configure_tpm_auth
+
+            configure_tpm_auth(tpm_auth_file)
+        elif _mgr.tpm_auth_file:
+            from fluxwallet.tpm_keyring import configure_tpm_auth
+
+            configure_tpm_auth(_mgr.tpm_auth_file)
 
     @classmethod
     async def ensure_loaded(cls) -> None:

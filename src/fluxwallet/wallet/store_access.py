@@ -11,7 +11,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
-from fluxwallet.config import DEFAULT_WALLET_FILE
+from fluxwallet.config import DEFAULT_WALLET_FILE, TPM_AUTH_FILE
 from fluxwallet.wallet_file import store_key_in_keyring, try_auto_unlock, unwrap_master_key
 from fluxwallet.wallet_store import WalletStore
 
@@ -34,6 +34,7 @@ class _StoreManager:
         self.master_key: bytes | None = None
         self.path: Path | None = None
         self.key_file: str | None = None
+        self.tpm_auth_file: str | None = TPM_AUTH_FILE or None
 
     async def get(self) -> WalletStore:
         if self.store is not None:

@@ -261,6 +261,7 @@ _cli = _CLIState()
 
 def _global_options(
     key_file: Annotated[str | None, typer.Option("--key-file", help="Path to encryption key file")] = None,
+    tpm_auth_file: Annotated[str | None, typer.Option("--tpm-auth-file", help="Path to TPM auth secret file")] = None,
     json_flag: Annotated[bool, typer.Option("--json", help="Output JSON instead of formatted text")] = False,
 ) -> None:
     global console
@@ -269,7 +270,7 @@ def _global_options(
     if json_flag:
         output.json_mode = True
         console = Console(quiet=True)
-    Wallet.configure(key_file=key_file)
+    Wallet.configure(key_file=key_file, tpm_auth_file=tpm_auth_file)
     Wallet.set_password_prompt(lambda: _json_prompt("Wallet password", hide_input=True))
 
 

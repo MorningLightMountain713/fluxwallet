@@ -37,8 +37,8 @@ ESYS_TR_RH_OWNER = 0x101
 
 TPM2_ALG_SHA256 = 0x000B
 
-TPMA_NV_OWNERWRITE = 0x00000002
-TPMA_NV_OWNERREAD = 0x00020000
+TPMA_NV_AUTHWRITE = 0x00000004
+TPMA_NV_AUTHREAD = 0x00040000
 TPMA_NV_NO_DA = 0x02000000
 
 # TSS2_RC error codes
@@ -211,7 +211,7 @@ class _EsapiContext:
         nv_pub = TPM2B_NV_PUBLIC()
         nv_pub.nvPublic.nvIndex = nv_index
         nv_pub.nvPublic.nameAlg = TPM2_ALG_SHA256
-        nv_pub.nvPublic.attributes = TPMA_NV_OWNERWRITE | TPMA_NV_OWNERREAD | TPMA_NV_NO_DA
+        nv_pub.nvPublic.attributes = TPMA_NV_AUTHWRITE | TPMA_NV_AUTHREAD | TPMA_NV_NO_DA
         nv_pub.nvPublic.dataSize = data_size
         nv_pub.nvPublic.authPolicy.size = 0
         nv_pub.size = ctypes.sizeof(TPMS_NV_PUBLIC)
@@ -237,7 +237,7 @@ class _EsapiContext:
             buf.buffer[i] = b
         rc = self._esys.Esys_NV_Write(
             self._esys_ctx,
-            ESYS_TR_RH_OWNER,
+            nv_handle,
             nv_handle,
             ESYS_TR_PASSWORD,
             ESYS_TR_NONE,
@@ -251,7 +251,7 @@ class _EsapiContext:
         data_ptr = ctypes.POINTER(TPM2B_MAX_NV_BUFFER)()
         rc = self._esys.Esys_NV_Read(
             self._esys_ctx,
-            ESYS_TR_RH_OWNER,
+            nv_handle,
             nv_handle,
             ESYS_TR_PASSWORD,
             ESYS_TR_NONE,
@@ -279,11 +279,34 @@ class _EsapiContext:
 
 # ---- Auth helper ----------------------------------------------------------
 
+_DEFAULT_AUTH_SECRET = Path("~/.fluxwallet/tpm-auth-secret")
+
+_tpm_auth_file: Path | None = None
+
+
+def configure_tpm_auth(path: str | Path | None) -> None:
+    """Set the TPM auth secret file path (CLI or config override)."""
+    global _tpm_auth_file
+    _tpm_auth_file = Path(path) if path else None
+
+
+def _resolve_auth_secret() -> Path | None:
+    """Return the auth secret file path: CLI/config override > convention default."""
+    if _tpm_auth_file is not None:
+        return _tpm_auth_file.expanduser()
+    default = _DEFAULT_AUTH_SECRET.expanduser()
+    return default if default.exists() else None
+
 
 def _machine_auth() -> bytes:
-    """Derive a 32-byte NV index auth value from machine identity."""
+    """Derive a 32-byte NV index auth value from machine identity + optional secret file."""
     mid = Path("/etc/machine-id")
     seed = mid.read_bytes().strip() if mid.exists() else b"fluxwallet-fallback"
+
+    secret_path = _resolve_auth_secret()
+    if secret_path is not None and secret_path.exists():
+        seed += secret_path.read_bytes().strip()
+
     return hashlib.sha256(
         b"fluxwallet-tpm-nv-auth-v1:" + seed,
     ).digest()
@@ -305,8 +328,10 @@ class TPMKeyring(KeyringBackend):
 
     def get_password(self, service: str, username: str) -> str | None:
         try:
+            auth = _machine_auth()
             with _EsapiContext() as ctx:
                 nv_handle = ctx.tr_from_tpm_public(_NV_INDEX)
+                ctx.tr_set_auth(nv_handle, auth)
                 data = ctx.nv_read(nv_handle, _NV_SIZE)
                 return data.decode("ascii").strip("\x00")
         except RuntimeError as exc:
@@ -337,7 +362,6 @@ class TPMKeyring(KeyringBackend):
             except RuntimeError as exc:
                 if not _is_nv_defined(_extract_rc(exc)):
                     raise
-                # Index already exists — undefine and redefine
                 nv_handle = ctx.tr_from_tpm_public(_NV_INDEX)
                 ctx.nv_undefine_space(nv_handle)
                 nv_handle = ctx.nv_define_space(
@@ -345,6 +369,7 @@ class TPMKeyring(KeyringBackend):
                     _NV_INDEX,
                     _NV_SIZE,
                 )
+            ctx.tr_set_auth(nv_handle, auth)
             ctx.nv_write(nv_handle, encoded)
 
     def delete_password(self, service: str, username: str) -> None:

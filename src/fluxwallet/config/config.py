@@ -175,6 +175,9 @@ class _Config:
     default_network: str = "flux"
     default_witness_type: str = "legacy"
 
+    # TPM
+    tpm_auth_file: str = ""
+
     # Testing
     unittests_full_database_test: bool = False
 
@@ -258,6 +261,7 @@ def read_config() -> bool:
     _cfg.default_witness_type = str(
         _config_get(config, "common", "default_witness_type", fallback=_cfg.default_witness_type)
     )
+    _cfg.tpm_auth_file = str(_config_get(config, "common", "tpm_auth_file", fallback=_cfg.tpm_auth_file))
 
     full_db_test: str | None = os.environ.get("UNITTESTS_FULL_DATABASE_TEST")
     if full_db_test and full_db_test in [1, True, "True", "true", "TRUE"]:
@@ -321,6 +325,7 @@ _ATTR_MAP: dict[str, str] = {
     "DEFAULT_WITNESS_TYPE": "default_witness_type",
     "UNITTESTS_FULL_DATABASE_TEST": "unittests_full_database_test",
     "FLUXWALLET_VERSION": "version",
+    "TPM_AUTH_FILE": "tpm_auth_file",
 }
 
 
