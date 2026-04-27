@@ -932,8 +932,7 @@ async def address_pubkey(
         if not sk.public:
             _handle_error(WalletError(f"No public key stored for {address}"))
             return
-        hd_key = HDKey.from_key(sk.public, network=sk.network_name or "flux")
-        pubkey_hex = hd_key.public_hex
+        pubkey_hex = sk.public.hex()
 
         output.data({"address": sk.address, "pubkey": pubkey_hex})
         console.print(Panel(
