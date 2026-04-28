@@ -1077,6 +1077,15 @@ async def tx_list(
             console.print("No transactions.")
             return
 
+        seen: set[str] = set()
+        unique: list[dict[str, object]] = []
+        for t in txs:
+            txid = str(t.get("txid", ""))
+            if txid in seen:
+                continue
+            seen.add(txid)
+            unique.append(t)
+
         output.data({
             "transactions": [
                 {
@@ -1085,25 +1094,106 @@ async def tx_list(
                     "confirmations": t.get("confirmations"),
                     "status": str(t.get("status", "")),
                 }
-                for t in txs
+                for t in unique
             ],
         })
         table = Table(title=f"Transactions — {wallet}")
-        table.add_column("TxID", style="dim")
+        table.add_column("TxID")
         table.add_column("Date")
         table.add_column("Confirmations", justify="right")
         table.add_column("Status")
 
-        for tx_dict in txs:
+        for tx_dict in unique:
             txid = str(tx_dict.get("txid", ""))
             table.add_row(
-                txid[:16] + "..." if len(txid) > 16 else txid,
+                txid,
                 str(tx_dict.get("date", "")),
                 str(tx_dict.get("confirmations", "")),
                 str(tx_dict.get("status", "")),
             )
 
         console.print(table)
+    except (WalletError, ServiceError) as e:
+        _handle_error(e)
+
+
+@tx_app.command("info")
+@async_command
+async def tx_info(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    txid: Annotated[str, typer.Argument(help="Transaction ID (hex)")],
+) -> None:
+    """Show details of a specific transaction."""
+    try:
+        w = await Wallet.open(wallet)
+        wtx = await w.transaction(txid)
+
+        if wtx is None:
+            console.print(f"Transaction {txid} not found in wallet. Try 'fluxwallet wallet scan {wallet}' first.")
+            raise typer.Exit(1)
+
+        tx = wtx.tx
+        data = {
+            "txid": tx.txid,
+            "status": wtx.status,
+            "date": str(tx.date) if tx.date else None,
+            "block_height": tx.block_height,
+            "confirmations": tx.confirmations,
+            "fee": tx.fee,
+            "size": tx.size,
+            "inputs": [
+                {"address": i.address, "value": i.value, "prev_txid": i.prev_txid.hex() if isinstance(i.prev_txid, bytes) else str(i.prev_txid), "output_n": i.output_n}
+                for i in tx.inputs
+            ],
+            "outputs": [
+                {"address": o.address, "value": o.value, "output_n": o.output_n, "spent": o.spent, "script_type": o.script_type}
+                for o in tx.outputs
+            ],
+        }
+        output.data(data)
+
+        console.print(Panel(f"[bold]{tx.txid}[/bold]", title="Transaction"))
+
+        info_table = Table(show_header=False, box=None, padding=(0, 2))
+        info_table.add_column("Field", style="bold")
+        info_table.add_column("Value")
+        info_table.add_row("Status", wtx.status)
+        info_table.add_row("Date", str(tx.date) if tx.date else "—")
+        info_table.add_row("Block", str(tx.block_height) if tx.block_height else "—")
+        info_table.add_row("Confirmations", str(tx.confirmations) if tx.confirmations else "0")
+        info_table.add_row("Fee", f"{tx.fee} sat" if tx.fee is not None else "—")
+        info_table.add_row("Size", f"{tx.size} bytes" if tx.size else "—")
+        console.print(info_table)
+
+        if tx.inputs:
+            inp_table = Table(title="Inputs")
+            inp_table.add_column("Address")
+            inp_table.add_column("Value", justify="right")
+            inp_table.add_column("Prev TxID", style="dim")
+            for i in tx.inputs:
+                prev = i.prev_txid.hex() if isinstance(i.prev_txid, bytes) else str(i.prev_txid)
+                inp_table.add_row(
+                    i.address or "—",
+                    str(i.value),
+                    prev,
+                )
+            console.print(inp_table)
+
+        if tx.outputs:
+            out_table = Table(title="Outputs")
+            out_table.add_column("Address")
+            out_table.add_column("Value", justify="right")
+            out_table.add_column("Type")
+            out_table.add_column("Spent")
+            for o in tx.outputs:
+                out_table.add_row(
+                    o.address or "—",
+                    str(o.value),
+                    o.script_type or "—",
+                    "yes" if o.spent else "no",
+                )
+            console.print(out_table)
+
     except (WalletError, ServiceError) as e:
         _handle_error(e)
 
