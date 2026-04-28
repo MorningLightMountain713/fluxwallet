@@ -422,6 +422,27 @@ class WalletScanner:
 
                         if is_transaction_mixin(tx):
                             wallet_txs.append(WalletTransaction(self._wallet, tx, addresslist=addresslist))
+                    elif is_transaction_mixin(tx):
+                        existing = store.get_transaction(
+                            txid=bytes.fromhex(tx.txid),
+                            wallet_id=self._wallet.wallet_id,
+                        )
+                        if existing:
+                            dirty = False
+                            if not existing.block_height and tx.block_height:
+                                existing.block_height = tx.block_height
+                                dirty = True
+                            if not existing.size and tx.size:
+                                existing.size = tx.size
+                                dirty = True
+                            if not existing.date and tx.date:
+                                existing.date = tx.date
+                                dirty = True
+                            if tx.confirmations and tx.confirmations > (existing.confirmations or 0):
+                                existing.confirmations = tx.confirmations
+                                dirty = True
+                            if dirty:
+                                store._dirty = True
 
                 utxos, tx_ids = await self.store_transactions(wallet_txs)
                 utxo_set.update(utxos)
@@ -550,21 +571,6 @@ class WalletScanner:
                 wallet_id=self._wallet.wallet_id,
             )
             if existing:
-                dirty = False
-                if not existing.block_height and wt.tx.block_height:
-                    existing.block_height = wt.tx.block_height
-                    dirty = True
-                if not existing.size and wt.tx.size:
-                    existing.size = wt.tx.size
-                    dirty = True
-                if not existing.date and wt.tx.date:
-                    existing.date = wt.tx.date
-                    dirty = True
-                if wt.tx.confirmations and wt.tx.confirmations > (existing.confirmations or 0):
-                    existing.confirmations = wt.tx.confirmations
-                    dirty = True
-                if dirty:
-                    store._dirty = True
                 continue
 
             new_tx = StoredTransaction(
