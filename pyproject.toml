@@ -1,6 +1,6 @@
 [project]
 name = "fluxwallet"
-version = "2.1.13"
+version = "2.1.15"
 description = "A Wallet implementation for Flux"
 authors = [{ name = "David White", email = "david@runonflux.io" }]
 requires-python = ">=3.13"

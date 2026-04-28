@@ -2046,12 +2046,13 @@ class Wallet:
         offline: bool = True,
         number_of_change_outputs: int = 1,
         message: str = "",
+        change_address: str | None = None,
     ) -> WalletTransaction:
         """Create a new transaction with specified outputs and push it to the network."""
         return await self._tx_mgr.send(
             outputs, inputs, input_key_id, account_id, network, fee,
             min_confirms, priv_keys, max_utxos, locktime, offline,
-            number_of_change_outputs, message,
+            number_of_change_outputs, message, change_address,
         )
 
     async def send_to(
@@ -2068,6 +2069,7 @@ class Wallet:
         offline: bool = True,
         number_of_change_outputs: int = 1,
         message: str = "",
+        change_address: str | None = None,
     ) -> WalletTransaction:
         """Create transaction and send it.
 
@@ -2076,6 +2078,7 @@ class Wallet:
         return await self._tx_mgr.send_to(
             to_address, amount, input_key_id, account_id, network, fee,
             min_confirms, priv_keys, locktime, offline, number_of_change_outputs, message,
+            change_address,
         )
 
     async def sweep(

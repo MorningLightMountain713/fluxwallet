@@ -22,6 +22,7 @@ from fluxwallet.encoding import (
 )
 from fluxwallet.keys import (
     Address,
+    BKeyError,
     HDKey,
     Key,
 )
@@ -104,6 +105,7 @@ class TransactionBuilder:
         self._offline = offline
         self._change_outputs = number_of_change_outputs
         self._message = message
+        self._change_address: str | None = None
 
     def to(self, address: str | Address | HDKey | WalletKey, amount: int) -> TransactionBuilder:
         """Add an output destination."""
@@ -138,6 +140,11 @@ class TransactionBuilder:
     def offline(self, offline: bool = True) -> TransactionBuilder:
         """Set offline mode (don't broadcast)."""
         self._offline = offline
+        return self
+
+    def change_address(self, address: str) -> TransactionBuilder:
+        """Send change to this wallet address instead of generating a new change key."""
+        self._change_address = address
         return self
 
     def change_outputs(self, n: int) -> TransactionBuilder:
@@ -183,6 +190,7 @@ class TransactionBuilder:
             self._offline,
             self._change_outputs,
             self._message,
+            self._change_address,
         )
 
 
@@ -354,6 +362,7 @@ class WalletTransactionManager:
         number_of_change_outputs: int = 1,
         random_output_order: bool = True,
         message: str | bytes = "",
+        change_address: str | None = None,
     ) -> WalletTransaction:
         """Create new transaction with specified outputs."""
 
@@ -633,7 +642,15 @@ class WalletTransactionManager:
                     "Not enough funds to create multiple change outputs. Try less change outputs or lower fees"
                 )
 
-            if self._wallet.scheme == "single":
+            if change_address:
+                try:
+                    ck = await self._wallet.key(change_address)
+                except BKeyError:
+                    raise WalletError(
+                        f"change_address '{change_address}' not found in this wallet"
+                    ) from None
+                change_keys = [ck] * number_of_change_outputs
+            elif self._wallet.scheme == "single":
                 change_keys = [await self._wallet.get_key(
                     account_id=account_id, network=network, key_type=_KeyType.CHANGE,
                 )]
@@ -679,7 +696,7 @@ class WalletTransactionManager:
         tx.txid = tx.signature_hash()[::-1].hex()
         if not tx.fee_per_kb:
             tx.fee_per_kb = ((tx.fee or 0) * 1000) // (tx.vsize or 1)
-        if tx.fee_per_kb < tx.network.fee_min:
+        if tx.fee_per_kb < tx.network.fee_min and tx.fee:
             raise WalletError(
                 f"Fee per kB of {tx.fee_per_kb} is lower then minimal network fee of {tx.network.fee_min}"
             )
@@ -823,6 +840,7 @@ class WalletTransactionManager:
         offline: bool = True,
         number_of_change_outputs: int = 1,
         message: str | bytes = "",
+        change_address: str | None = None,
     ) -> WalletTransaction:
         """Create a new transaction with specified outputs and push it to the network."""
 
@@ -843,6 +861,7 @@ class WalletTransactionManager:
             locktime,
             number_of_change_outputs,
             message=message,
+            change_address=change_address,
         )
         transaction.sign(priv_keys)
         if fee is None and transaction.tx.fee_per_kb and transaction.tx.change:
@@ -869,6 +888,7 @@ class WalletTransactionManager:
                     locktime,
                     number_of_change_outputs,
                     message=message,
+                    change_address=change_address,
                 )
                 transaction.sign(priv_keys)
 
@@ -895,6 +915,7 @@ class WalletTransactionManager:
         offline: bool = True,
         number_of_change_outputs: int = 1,
         message: str = "",
+        change_address: str | None = None,
     ) -> WalletTransaction:
         """Create transaction and send it.
 
@@ -915,6 +936,7 @@ class WalletTransactionManager:
             offline=offline,
             number_of_change_outputs=number_of_change_outputs,
             message=message,
+            change_address=change_address,
         )
 
     async def sweep(

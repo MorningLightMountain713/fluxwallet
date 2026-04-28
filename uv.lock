@@ -475,7 +475,7 @@ wheels = [
 
 [[package]]
 name = "fluxwallet"
-version = "2.1.2"
+version = "2.1.14"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
