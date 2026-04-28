@@ -1165,7 +1165,7 @@ class TransactionMixin:
 
         if fee is None and output_total and input_total:
             fee = input_total - output_total
-            if fee < 0 or fee == 0 and not self.coinbase:
+            if fee < 0:
                 raise TransactionError(
                     "Transaction inputs total value must be greater then total value of transaction outputs"
                 )

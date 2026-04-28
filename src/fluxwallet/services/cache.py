@@ -130,12 +130,15 @@ class ServiceCache:
         block_height = raw_block_height if isinstance(raw_block_height, int) else None
         raw_witness_type = tx_data.get("witness_type", "legacy")
         witness_type = raw_witness_type if isinstance(raw_witness_type, str) else "legacy"
+        raw_size = tx_data.get("size")
+        size = raw_size if isinstance(raw_size, int) else None
 
         t = FluxTransaction(
             locktime=locktime,
             version=version,
             network=network_name,
             fee=fee,
+            size=size,
             txid=txid.hex(),
             date=date_val,
             confirmations=confirmations,
@@ -609,6 +612,7 @@ class ServiceCache:
             "block_height": t.block_height,
             "network_name": t.network.name,
             "fee": t.fee,
+            "size": t.size,
             "order_n": order_n,
             "version": t.version_int,
             "locktime": t.locktime,
