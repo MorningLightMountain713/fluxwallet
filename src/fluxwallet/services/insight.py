@@ -10,6 +10,7 @@ import contextlib
 import logging
 import re
 import ssl
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import TYPE_CHECKING, Self
 
@@ -351,11 +352,13 @@ class InsightClient:
             t = self._build_transaction_from_insight(tx_data)
 
         t.txid = txid
-        t.date = None
         t.confirmations = int(tx_data.get("confirmations", 0))
         t.status = "confirmed" if t.confirmations else "unconfirmed"
         t.block_height = tx_data.get("blockheight")
         t.fee = int(Decimal(str(tx_data.get("fees", 0))) * self.units)
+        t.size = tx_data.get("size")
+        block_time = tx_data.get("blocktime") or tx_data.get("time")
+        t.date = datetime.fromtimestamp(int(block_time), tz=timezone.utc) if block_time else None
 
         return t
 
@@ -486,6 +489,10 @@ class InsightClient:
         t.status = "confirmed" if t.confirmations else "unconfirmed"
         t.block_height = tx_data.get("blockheight")
         t.fee = int(Decimal(str(tx_data.get("fees", 0))) * self.units)
+        t.size = tx_data.get("size")
+        block_time = tx_data.get("blocktime") or tx_data.get("time")
+        if block_time:
+            t.date = datetime.fromtimestamp(int(block_time), tz=timezone.utc)
         return t
 
     def _build_transaction_from_insight(self, tx_data: dict) -> FluxTransaction:
