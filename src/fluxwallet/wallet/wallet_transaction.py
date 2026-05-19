@@ -19,7 +19,7 @@ from fluxwallet.transactions import (
     Output,
     TransactionMixin,
 )
-from fluxwallet.wallet.store_access import _get_store
+from fluxwallet.wallet.store_access import _get_store, _save_store
 from fluxwallet.wallet_store import (
     StoredTransaction,
     StoredTxInput,
@@ -330,6 +330,7 @@ class WalletTransaction[T: TransactionMixin]:
                             store._dirty = True
 
         await self.hdwallet._balance_update(network=self.tx.network.name)
+        await _save_store()
 
     async def sync(self) -> None:
         """Sync this wallet transaction data with the store."""
