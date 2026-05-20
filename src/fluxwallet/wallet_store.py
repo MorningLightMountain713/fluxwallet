@@ -102,6 +102,7 @@ class StoredTransaction:
     network_name: str = ""
     raw: bytes | None = None
     verified: bool = False
+    self_sent: bool = False
     inputs: list[StoredTxInput] = field(default_factory=list)
     outputs: list[StoredTxOutput] = field(default_factory=list)
 
@@ -361,6 +362,7 @@ def _tx_to_dict(
         "network_name": t.network_name,
         "raw": t.raw,
         "verified": t.verified,
+        "self_sent": t.self_sent,
         "inputs": [_tx_input_to_dict(i) for i in t.inputs],
         "outputs": [_tx_output_to_dict(o) for o in t.outputs],
     }
@@ -407,6 +409,7 @@ def _tx_from_dict(d: dict[str, object]) -> StoredTransaction:
         network_name=_str_or(d.get("network_name"), ""),
         raw=_bytes_or_none(d.get("raw")),
         verified=bool(d.get("verified", False)),
+        self_sent=bool(d.get("self_sent", False)),
         inputs=inputs,
         outputs=outputs,
     )

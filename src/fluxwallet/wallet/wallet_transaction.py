@@ -317,6 +317,11 @@ class WalletTransaction[T: TransactionMixin]:
         store: WalletStore = await _get_store()
         txid_bytes = bytes.fromhex(self.tx.txid)
 
+        stored_tx = store.get_transaction(txid=txid_bytes, wallet_id=self.hdwallet.wallet_id)
+        if stored_tx:
+            stored_tx.self_sent = True
+            store._dirty = True
+
         # Mark spent UTXOs
         for inp in self.tx.inputs:
             prev_txid = inp.prev_txid

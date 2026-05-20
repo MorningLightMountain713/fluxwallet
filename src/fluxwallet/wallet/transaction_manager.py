@@ -258,11 +258,12 @@ class WalletTransactionManager:
             wallet_id=self._wallet.wallet_id,
             account_id=account_id,
             network_name=network,
-            min_confirmations=min_confirms,
         )
 
         utxos = []
         for tx in txs:
+            if tx.confirmations < min_confirms and not tx.self_sent:
+                continue
             for out in tx.outputs:
                 if out.spent:
                     continue

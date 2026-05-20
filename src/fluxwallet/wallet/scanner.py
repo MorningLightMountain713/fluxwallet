@@ -487,6 +487,14 @@ class WalletScanner:
                 tx.confirmations = blockcount - tx.block_height
                 store._dirty = True
 
+        unconfirmed = [tx for tx in txs if tx.confirmations == 0 and tx.txid]
+        if unconfirmed:
+            txid_hexes = [to_hexstring(tx.txid) for tx in unconfirmed]
+            chain_txs = await srv.get_transactions(txid_hexes)
+            for ct in chain_txs:
+                wt = await WalletTransaction.create(self._wallet, ct)
+                await wt.store()
+
         await _save_store()
 
     async def transactions_update_by_txids(self, txids: list[bytes] | bytes) -> None:
