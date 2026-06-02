@@ -1,6 +1,6 @@
 [project]
 name = "fluxwallet"
-version = "2.2.2"
+version = "2.3.0"
 description = "A Wallet implementation for Flux"
 authors = [{ name = "David White", email = "david@runonflux.io" }]
 requires-python = ">=3.13"
@@ -86,7 +86,7 @@ dev = [
 module-root = "src"
 
 [build-system]
-requires = ["uv_build>=0.10.0,<0.11.0"]
+requires = ["uv_build>=0.11.0,<0.12.0"]
 build-backend = "uv_build"
 
 [tool.coverage.run]

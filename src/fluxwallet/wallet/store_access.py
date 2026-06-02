@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -78,10 +79,19 @@ class _StoreManager:
         if not path:
             return
 
+        tpm_generated_password = False
         if not self.master_key and not self.password:
-            prompt = self.new_password_prompt or self.password_prompt
-            if prompt:
-                self.password = prompt()
+            if self.tpm_auth_file:
+                # A TPM auth file is configured: the master key is sealed into the
+                # TPM for auto-unlock and recovery is via the mnemonic. The on-disk
+                # password only wraps a fallback copy the TPM supersedes, so use a
+                # random throwaway instead of prompting for a human secret.
+                self.password = secrets.token_urlsafe(32)
+                tpm_generated_password = True
+            else:
+                prompt = self.new_password_prompt or self.password_prompt
+                if prompt:
+                    self.password = prompt()
 
         def _save() -> None:
             if self.store is None:
@@ -91,7 +101,16 @@ class _StoreManager:
             elif self.password:
                 mk = self.store.save(self.password, path=path)
                 self.master_key = mk
-                store_key_in_keyring(mk.hex())
+                stored = store_key_in_keyring(mk.hex())
+                if tpm_generated_password and not stored:
+                    # The random password was discarded, so the TPM is the only
+                    # way back into this wallet. If the keyring write failed, fail
+                    # loudly rather than leave an unopenable wallet on disk.
+                    raise RuntimeError(
+                        "TPM keyring write failed: refusing to create a wallet whose "
+                        "only on-disk unlock is a discarded random password. Check TPM "
+                        "access (tss group, /dev/tpmrm0) and retry."
+                    )
 
         await asyncio.to_thread(_save)
 

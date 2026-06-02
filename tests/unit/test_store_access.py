@@ -83,3 +83,33 @@ async def test_reload_with_master_key(mgr):
     mgr2.master_key = mgr.master_key
     store2 = await mgr2.get()
     assert store2.wallet_exists("w")
+
+
+@pytest.mark.asyncio
+async def test_tpm_generates_random_password_without_prompt(mgr, monkeypatch):
+    # With a TPM auth file configured, save must NOT prompt — it generates a
+    # random throwaway password (the TPM holds the master key for auto-unlock).
+    monkeypatch.setattr(
+        "fluxwallet.wallet.store_access.store_key_in_keyring", lambda _: True,
+    )
+    mgr.tpm_auth_file = str(mgr.path.parent / "tpm-auth-secret")
+    store = await mgr.get()
+    store.add_wallet(StoredWallet(id=0, name="oracle", network_name="flux"))
+    await mgr.save()  # no password_prompt set; must succeed regardless
+    assert mgr.password and len(mgr.password) >= 32
+    assert mgr.master_key is not None
+    assert mgr.path.exists()
+
+
+@pytest.mark.asyncio
+async def test_tpm_random_password_requires_keyring_write(mgr, monkeypatch):
+    # If the TPM keyring write fails, the random password was discarded and the
+    # wallet would be unopenable — save must fail loudly rather than persist it.
+    monkeypatch.setattr(
+        "fluxwallet.wallet.store_access.store_key_in_keyring", lambda _: False,
+    )
+    mgr.tpm_auth_file = str(mgr.path.parent / "tpm-auth-secret")
+    store = await mgr.get()
+    store.add_wallet(StoredWallet(id=0, name="oracle", network_name="flux"))
+    with pytest.raises(RuntimeError, match="TPM keyring write failed"):
+        await mgr.save()
