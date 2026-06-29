@@ -10,7 +10,7 @@ import contextlib
 import logging
 import re
 import ssl
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Self
 
@@ -358,7 +358,7 @@ class InsightClient:
         t.fee = int(Decimal(str(tx_data.get("fees", 0))) * self.units)
         t.size = tx_data.get("size")
         block_time = tx_data.get("blocktime") or tx_data.get("time")
-        t.date = datetime.fromtimestamp(int(block_time), tz=timezone.utc) if block_time else None
+        t.date = datetime.fromtimestamp(int(block_time), tz=UTC) if block_time else None
 
         return t
 
@@ -492,7 +492,7 @@ class InsightClient:
         t.size = tx_data.get("size")
         block_time = tx_data.get("blocktime") or tx_data.get("time")
         if block_time:
-            t.date = datetime.fromtimestamp(int(block_time), tz=timezone.utc)
+            t.date = datetime.fromtimestamp(int(block_time), tz=UTC)
         return t
 
     def _build_transaction_from_insight(self, tx_data: dict) -> FluxTransaction:
@@ -526,12 +526,23 @@ class InsightClient:
             value = int(Decimal(str(vout.get("value", 0))) * self.units)
             if value < 0 or value > _MAX_MONEY:
                 raise ValueError(f"API returned invalid output value: {value}")
+            # Honour the explorer's authoritative spent info. /api/tx returns
+            # spentTxId/spentIndex per vout; without this every output is born
+            # unspent and spent-status has to be reconstructed from whichever
+            # transactions happen to share the current (possibly partial) batch —
+            # which strands already-spent change outputs as phantom UTXOs.
+            spent_txid = vout.get("spentTxId")
+            is_spent = bool(spent_txid)
+            spent_index = vout.get("spentIndex")
             out = Output(
                 value=value,
                 address=str(addr),
                 lock_script=bytes.fromhex(str(script_pub_key.get("hex", ""))),
                 network=self.network.name,
                 output_n=int(vout.get("n", 0)),
+                spent=is_spent,
+                spending_txid=str(spent_txid) if is_spent else "",
+                spending_index_n=int(spent_index) if is_spent and spent_index is not None else None,
             )
             outputs.append(out)
 

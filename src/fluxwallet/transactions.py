@@ -177,19 +177,26 @@ def transaction_update_spents(txs: list[FluxTransaction], address: str) -> list[
             if to.address != address:
                 continue
 
-            spent = (t.txid, to.output_n) in address_inputs
-            txs[txs.index(t)].outputs[to.output_n].spent = spent
+            # Only ever promote an output to spent. ``txs`` may be a partial
+            # (incremental / paginated) batch that does not contain the spending
+            # transaction, so a "not found" result here is NOT authoritative —
+            # forcing spent=False would resurrect already-spent outputs as
+            # phantom UTXOs. The provider populates out.spent from the explorer's
+            # spentTxId (authoritative); leave it untouched when the spender is
+            # absent from this batch.
+            if (t.txid, to.output_n) not in address_inputs:
+                continue
 
-            if spent:
-                spending_tx = spend_list[(t.txid, to.output_n)]
-                spending_index_n = [
-                    inp
-                    for inp in txs[txs.index(spending_tx)].inputs
-                    if inp.prev_txid.hex() == t.txid and inp.output_n_int == to.output_n
-                ][0].index_n
+            spending_tx = spend_list[(t.txid, to.output_n)]
+            spending_index_n = [
+                inp
+                for inp in txs[txs.index(spending_tx)].inputs
+                if inp.prev_txid.hex() == t.txid and inp.output_n_int == to.output_n
+            ][0].index_n
 
-                txs[txs.index(t)].outputs[to.output_n].spending_txid = spending_tx.txid
-                txs[txs.index(t)].outputs[to.output_n].spending_index_n = spending_index_n
+            to.spent = True
+            to.spending_txid = spending_tx.txid
+            to.spending_index_n = spending_index_n
     return txs
 
 

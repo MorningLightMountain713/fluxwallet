@@ -723,12 +723,21 @@ class FluxIndexerClient:
                 if value < 0 or value > _MAX_MONEY:
                     raise ValueError(f"API returned invalid output value: {value}")
                 lock_script_hex = _str_val(script_pub_key, "hex")
+                # Mirror the insight parser: honour spent info when the indexer
+                # provides it. Guarded with .get because this provider is
+                # currently inactive and its response shape may differ; if the
+                # field is absent, behaviour is unchanged (output stays unspent).
+                spent_txid = vout.get("spentTxId")
+                is_spent = bool(spent_txid)
                 out = Output(
                     value=value,
                     address=str(addr),
                     lock_script=bytes.fromhex(lock_script_hex) if lock_script_hex else b"",
                     network=self.network.name,
                     output_n=_int_val(vout, "n", 0),
+                    spent=is_spent,
+                    spending_txid=str(spent_txid) if is_spent else "",
+                    spending_index_n=_int_val(vout, "spentIndex", 0) if is_spent else None,
                 )
                 outputs.append(out)
 
