@@ -719,12 +719,21 @@ async def wallet_balance(
 @async_command
 async def wallet_scan(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    gap_limit: Annotated[
+        int,
+        typer.Option("--gap-limit", help="Unused addresses to look past before giving up"),
+    ] = 5,
 ) -> None:
-    """Full scan wallet from network."""
+    """Full scan wallet from network.
+
+    Raise --gap-limit after batch operations. Anything that derives addresses faster
+    than it uses them leaves runs of unused ones, and the scan stops at the first run
+    longer than the limit — under-reporting the balance rather than over-reporting it.
+    """
     try:
         w = await Wallet.open(wallet)
         with console.status("Scanning..."):
-            await w.scan()
+            await w.scan(scan_gap_limit=gap_limit)
         balance = await w.balance(as_string=True)
         balance_sats = await w.balance()
 
