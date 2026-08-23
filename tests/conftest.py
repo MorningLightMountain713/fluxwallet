@@ -2,6 +2,7 @@
 
 import sys
 
+import keyring
 import pytest
 
 import fluxwallet.wallet.core as _wmod
@@ -16,6 +17,21 @@ KNOWN_MNEMONIC_24 = (
     "abandon abandon abandon abandon abandon abandon "
     "abandon abandon abandon abandon abandon art"
 )
+
+
+@pytest.fixture(autouse=True)
+def _isolate_keyring(monkeypatch: pytest.MonkeyPatch):
+    """Keep the suite off the real OS keychain.
+
+    _StoreManager.save() caches the master key via keyring, which is a process-wide
+    side effect that tmp_path isolation does not cover: without this, running the
+    suite overwrites the developer's own fluxwallet master_key entry with a
+    throwaway test key and locks them out of their real wallet.
+    """
+    fake: dict[tuple[str, str], str] = {}
+    monkeypatch.setattr(keyring, "set_password", lambda s, u, p: fake.__setitem__((s, u), p))
+    monkeypatch.setattr(keyring, "get_password", lambda s, u: fake.get((s, u)))
+    monkeypatch.setattr(keyring, "delete_password", lambda s, u: fake.pop((s, u), None))
 
 
 @pytest.fixture(autouse=True)
