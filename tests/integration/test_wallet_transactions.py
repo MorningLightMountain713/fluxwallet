@@ -266,3 +266,40 @@ async def test_auto_fee_does_not_warn(fresh_store):
     wtx = await w.send([(dest_addr, 10_000_000)], offline=True)
 
     assert wtx.warnings == []
+
+
+@pytest.mark.asyncio
+async def test_explicit_inputs_with_default_fee_keeps_change(fresh_store):
+    """Coin control must not turn the leftover into the fee."""
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    dest_addr = await _make_dest_address()
+    utxo = (await w.utxos())[0]
+
+    wtx = await w.send(
+        [(dest_addr, 10_000_000)],
+        inputs=[(utxo.txid, utxo.output_n, utxo.key_id, utxo.value)],
+        fee=None,
+        offline=True,
+    )
+
+    assert wtx.tx.fee < 100_000, "remainder was burned as fee instead of estimated"
+    assert len(wtx.tx.outputs) == 2, "change output missing"
+    assert wtx.tx.change > 89_000_000
+
+
+@pytest.mark.asyncio
+async def test_explicit_inputs_with_fee_false_takes_remainder(fresh_store):
+    """fee=False keeps the old sweep semantics for callers that ask for it."""
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    dest_addr = await _make_dest_address()
+    utxo = (await w.utxos())[0]
+
+    wtx = await w.send(
+        [(dest_addr, 99_999_000)],
+        inputs=[(utxo.txid, utxo.output_n, utxo.key_id, utxo.value)],
+        fee=False,
+        offline=True,
+    )
+
+    assert wtx.tx.fee == 1000
+    assert len(wtx.tx.outputs) == 1

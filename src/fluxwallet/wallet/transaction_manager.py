@@ -591,18 +591,16 @@ class WalletTransactionManager:
         fee_per_output = None
         tx.size = tx.estimate_size(number_of_change_outputs=number_of_change_outputs)
         if fee is None:
-            if not inputs:
-                if not tx.fee_per_kb:
-                    tx.fee_per_kb = await srv.estimatefee()
-                if tx.fee_per_kb < tx.network.fee_min:
-                    tx.fee_per_kb = tx.network.fee_min
-                tx.fee = (tx.size * tx.fee_per_kb) // 1000
-                fee_per_output = (50 * tx.fee_per_kb) // 1000
-            else:
-                if amount_total_output and amount_total_input:
-                    fee = False
-                else:
-                    tx.fee = 0
+            # Estimate for every build. Supplying explicit inputs used to mean
+            # "the entire remainder is the fee", which silently burned change for
+            # callers doing coin control. Callers that genuinely want the leftover
+            # as the fee -- importing an already-built transaction -- pass fee=False.
+            if not tx.fee_per_kb:
+                tx.fee_per_kb = await srv.estimatefee()
+            if tx.fee_per_kb < tx.network.fee_min:
+                tx.fee_per_kb = tx.network.fee_min
+            tx.fee = (tx.size * tx.fee_per_kb) // 1000
+            fee_per_output = (50 * tx.fee_per_kb) // 1000
 
         if fee is False:
             tx.change = 0
@@ -800,7 +798,8 @@ class WalletTransactionManager:
             rt = await self.transaction_create(
                 outputs,
                 inputs,
-                fee=int(td_fee) if isinstance(td_fee, (int, str)) else None,
+                # No stated fee on an imported tx: derive it from inputs minus outputs.
+                fee=int(td_fee) if isinstance(td_fee, (int, str)) else False,
                 network=str(td_network) if td_network else None,
                 random_output_order=False,
             )

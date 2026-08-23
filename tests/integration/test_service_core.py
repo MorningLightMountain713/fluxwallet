@@ -143,12 +143,15 @@ async def test_execute_raises_service_error_on_provider_failure():
     mock_provider.blockcount = AsyncMock(side_effect=Exception("connection timeout"))
     svc = _build_service_with_mock_provider(mock_provider)
 
-    with pytest.raises(ServiceError, match="No service provider responded successfully"):
+    with pytest.raises(ServiceError, match="No service provider responded successfully") as exc:
         await svc._execute(lambda p: p.blockcount())
 
     # The error dict should contain the provider name
     assert "test_provider" in svc.errors
     assert "connection timeout" in svc.errors["test_provider"]
+    # ...and the reason must reach the message, not just the attached dict.
+    assert "connection timeout" in str(exc.value)
+    assert "test_provider" in str(exc.value)
 
 
 @pytest.mark.asyncio

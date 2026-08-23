@@ -336,8 +336,10 @@ class Service(metaclass=SingletonNetwork):
                 await provider.close()
 
         if not self.resultcount:
+            detail = "; ".join(f"{sp}: {err}" for sp, err in self.errors.items())
             raise ServiceError(
                 "No service provider responded successfully."
+                f" Provider errors: {detail or 'none recorded'}."
                 " Recovery: check your network connection or try again",
                 provider_errors=dict(self.errors),
             )
