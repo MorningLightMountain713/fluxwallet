@@ -367,6 +367,10 @@ class WalletTransactionManager:
     ) -> WalletTransaction:
         """Create new transaction with specified outputs."""
 
+        # A caller-supplied fee is a stated intent, unlike the None "you pick" default,
+        # so remember it and report any later adjustment instead of applying it silently.
+        requested_fee = fee if isinstance(fee, int) and not isinstance(fee, bool) else None
+
         if not isinstance(outputs, list):
             raise WalletError(
                 "Output array must be a list of tuples with address and amount. "
@@ -606,7 +610,9 @@ class WalletTransactionManager:
         else:
             tx.change = int(amount_total_input - (amount_total_output + (tx.fee or 0)))
 
+        absorbed_change = 0
         if (fee_per_output and tx.change < fee_per_output) or tx.change <= tx.network.dust_amount:
+            absorbed_change = tx.change
             tx.fee = (tx.fee or 0) + tx.change
             tx.change = 0
         if tx.change < 0:
@@ -706,7 +712,14 @@ class WalletTransactionManager:
                 f"Fee per kB of {tx.fee_per_kb} is higher then maximum network fee of {tx.network.fee_max}"
             )
 
-        return await WalletTransaction.create(self._wallet, tx, account_id=account_id)
+        wt = await WalletTransaction.create(self._wallet, tx, account_id=account_id)
+        if requested_fee is not None and absorbed_change > 0:
+            wt.warnings.append(
+                f"Fee raised from the requested {requested_fee} to {tx.fee} sat: {absorbed_change} sat of "
+                f"change is at or below the dust limit of {tx.network.dust_amount} sat, so it cannot be a "
+                f"separate output and was added to the fee instead."
+            )
+        return wt
 
     async def transaction_import(self, t: TransactionMixin | dict[str, object]) -> WalletTransaction:
         """Import a Transaction into this wallet."""
@@ -988,7 +1001,7 @@ class WalletTransactionManager:
             tr_size = 125 + (len(inputs) * (77 + self._wallet.multisig_n_required * 72)) + n_outputs * 30
             fee = 100 + (tr_size * fee_per_kb) // 1000
 
-        if not fee:
+        if fee is None:
             if fee_per_kb is None:
                 fee_per_kb = await srv.estimatefee()
             tr_size = 125 + (len(inputs) * 125)

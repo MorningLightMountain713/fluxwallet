@@ -42,7 +42,7 @@ from fluxwallet.ssp import SSPWallet, _derive_relay_auth
 from fluxwallet.transactions import FluxTransaction
 from fluxwallet.type_guards import is_hdkey, is_wallet_key
 from fluxwallet.values import Value, value_to_satoshi
-from fluxwallet.wallet import Wallet, WalletError
+from fluxwallet.wallet import Wallet, WalletError, WalletTransaction
 from fluxwallet.wallet.core import AUTH_ONLY_NETWORKS
 from fluxwallet.wallet.store_access import _get_store
 from fluxwallet.wallet_file import change_password as _change_wallet_password
@@ -110,6 +110,12 @@ def async_command[F: Callable[..., Awaitable[object]]](f: F) -> F:
             output.flush()
 
     return wrapper  # type: ignore[return-value]
+
+
+def _print_warnings(wt: WalletTransaction) -> None:
+    """Surface non-fatal build warnings, such as a fee that had to be adjusted."""
+    for warning in wt.warnings:
+        console.print(f"[bold yellow]Warning:[/bold yellow] {warning}")
 
 
 def _print_decoded_tx(wt: object) -> None:
@@ -1339,7 +1345,7 @@ async def tx_send(
             address,
             amount,
             sat=sat,
-            fee=fee or 10000,
+            fee=10000 if fee is None else fee,
             yes=yes,
             broadcast=broadcast,
             decode=decode,
@@ -1397,11 +1403,12 @@ async def _tx_send_transparent(
             )
         else:
             wt = await w.send([(address, amount_sat)], fee=fee, offline=not broadcast)
+            _print_warnings(wt)
             if decode:
-                output.data({"raw_hex": wt.tx.raw_hex()})
+                output.data({"raw_hex": wt.tx.raw_hex(), "warnings": wt.warnings})
                 _print_decoded_tx(wt)
             elif broadcast:
-                output.data({"txid": wt.tx.txid})
+                output.data({"txid": wt.tx.txid, "warnings": wt.warnings})
                 console.print(
                     Panel(
                         f"[bold]TxID:[/bold] {wt.tx.txid}",
@@ -1409,7 +1416,7 @@ async def _tx_send_transparent(
                     )
                 )
             else:
-                output.data({"raw_hex": wt.tx.raw_hex()})
+                output.data({"raw_hex": wt.tx.raw_hex(), "warnings": wt.warnings})
                 console.print(wt.tx.raw_hex())
     except (WalletError, ServiceError, BKeyError, ValueError) as e:
         _handle_error(e)
@@ -1488,11 +1495,12 @@ async def tx_sweep(
             _confirm(f"Sweep {balance} to {address}?")
 
         wt = await w.sweep(address, fee=fee, offline=not broadcast)
+        _print_warnings(wt)
         if decode:
-            output.data({"raw_hex": wt.tx.raw_hex()})
+            output.data({"raw_hex": wt.tx.raw_hex(), "warnings": wt.warnings})
             _print_decoded_tx(wt)
         elif broadcast:
-            output.data({"txid": wt.tx.txid})
+            output.data({"txid": wt.tx.txid, "warnings": wt.warnings})
             console.print(
                 Panel(
                     f"[bold]TxID:[/bold] {wt.tx.txid}",
@@ -1500,7 +1508,7 @@ async def tx_sweep(
                 )
             )
         else:
-            output.data({"raw_hex": wt.tx.raw_hex()})
+            output.data({"raw_hex": wt.tx.raw_hex(), "warnings": wt.warnings})
             console.print(wt.tx.raw_hex())
     except (WalletError, Exception) as e:
         _handle_error(e)

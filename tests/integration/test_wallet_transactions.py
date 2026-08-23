@@ -179,3 +179,90 @@ async def test_send_updates_utxos(fresh_store):
     # Spent inputs should no longer appear in UTXOs
     for txid in spent_txids:
         assert txid not in remaining_txids
+
+
+@pytest.mark.asyncio
+async def test_send_zero_fee(fresh_store):
+    w = await _make_wallet_with_utxos()
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.send([(dest_addr, 10_000_000)], fee=0, offline=True)
+
+    assert wtx.tx.fee == 0
+    input_total = sum(inp.value for inp in wtx.tx.inputs)
+    output_total = sum(out.value for out in wtx.tx.outputs)
+    assert input_total == output_total
+
+
+@pytest.mark.asyncio
+async def test_sweep_zero_fee(fresh_store):
+    w = await _make_wallet_with_utxos()
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.sweep(dest_addr, fee=0, offline=True)
+
+    assert len(wtx.tx.outputs) == 1
+    assert wtx.tx.outputs[0].value == 150_000_000
+
+
+async def _make_wallet_with_single_utxo(value: int = 100_000_000):
+    """Create a wallet holding exactly one UTXO, so coin selection is deterministic."""
+    w = await Wallet.from_mnemonic("dust_wallet", KNOWN_MNEMONIC, network="flux")
+    await w.new_key()
+    await w.new_key_change()
+    keys = [k for k in await w.keys_address_payment() if k.key_type not in ("sapling", "sapling_address")]
+    await w.utxo_add(
+        address=keys[0].address,
+        value=value,
+        txid="cc" * 32,
+        output_n=0,
+        confirmations=10,
+    )
+    return w
+
+
+@pytest.mark.asyncio
+async def test_send_dust_change_absorbed_into_fee_warns(fresh_store):
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    dest_addr = await _make_dest_address()
+
+    # Leaves 500 sat of change, below the 1000 sat dust limit.
+    wtx = await w.send([(dest_addr, 99_999_500)], fee=0, offline=True)
+
+    assert wtx.tx.fee == 500
+    assert len(wtx.tx.outputs) == 1
+    assert len(wtx.warnings) == 1
+    assert "requested 0 to 500 sat" in wtx.warnings[0]
+    assert "dust limit" in wtx.warnings[0]
+
+
+@pytest.mark.asyncio
+async def test_send_no_warning_when_requested_fee_honoured(fresh_store):
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.send([(dest_addr, 10_000_000)], fee=10_000, offline=True)
+
+    assert wtx.tx.fee == 10_000
+    assert wtx.warnings == []
+
+
+@pytest.mark.asyncio
+async def test_sweep_zero_fee_does_not_warn(fresh_store):
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.sweep(dest_addr, fee=0, offline=True)
+
+    assert wtx.tx.fee == 0
+    assert wtx.warnings == []
+
+
+@pytest.mark.asyncio
+async def test_auto_fee_does_not_warn(fresh_store):
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.send([(dest_addr, 10_000_000)], offline=True)
+
+    assert wtx.warnings == []

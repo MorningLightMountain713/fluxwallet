@@ -51,6 +51,7 @@ class WalletTransaction[T: TransactionMixin]:
 
         self.pushed: bool = False
         self.error: str | None = None
+        self.warnings: list[str] = []
 
         self.outgoing_tx: bool | None = None
         self.incoming_tx: bool | None = None

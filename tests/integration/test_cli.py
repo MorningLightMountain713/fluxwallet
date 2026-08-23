@@ -346,3 +346,47 @@ def test_db_info(fresh_store):
     result = runner.invoke(app, ["db", "info"])
     assert result.exit_code == 0
     assert "Wallet File" in result.output
+
+
+def _invoke_shielded_send(args: list[str]) -> AsyncMock:
+    """Invoke `tx send` to a z-address with the shielded handler mocked out."""
+    sent = AsyncMock()
+    with (
+        patch("fluxwallet.cli.SHIELDED_AVAILABLE", True),
+        patch("fluxwallet.cli._tx_send_shielded", sent),
+    ):
+        result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    return sent
+
+
+def test_tx_send_shielded_zero_fee_not_coerced(fresh_store):
+    asyncio.run(_create_wallet_with_utxos("test1"))
+    sent = _invoke_shielded_send(
+        ["tx", "send", "test1", "za1testaddress", "1.0", "--yes", "--fee", "0"],
+    )
+    assert sent.await_args.kwargs["fee"] == 0
+
+
+def test_tx_send_shielded_default_fee(fresh_store):
+    asyncio.run(_create_wallet_with_utxos("test1"))
+    sent = _invoke_shielded_send(["tx", "send", "test1", "za1testaddress", "1.0", "--yes"])
+    assert sent.await_args.kwargs["fee"] == 10000
+
+
+def test_tx_send_warns_on_absorbed_dust_change(fresh_store):
+    w = asyncio.run(_create_wallet_with_utxos("test1"))
+    dest = asyncio.run(w.new_key()).address
+    # The 1 FLUX UTXO leaves 500 sat of change, below the dust limit.
+    result = runner.invoke(app, ["tx", "send", "test1", dest, "0.999995", "--yes", "--fee", "0"])
+    assert result.exit_code == 0, result.output
+    assert "Warning:" in result.output
+    assert "dust limit" in result.output
+
+
+def test_tx_send_no_warning_when_fee_honoured(fresh_store):
+    w = asyncio.run(_create_wallet_with_utxos("test1"))
+    dest = asyncio.run(w.new_key()).address
+    result = runner.invoke(app, ["tx", "send", "test1", dest, "0.5", "--yes", "--fee", "10000"])
+    assert result.exit_code == 0, result.output
+    assert "Warning:" not in result.output
