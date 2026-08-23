@@ -6,6 +6,7 @@ import os
 import platform
 from dataclasses import dataclass
 from datetime import datetime
+from importlib.metadata import version as _pkg_version
 from pathlib import Path
 from shutil import copyfile
 
@@ -341,8 +342,6 @@ def __getattr__(name: str) -> Path | bool | str | int:
 
 # Initialize on import
 read_config()
-
-from importlib.metadata import version as _pkg_version
 
 _cfg.version = _pkg_version("fluxwallet")
 

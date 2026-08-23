@@ -14,7 +14,6 @@ from fluxwallet.config import (
     DEFAULT_NETWORK,
     WALLET_KEY_STRUCTURES,
 )
-from fluxwallet.encoding import bech32_encode
 from fluxwallet.keys import (
     Address,
     BKeyError,

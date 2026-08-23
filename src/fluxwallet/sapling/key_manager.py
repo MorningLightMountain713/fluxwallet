@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import fluxwallet_sapling
 from fluxwallet.encoding import bech32_encode
 from fluxwallet.sapling.keys import SaplingSpendingKey
 from fluxwallet.wallet.errors import WalletError
 from fluxwallet.wallet.store_access import _get_store, _save_store
-
-if TYPE_CHECKING:
-    from fluxwallet.wallet_store import StoredKey
+from fluxwallet.wallet_store import StoredKey
 
 
 class SaplingKeyMixin:
@@ -19,8 +15,6 @@ class SaplingKeyMixin:
 
     async def new_sapling_key(self, change: int = 0, name: str = "") -> StoredKey:
         """Create a new diversified Sapling z-address (receive or change)."""
-        from fluxwallet.wallet_store import StoredKey as _StoredKey
-
         store = await _get_store()
         masters = store.get_keys(wallet_id=self._wallet.wallet_id, key_type="sapling")
         if not masters:
@@ -42,7 +36,7 @@ class SaplingKeyMixin:
 
         all_sapling_addrs = store.get_keys(wallet_id=self._wallet.wallet_id, key_type="sapling_address")
 
-        addr_key = _StoredKey(
+        addr_key = StoredKey(
             id=0,
             wallet_id=self._wallet.wallet_id,
             parent_id=master.id,

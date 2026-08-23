@@ -2,8 +2,6 @@
 
 import struct
 
-import pytest
-
 from fluxwallet.flux_transaction import (
     MAX_OP_RETURN_DATA,
     OP_RETURN,
@@ -30,7 +28,7 @@ class TestMessageScriptString:
         ms = MessageScript("é")  # é = 2 bytes in UTF-8
         raw = ms.raw()
         assert raw[0] == OP_RETURN
-        assert raw[2:] == "é".encode("utf-8")
+        assert raw[2:] == "é".encode()
 
 
 class TestMessageScriptBytes:

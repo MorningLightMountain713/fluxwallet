@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+import fluxwallet.tpm_keyring as mod
 from fluxwallet.tpm_keyring import TPMKeyring, configure_tpm_auth
 
 # ---------------------------------------------------------------------------
@@ -175,8 +176,6 @@ def test_delete_removes(tpm_keyring):
 
 def test_configure_sets_and_clears():
     configure_tpm_auth("/custom/path/secret")
-    import fluxwallet.tpm_keyring as mod
-
     assert mod._tpm_auth_file == Path("/custom/path/secret")
     configure_tpm_auth(None)
     assert mod._tpm_auth_file is None

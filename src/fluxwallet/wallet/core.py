@@ -24,6 +24,7 @@ from fluxwallet.mnemonic import Mnemonic
 from fluxwallet.networks import Network, network_defined
 from fluxwallet.sapling import SHIELDED_AVAILABLE
 from fluxwallet.secure_mem import secure_wipe
+from fluxwallet.tpm_keyring import configure_tpm_auth
 from fluxwallet.type_guards import (
     is_hdkey,
     is_network,
@@ -34,7 +35,7 @@ from fluxwallet.wallet.balance_manager import WalletBalanceManager
 from fluxwallet.wallet.errors import WalletError
 from fluxwallet.wallet.key_manager import WalletKeyManager, _coerce_key_type, _KeyType
 from fluxwallet.wallet.scanner import WalletScanner
-from fluxwallet.wallet.store_access import _get_store, _mgr, _save_store, _StoreManager
+from fluxwallet.wallet.store_access import _get_store, _mgr, _save_store
 from fluxwallet.wallet.transaction_manager import TransactionBuilder, WalletTransactionManager
 from fluxwallet.wallet.wallet_key import WalletKey
 from fluxwallet.wallet_store import (
@@ -204,12 +205,8 @@ class Wallet:
         """Set store unlock credentials before any wallet operations."""
         _mgr.key_file = key_file
         if tpm_auth_file:
-            from fluxwallet.tpm_keyring import configure_tpm_auth
-
             configure_tpm_auth(tpm_auth_file)
         elif _mgr.tpm_auth_file:
-            from fluxwallet.tpm_keyring import configure_tpm_auth
-
             configure_tpm_auth(_mgr.tpm_auth_file)
 
     @classmethod
