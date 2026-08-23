@@ -1,9 +1,14 @@
 """Tests for wallet transaction operations (send, sweep, UTXOs, balance)."""
 
+import hashlib
+from types import SimpleNamespace
+
 import pytest
 
 from fluxwallet.encoding import double_sha256
+from fluxwallet.services.core import Service, ServiceError
 from fluxwallet.wallet import Wallet, WalletError
+from fluxwallet.wallet import transaction_manager as tm
 
 KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
@@ -303,3 +308,87 @@ async def test_explicit_inputs_with_fee_false_takes_remainder(fresh_store):
 
     assert wtx.tx.fee == 1000
     assert len(wtx.tx.outputs) == 1
+
+
+@pytest.fixture()
+def fake_broadcast(monkeypatch):
+    """Accept broadcasts locally, deriving a unique txid from the raw transaction."""
+    sent: list[str] = []
+
+    async def _send(self, rawtx, *a, **k):
+        sent.append(rawtx)
+        return SimpleNamespace(txid=hashlib.sha256(rawtx.encode()).hexdigest())
+
+    monkeypatch.setattr(Service, "sendrawtransaction", _send)
+    return sent
+
+
+@pytest.mark.asyncio
+async def test_split_creates_evenly_sized_utxos(fresh_store, fake_broadcast):
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    seen: list[str] = []
+
+    result = await w.split(3, 10_000_000, fee=0, delay=0, on_broadcast=lambda n, t: seen.append(t))
+
+    assert result.ok, result.error
+    assert len(result.txids) == 3
+    assert seen == result.txids
+    assert len(fake_broadcast) == 3
+
+    utxos = await w.utxos()
+    assert len([u for u in utxos if u.value == 10_000_000]) == 3
+    assert sum(u.value for u in utxos) == 100_000_000  # zero fee, nothing lost
+
+
+@pytest.mark.asyncio
+async def test_split_reports_partial_progress_when_funds_run_out(fresh_store, fake_broadcast):
+    w = await _make_wallet_with_single_utxo(25_000_000)
+
+    result = await w.split(10, 10_000_000, fee=0, delay=0)
+
+    # Only two chunks fit; the run stops and still reports what landed.
+    assert not result.ok
+    assert "no UTXO larger than" in result.error
+    assert len(result.txids) == 2
+
+
+@pytest.mark.asyncio
+async def test_split_retries_transient_broadcast_failure(fresh_store, fake_broadcast):
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    original = tm.WalletTransactionManager.send
+    calls = {"n": 0}
+
+    async def flaky(self, *a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ServiceError("No service provider responded successfully")
+        return await original(self, *a, **k)
+
+    tm.WalletTransactionManager.send = flaky
+    try:
+        result = await w.split(1, 10_000_000, fee=0, delay=0, retries=2)
+    finally:
+        tm.WalletTransactionManager.send = original
+
+    assert result.ok, result.error
+    assert len(result.txids) == 1
+    assert calls["n"] == 2  # failed once, retried, succeeded
+
+
+@pytest.mark.asyncio
+async def test_split_gives_up_and_reports_after_exhausting_retries(fresh_store, fake_broadcast):
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    original = tm.WalletTransactionManager.send
+
+    async def always_fails(self, *a, **k):
+        raise ServiceError("node unreachable")
+
+    tm.WalletTransactionManager.send = always_fails
+    try:
+        result = await w.split(3, 10_000_000, fee=0, delay=0, retries=1)
+    finally:
+        tm.WalletTransactionManager.send = original
+
+    assert not result.ok
+    assert "node unreachable" in result.error
+    assert result.txids == []

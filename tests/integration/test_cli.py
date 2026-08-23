@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from typer.testing import CliRunner
 
 from fluxwallet.cli import app
 from fluxwallet.keys import sign_message
+from fluxwallet.services.core import Service
 from fluxwallet.wallet import Wallet
 
 runner = CliRunner()
@@ -390,3 +393,61 @@ def test_tx_send_no_warning_when_fee_honoured(fresh_store):
     result = runner.invoke(app, ["tx", "send", "test1", dest, "0.5", "--yes", "--fee", "10000"])
     assert result.exit_code == 0, result.output
     assert "Warning:" not in result.output
+
+
+def _accept_broadcasts(monkeypatch):
+    """Make broadcasts succeed locally with a txid derived from the raw tx."""
+
+    async def _send(self, rawtx, *a, **k):
+        return SimpleNamespace(txid=hashlib.sha256(rawtx.encode()).hexdigest())
+
+    monkeypatch.setattr(Service, "sendrawtransaction", _send)
+
+
+def test_tx_split_creates_utxos(fresh_store, monkeypatch):
+    asyncio.run(_create_wallet_with_utxos("test1"))
+    _accept_broadcasts(monkeypatch)
+
+    result = runner.invoke(
+        app, ["tx", "split", "test1", "--count", "3", "--size", "0.1", "--fee", "0", "--delay", "0", "--yes"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "Split Complete" in result.output
+    assert result.output.count("[1/3]") == 1
+    assert "[3/3]" in result.output
+
+
+def test_tx_split_reports_partial_progress(fresh_store, monkeypatch):
+    asyncio.run(_create_wallet_with_utxos("test1"))   # holds 1 FLUX
+    _accept_broadcasts(monkeypatch)
+
+    # Ask for more than the balance covers: the run must stop and say what landed.
+    result = runner.invoke(
+        app, ["tx", "split", "test1", "--count", "20", "--size", "0.3", "--fee", "0", "--delay", "0", "--yes"]
+    )
+    assert result.exit_code == 1
+    assert "Split Incomplete" in result.output
+    assert "[3/20]" in result.output
+
+
+def test_tx_send_from_address_pins_input(fresh_store):
+    w = asyncio.run(_create_wallet_with_utxos("test1"))
+    funded = asyncio.run(w.utxos())[0].address
+    dest = asyncio.run(w.new_key()).address
+
+    result = runner.invoke(
+        app, ["tx", "send", "test1", dest, "0.5", "--fee", "0", "--from-address", funded, "--yes"]
+    )
+    assert result.exit_code == 0, result.output
+
+
+def test_tx_send_from_unknown_address_errors(fresh_store):
+    w = asyncio.run(_create_wallet_with_utxos("test1"))
+    dest = asyncio.run(w.new_key()).address
+
+    result = runner.invoke(
+        app,
+        ["tx", "send", "test1", dest, "0.5", "--from-address", "t1NotInThisWalletAtAll111111111111", "--yes"],
+    )
+    assert result.exit_code == 1
+    assert "not found in wallet" in result.output.lower()

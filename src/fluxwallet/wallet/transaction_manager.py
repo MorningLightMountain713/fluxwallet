@@ -6,6 +6,7 @@ access through ``self._wallet.*``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
 from pathlib import Path
@@ -27,7 +28,7 @@ from fluxwallet.keys import (
     Key,
 )
 from fluxwallet.networks import Network
-from fluxwallet.services.core import Service, provider_url_for_capability
+from fluxwallet.services.core import Service, ServiceError, provider_url_for_capability
 from fluxwallet.transactions import (
     FluxTransaction,
     Input,
@@ -38,12 +39,15 @@ from fluxwallet.transactions import (
 from fluxwallet.values import Value, value_to_satoshi
 from fluxwallet.wallet.errors import WalletError
 from fluxwallet.wallet.key_manager import _KeyType
+from fluxwallet.wallet.models import SplitResult
 from fluxwallet.wallet.store_access import _get_store, _save_store
 from fluxwallet.wallet.wallet_key import WalletKey
 from fluxwallet.wallet.wallet_transaction import WalletTransaction
 from fluxwallet.wallet_store import StoredKey, StoredTxOutput
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fluxwallet.keys import Signature
     from fluxwallet.sapling.wallet import ShieldedWallet
     from fluxwallet.wallet.core import Wallet
@@ -1039,6 +1043,73 @@ class WalletTransactionManager:
             locktime=locktime,
             offline=offline,
         )
+
+    async def split(
+        self,
+        count: int,
+        amount: int,
+        fee: int | None = 0,
+        delay: float = 2.0,
+        retries: int = 3,
+        account_id: int | None = None,
+        network: str | None = None,
+        on_broadcast: Callable[[int, str], None] | None = None,
+    ) -> SplitResult:
+        """Chain `count` transactions, each carving one `amount` UTXO off the change.
+
+        One payment output per transaction rather than a single fan-out, so the
+        result is indistinguishable from ordinary spends. Each transaction pins its
+        input explicitly: coin selection would otherwise pick a freshly created
+        chunk once the change drops to the chunk size.
+
+        Each transaction spends the one before it, so `delay` gives the parent time
+        to reach the node that will be asked to accept the child: arriving first
+        earns a 4xx for unknown inputs, which the HTTP layer treats as permanent
+        and will not retry. Failures are retried here with exponential backoff, and
+        progress is returned rather than raised, so a run that stops early still
+        reports every txid that made it out.
+        """
+        txids: list[str] = []
+
+        for _ in range(count):
+            utxos = await self._wallet.utxos(account_id=account_id, network=network)
+            spendable = [u for u in utxos if not u.spent and u.value > amount]
+            if not spendable:
+                return SplitResult(txids, f"no UTXO larger than {amount} satoshi remains")
+
+            source = max(spendable, key=lambda u: u.value)
+            key = await self._wallet.new_key()
+            pinned = [(source.txid, source.output_n, source.key_id, source.value)]
+
+            last_error = "unknown error"
+            for attempt in range(retries + 1):
+                try:
+                    wt = await self.send(
+                        [(key.address, amount)],
+                        pinned,
+                        fee=fee,
+                        offline=False,
+                        account_id=account_id,
+                        network=network,
+                    )
+                except (ServiceError, WalletError) as e:
+                    last_error = str(e)
+                else:
+                    if wt.pushed:
+                        break
+                    last_error = wt.error or "transaction was not broadcast"
+                if attempt < retries:
+                    await asyncio.sleep(max(delay, 1.0) * 2**attempt)
+            else:
+                return SplitResult(txids, f"after {retries + 1} attempts: {last_error}")
+
+            txids.append(wt.tx.txid)
+            if on_broadcast:
+                on_broadcast(len(txids), wt.tx.txid)
+            if delay:
+                await asyncio.sleep(delay)
+
+        return SplitResult(txids)
 
     async def transaction_load(self, txid: str | None = None, filename: str | None = None) -> WalletTransaction:
         """Load transaction object from file."""

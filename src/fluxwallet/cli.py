@@ -1347,6 +1347,10 @@ async def tx_send(
     amount: Annotated[str, typer.Argument(help="Amount in FLUX (e.g. 1.5) or satoshis with --sat")],
     sat: Annotated[bool, typer.Option("--sat", help="Amount is in satoshis")] = False,
     fee: Annotated[int | None, typer.Option("--fee", help="Fee in satoshis (auto if omitted)")] = None,
+    from_address: Annotated[
+        str | None,
+        typer.Option("--from-address", help="Spend only UTXOs held by this address"),
+    ] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
     broadcast: Annotated[bool, typer.Option("--broadcast", "-b", help="Broadcast transaction")] = False,
     decode: Annotated[bool, typer.Option("--decode", "-d", help="Show decoded transaction")] = False,
@@ -1380,6 +1384,7 @@ async def tx_send(
             amount,
             sat=sat,
             fee=fee,
+            from_address=from_address,
             yes=yes,
             broadcast=broadcast,
             decode=decode,
@@ -1395,6 +1400,7 @@ async def _tx_send_transparent(
     *,
     sat: bool,
     fee: int | None,
+    from_address: str | None,
     yes: bool,
     broadcast: bool,
     decode: bool,
@@ -1424,7 +1430,20 @@ async def _tx_send_transparent(
                 )
             )
         else:
-            wt = await w.send([(address, amount_sat)], fee=fee, offline=not broadcast)
+            input_key_id = None
+            if from_address:
+                store = await _get_store()
+                source = store.get_key(address=from_address)
+                if source is None:
+                    raise WalletError(f"Address not found in wallet: {from_address}")
+                input_key_id = source.id
+
+            wt = await w.send(
+                [(address, amount_sat)],
+                input_key_id=input_key_id,
+                fee=fee,
+                offline=not broadcast,
+            )
             _print_warnings(wt)
             if decode:
                 output.data({"raw_hex": wt.tx.raw_hex(), "warnings": wt.warnings})
@@ -1494,6 +1513,68 @@ async def _tx_send_shielded(
         else:
             output.data({"raw_hex": raw_tx.hex()})
             console.print(raw_tx.hex())
+    except (WalletError, ServiceError, ValueError) as e:
+        _handle_error(e)
+
+
+@tx_app.command("split")
+@async_command
+async def tx_split(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    count: Annotated[int, typer.Option("--count", "-n", help="Number of UTXOs to create")],
+    size: Annotated[str, typer.Option("--size", help="Size of each UTXO in FLUX (or satoshis with --sat)")],
+    sat: Annotated[bool, typer.Option("--sat", help="--size is in satoshis")] = False,
+    fee: Annotated[int, typer.Option("--fee", help="Fee per transaction in satoshis")] = 0,
+    delay: Annotated[
+        float,
+        typer.Option("--delay", help="Seconds between broadcasts; lets each parent propagate"),
+    ] = 2.0,
+    retries: Annotated[int, typer.Option("--retries", help="Retries per transaction on failure")] = 3,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
+) -> None:
+    """Split funds into evenly sized UTXOs, one payment output per transaction.
+
+    Chains one transaction per UTXO rather than a single fan-out, so the result
+    looks like ordinary spends instead of an obvious splitter. Always broadcasts.
+    """
+    try:
+        amount_sat = int(size) if sat else value_to_satoshi(size)
+        w = await Wallet.open(wallet)
+
+        total = amount_sat * count
+        amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
+        total_str = Value.from_satoshi(total, network="flux").format_unit()
+        if not yes:
+            _confirm(f"Split into {count} UTXOs of {amt_str} ({total_str} total, broadcast immediately)?")
+
+        txids: list[str] = []
+
+        def _progress(n: int, txid: str) -> None:
+            console.print(f"  [{n}/{count}] {txid}")
+
+        with console.status(f"Splitting into {count} UTXOs..."):
+            result = await w.split(
+                count,
+                amount_sat,
+                fee=fee,
+                delay=delay,
+                retries=retries,
+                on_broadcast=_progress,
+            )
+        txids = result.txids
+
+        output.data({"txids": txids, "created": len(txids), "requested": count, "error": result.error})
+        if result.error:
+            console.print(
+                Panel(
+                    f"[bold]Created:[/bold] {len(txids)} of {count}\n"
+                    f"[bold red]Stopped:[/bold red] {result.error}",
+                    title="Split Incomplete",
+                    border_style="red",
+                )
+            )
+            raise typer.Exit(1)
+        console.print(Panel(f"[bold]Created:[/bold] {len(txids)} UTXOs of {amt_str}", title="Split Complete"))
     except (WalletError, ServiceError, ValueError) as e:
         _handle_error(e)
 

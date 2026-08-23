@@ -55,7 +55,7 @@ if TYPE_CHECKING:
         Output,
         TransactionMixin,
     )
-    from fluxwallet.wallet.models import Utxo
+    from fluxwallet.wallet.models import SplitResult, Utxo
     from fluxwallet.wallet.wallet_transaction import WalletTransaction
     from fluxwallet.wallet_store import StoredTxOutput
 
@@ -2095,6 +2095,22 @@ class Wallet:
         return await self._tx_mgr.sweep(
             to_address, account_id, input_key_id, network, max_utxos,
             min_confirms, fee_per_kb, fee, locktime, offline,
+        )
+
+    async def split(
+        self,
+        count: int,
+        amount: int,
+        fee: int | None = 0,
+        delay: float = 2.0,
+        retries: int = 3,
+        account_id: int | None = None,
+        network: str | None = None,
+        on_broadcast: Callable[[int, str], None] | None = None,
+    ) -> SplitResult:
+        """Split funds into `count` UTXOs of `amount` satoshi, one payment output per tx."""
+        return await self._tx_mgr.split(
+            count, amount, fee, delay, retries, account_id, network, on_broadcast,
         )
 
     def wif(self, is_private: bool = False, account_id: int = 0) -> str | None:

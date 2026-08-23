@@ -20,3 +20,19 @@ class Utxo:
     txid: str
     network_name: str
     transaction_id: int
+
+
+@dataclass
+class SplitResult:
+    """Outcome of a UTXO split.
+
+    Batch operations report partial progress rather than raising, so a run that
+    dies halfway still tells the caller exactly which transactions were broadcast.
+    """
+
+    txids: list[str]
+    error: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.error is None
