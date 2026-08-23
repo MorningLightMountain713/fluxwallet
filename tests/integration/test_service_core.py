@@ -15,6 +15,8 @@ from fluxwallet.networks import Network
 from fluxwallet.services.core import Service, ServiceError
 from fluxwallet.services.models import BroadcastResult, ProviderUtxo
 
+pytestmark = pytest.mark.no_chain_stub
+
 ADDR1 = "t1RKat4ST1xNpMhE8b3iFjEZSFh2kiUMhC4"
 
 

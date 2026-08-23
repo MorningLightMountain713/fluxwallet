@@ -37,6 +37,11 @@ shielded = ["fluxwallet-sapling>=0.1.0,<1"]
 [project.entry-points."keyring.backends"]
 fluxwallet-tpm = "fluxwallet.tpm_keyring"
 
+[tool.pytest.ini_options]
+markers = [
+    "no_chain_stub: test exercises the real Service chain-query methods",
+]
+
 [tool.ruff]
 target-version = "py313"
 line-length = 120
@@ -62,6 +67,7 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
 "tests/**" = ["B008"]
+"tests/conftest.py" = ["B008", "E402"]  # data-dir redirect must precede imports
 "src/fluxwallet/cli.py" = ["PLC0415"]
 "src/fluxwallet/wallet_file.py" = ["PLC0415"]
 "src/fluxwallet/type_guards.py" = ["PLC0415"]
