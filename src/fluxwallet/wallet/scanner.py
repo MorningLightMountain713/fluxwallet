@@ -96,11 +96,38 @@ class WalletScanner:
             return set()
         self._scanning = True
         try:
-            return await self._scan_inner(
+            result = await self._scan_inner(
                 scan_gap_limit, account_id, key_type, rescan_used, network, keys_ignore, blockcount
             )
+            await self._reconcile_spent_outputs()
+            return result
         finally:
             self._scanning = False
+
+    async def _reconcile_spent_outputs(self) -> int:
+        """Mark an output spent when a transaction we already hold spends it.
+
+        The wallet's own transaction set is authoritative here and needs no network.
+        An output's spentTxId is mutable — it appears only once something spends the
+        output — so a transaction cached before that happened keeps reporting the
+        output as unspent, stranding it as a phantom UTXO that inflates the balance.
+        """
+        store = await _get_store()
+        txs = store.get_transactions(wallet_id=self._wallet.wallet_id)
+        spent_outpoints = {(i.prev_txid, i.output_n) for t in txs for i in t.inputs}
+
+        corrected = 0
+        for t in txs:
+            for out in t.outputs:
+                if not out.spent and (t.txid, out.output_n) in spent_outpoints:
+                    out.spent = True
+                    corrected += 1
+
+        if corrected:
+            store._dirty = True
+            await _save_store()
+            _logger.info("Reconciled %d output(s) that a known transaction had already spent", corrected)
+        return corrected
 
     async def _scan_inner(
         self,
@@ -579,6 +606,23 @@ class WalletScanner:
                 wallet_id=self._wallet.wallet_id,
             )
             if existing:
+                # Refresh rather than skip. A transaction recorded at broadcast time
+                # has its change output marked unspent, which stops being true as soon
+                # as the next transaction spends it; skipping here left that output as
+                # a phantom UTXO no rescan could ever correct.
+                if wt.tx.confirmations:
+                    existing.confirmations = wt.tx.confirmations
+                if wt.tx.block_height:
+                    existing.block_height = wt.tx.block_height
+                if wt.status:
+                    existing.status = wt.status
+                fresh_spent = {o.output_n for o in wt.tx.outputs if o.spent}
+                for stored_out in existing.outputs:
+                    # Only ever mark spent, never unspend: the explorer does not know
+                    # about our own spends that are still in the mempool.
+                    if stored_out.output_n in fresh_spent and not stored_out.spent:
+                        stored_out.spent = True
+                store._dirty = True
                 continue
 
             new_tx = StoredTransaction(

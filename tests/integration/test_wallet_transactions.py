@@ -9,6 +9,7 @@ from fluxwallet.encoding import double_sha256
 from fluxwallet.services.core import Service, ServiceError
 from fluxwallet.wallet import Wallet, WalletError
 from fluxwallet.wallet import transaction_manager as tm
+from fluxwallet.wallet.store_access import _get_store
 
 KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
@@ -424,3 +425,93 @@ async def test_split_counts_utxos_already_held(fresh_store, fake_broadcast):
 
     utxos = [u for u in await w.utxos() if not u.spent]
     assert len([u for u in utxos if u.value == 10_000_000]) == 5
+
+
+@pytest.mark.asyncio
+async def test_send_each_spends_every_matching_utxo(fresh_store, fake_broadcast):
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    await w.split(4, 10_000_000, fee=0, delay=0)
+    dest_addr = await _make_dest_address()
+
+    result = await w.send_each(dest_addr, 10_000_000, fee=0, delay=0)
+
+    assert result.ok, result.error
+    assert len(result.txids) == 4
+    assert not [u for u in await w.utxos() if not u.spent]
+
+
+@pytest.mark.asyncio
+async def test_send_each_honours_count(fresh_store, fake_broadcast):
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    await w.split(4, 10_000_000, fee=0, delay=0)
+    dest_addr = await _make_dest_address()
+
+    result = await w.send_each(dest_addr, 10_000_000, count=2, fee=0, delay=0)
+
+    assert result.ok, result.error
+    assert len(result.txids) == 2
+    assert len([u for u in await w.utxos() if not u.spent]) == 2
+
+
+@pytest.mark.asyncio
+async def test_send_each_reports_when_utxos_run_short(fresh_store, fake_broadcast):
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    await w.split(4, 10_000_000, fee=0, delay=0)
+    dest_addr = await _make_dest_address()
+
+    result = await w.send_each(dest_addr, 10_000_000, count=10, fee=0, delay=0)
+
+    assert not result.ok
+    assert "ran out of" in result.error
+    assert len(result.txids) == 4
+
+
+@pytest.mark.asyncio
+async def test_send_each_produces_one_in_one_out(fresh_store, fake_broadcast):
+    """At zero fee a UTXO equal to the send amount leaves no change."""
+    w = await _make_wallet_with_single_utxo(20_000_000)
+    await w.split(2, 10_000_000, fee=0, delay=0)
+    dest_addr = await _make_dest_address()
+
+    captured: list[str] = []
+    await w.send_each(dest_addr, 10_000_000, count=1, fee=0, delay=0,
+                      on_broadcast=lambda n, t: captured.append(t))
+
+    assert len(captured) == 1
+    # the spent UTXO is gone and no change was created
+    remaining = [u for u in await w.utxos() if not u.spent]
+    assert len(remaining) == 1
+    assert remaining[0].value == 10_000_000
+
+
+@pytest.mark.asyncio
+async def test_reconcile_marks_outputs_spent_by_known_transactions(fresh_store, fake_broadcast):
+    """A transaction recorded at broadcast time has change that later gets spent.
+
+    Its stored copy keeps that output marked unspent, and the scanner used to skip
+    known transactions entirely, so nothing ever corrected it — the output survived
+    as a phantom UTXO that inflated the balance on every rescan.
+    """
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    await w.split(3, 10_000_000, fee=0, delay=0)
+
+    store = await _get_store()
+    txs = store.get_transactions(wallet_id=w.wallet_id)
+    spent_outpoints = {(i.prev_txid, i.output_n) for t in txs for i in t.inputs}
+
+    # Recreate the stale state: chained change outputs looking unspent.
+    resurrected = 0
+    for t in txs:
+        for out in t.outputs:
+            if out.spent and (t.txid, out.output_n) in spent_outpoints:
+                out.spent = False
+                resurrected += 1
+    assert resurrected, "expected the split to have produced spent change outputs"
+
+    inflated = sum(u.value for u in await w.utxos() if not u.spent)
+    assert inflated > 100_000_000, "phantom UTXOs should inflate the balance"
+
+    corrected = await w._scanner._reconcile_spent_outputs()
+
+    assert corrected == resurrected
+    assert sum(u.value for u in await w.utxos() if not u.spent) == 100_000_000

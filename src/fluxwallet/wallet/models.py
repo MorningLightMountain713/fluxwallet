@@ -23,6 +23,19 @@ class Utxo:
 
 
 @dataclass
+class BatchSendResult:
+    """Outcome of spending a set of UTXOs one transaction at a time."""
+
+    txids: list[str]
+    spent: int = 0
+    error: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.error is None
+
+
+@dataclass
 class SplitResult:
     """Outcome of a UTXO split.
 

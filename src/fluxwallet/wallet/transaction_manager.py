@@ -39,7 +39,7 @@ from fluxwallet.transactions import (
 from fluxwallet.values import Value, value_to_satoshi
 from fluxwallet.wallet.errors import WalletError
 from fluxwallet.wallet.key_manager import _KeyType
-from fluxwallet.wallet.models import SplitResult
+from fluxwallet.wallet.models import BatchSendResult, SplitResult
 from fluxwallet.wallet.store_access import _get_store, _save_store
 from fluxwallet.wallet.wallet_key import WalletKey
 from fluxwallet.wallet.wallet_transaction import WalletTransaction
@@ -1043,6 +1043,73 @@ class WalletTransactionManager:
             locktime=locktime,
             offline=offline,
         )
+
+    async def send_each(
+        self,
+        to_address: str,
+        amount: int,
+        count: int | None = None,
+        fee: int = 0,
+        delay: float = 2.0,
+        retries: int = 3,
+        account_id: int | None = None,
+        network: str | None = None,
+        on_broadcast: Callable[[int, str], None] | None = None,
+    ) -> BatchSendResult:
+        """Spend every UTXO worth exactly `amount` to `to_address`, one per transaction.
+
+        Each transaction is one input and one output: at zero fee a UTXO of exactly
+        the send amount leaves no change. The inputs are independent of one another,
+        unlike a split, so `delay` is only politeness toward the explorer rather than
+        a correctness requirement.
+
+        Progress is returned rather than raised, so a run that stops partway still
+        reports which transactions were broadcast.
+        """
+        txids: list[str] = []
+
+        while count is None or len(txids) < count:
+            utxos = await self._wallet.utxos(account_id=account_id, network=network)
+            matching = [u for u in utxos if not u.spent and u.value == amount + fee]
+            if not matching:
+                if count is not None and len(txids) < count:
+                    return BatchSendResult(
+                        txids, len(txids), f"ran out of {amount + fee} satoshi UTXOs after {len(txids)}"
+                    )
+                break
+
+            source = matching[0]
+            pinned = [(source.txid, source.output_n, source.key_id, source.value)]
+
+            last_error = "unknown error"
+            for attempt in range(retries + 1):
+                try:
+                    wt = await self.send(
+                        [(to_address, amount)],
+                        pinned,
+                        fee=fee,
+                        offline=False,
+                        account_id=account_id,
+                        network=network,
+                    )
+                except (ServiceError, WalletError) as e:
+                    last_error = str(e)
+                else:
+                    if wt.pushed:
+                        break
+                    last_error = wt.error or "transaction was not broadcast"
+                if attempt < retries:
+                    await asyncio.sleep(max(delay, 1.0) * 2**attempt)
+            else:
+                return BatchSendResult(txids, len(txids), f"after {retries + 1} attempts: {last_error}")
+
+            txids.append(wt.tx.txid)
+            if on_broadcast:
+                on_broadcast(len(txids), wt.tx.txid)
+            if delay:
+                await asyncio.sleep(delay)
+
+        return BatchSendResult(txids, len(txids))
 
     async def split(
         self,

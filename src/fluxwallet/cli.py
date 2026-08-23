@@ -1581,6 +1581,70 @@ async def tx_split(
         _handle_error(e)
 
 
+@tx_app.command("send-each")
+@async_command
+async def tx_send_each(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    address: Annotated[str, typer.Argument(help="Destination address")],
+    size: Annotated[str, typer.Option("--size", help="Value of each UTXO to spend, in FLUX")],
+    count: Annotated[int | None, typer.Option("--count", "-n", help="Stop after this many (default: all)")] = None,
+    sat: Annotated[bool, typer.Option("--sat", help="--size is in satoshis")] = False,
+    fee: Annotated[int, typer.Option("--fee", help="Fee per transaction in satoshis")] = 0,
+    delay: Annotated[float, typer.Option("--delay", help="Seconds between broadcasts")] = 2.0,
+    retries: Annotated[int, typer.Option("--retries", help="Retries per transaction on failure")] = 3,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
+) -> None:
+    """Send each equally sized UTXO to an address, one transaction per UTXO.
+
+    Every transaction is one input and one output, so at zero fee the UTXO value
+    must equal --size exactly. Always broadcasts.
+    """
+    try:
+        amount_sat = int(size) if sat else value_to_satoshi(size)
+        w = await Wallet.open(wallet)
+
+        available = [u for u in await w.utxos() if not u.spent and u.value == amount_sat + fee]
+        planned = len(available) if count is None else min(count, len(available))
+        if not planned:
+            _handle_error(Exception(f"No UTXOs worth exactly {amount_sat + fee} satoshi in {wallet}"))
+
+        amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
+        total_str = Value.from_satoshi(amount_sat * planned, network="flux").format_unit()
+        if not yes:
+            _confirm(f"Send {planned} separate transactions of {amt_str} to {address} ({total_str} total)?")
+
+        def _progress(n: int, txid: str) -> None:
+            console.print(f"  [{n}/{planned}] {txid}")
+
+        with console.status(f"Sending {planned} transactions..."):
+            result = await w.send_each(
+                address, amount_sat, count=count, fee=fee, delay=delay,
+                retries=retries, on_broadcast=_progress,
+            )
+
+        output.data({
+            "txids": result.txids,
+            "sent": len(result.txids),
+            "planned": planned,
+            "error": result.error,
+        })
+        if result.error:
+            console.print(
+                Panel(
+                    f"[bold]Sent:[/bold] {len(result.txids)} of {planned}\n"
+                    f"[bold red]Stopped:[/bold red] {result.error}",
+                    title="Batch Incomplete",
+                    border_style="red",
+                )
+            )
+            raise typer.Exit(1)
+        console.print(
+            Panel(f"[bold]Sent:[/bold] {len(result.txids)} transactions of {amt_str}", title="Batch Complete")
+        )
+    except (WalletError, ServiceError, ValueError) as e:
+        _handle_error(e)
+
+
 @tx_app.command("sweep")
 @async_command
 async def tx_sweep(

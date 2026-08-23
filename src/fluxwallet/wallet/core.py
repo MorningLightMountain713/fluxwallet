@@ -55,7 +55,7 @@ if TYPE_CHECKING:
         Output,
         TransactionMixin,
     )
-    from fluxwallet.wallet.models import SplitResult, Utxo
+    from fluxwallet.wallet.models import BatchSendResult, SplitResult, Utxo
     from fluxwallet.wallet.wallet_transaction import WalletTransaction
     from fluxwallet.wallet_store import StoredTxOutput
 
@@ -2095,6 +2095,23 @@ class Wallet:
         return await self._tx_mgr.sweep(
             to_address, account_id, input_key_id, network, max_utxos,
             min_confirms, fee_per_kb, fee, locktime, offline,
+        )
+
+    async def send_each(
+        self,
+        to_address: str,
+        amount: int,
+        count: int | None = None,
+        fee: int = 0,
+        delay: float = 2.0,
+        retries: int = 3,
+        account_id: int | None = None,
+        network: str | None = None,
+        on_broadcast: Callable[[int, str], None] | None = None,
+    ) -> BatchSendResult:
+        """Spend each UTXO worth exactly `amount` to `to_address`, one per transaction."""
+        return await self._tx_mgr.send_each(
+            to_address, amount, count, fee, delay, retries, account_id, network, on_broadcast,
         )
 
     async def split(
