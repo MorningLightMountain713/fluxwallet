@@ -10,6 +10,7 @@ from fluxwallet.services.core import Service, ServiceError
 from fluxwallet.wallet import Wallet, WalletError
 from fluxwallet.wallet import transaction_manager as tm
 from fluxwallet.wallet.store_access import _get_store
+from tests.conftest import STUB_BLOCK_HEIGHT
 
 KNOWN_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
@@ -515,3 +516,34 @@ async def test_reconcile_marks_outputs_spent_by_known_transactions(fresh_store, 
 
     assert corrected == resurrected
     assert sum(u.value for u in await w.utxos() if not u.spent) == 100_000_000
+
+
+@pytest.mark.asyncio
+async def test_default_expiry_is_relative_to_chain_height(fresh_store):
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    dest_addr = await _make_dest_address()
+
+    wtx = await w.send([(dest_addr, 10_000_000)], fee=0, offline=True)
+
+    assert wtx.tx.expiry_height == STUB_BLOCK_HEIGHT + tm.DEFAULT_EXPIRY_DELTA
+
+
+@pytest.mark.asyncio
+async def test_batch_operations_disable_expiry(fresh_store, fake_broadcast):
+    """A batch shares one deadline, so anything unconfirmed by then dies together.
+
+    Flux inherits Zcash's nExpiryHeight: 40 transactions built inside a minute all
+    expire at the same block, and whatever has not been mined is purged from every
+    mempool permanently.
+    """
+    w = await _make_wallet_with_single_utxo(100_000_000)
+
+    await w.split(3, 10_000_000, fee=0, delay=0)
+
+    store = await _get_store()
+    split_txs = [t for t in store.get_transactions(wallet_id=w.wallet_id) if t.expiry_height is not None]
+    batch = [t for t in split_txs if len(t.outputs) == 2]
+    assert batch, "expected the split to have produced transactions"
+    assert all(t.expiry_height == tm.NO_EXPIRY for t in batch), (
+        "batch transactions must not expire: " f"{[t.expiry_height for t in batch]}"
+    )

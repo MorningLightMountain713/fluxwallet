@@ -54,6 +54,14 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
+# Blocks a transaction stays valid for. Flux inherits Zcash's nExpiryHeight: a
+# transaction not mined by then becomes permanently invalid and is purged from
+# every mempool. 0 disables expiry, which batch operations need — 40 transactions
+# built in a minute would otherwise all share one deadline ~40 minutes out, and
+# whatever had not confirmed by then would die together.
+DEFAULT_EXPIRY_DELTA = 21
+NO_EXPIRY = 0
+
 
 class TransactionBuilder:
     """Fluent builder for constructing and sending wallet transactions.
@@ -368,8 +376,14 @@ class WalletTransactionManager:
         random_output_order: bool = True,
         message: str | bytes = "",
         change_address: str | None = None,
+        expiry_height: int | None = None,
     ) -> WalletTransaction:
-        """Create new transaction with specified outputs."""
+        """Create new transaction with specified outputs.
+
+        `expiry_height` defaults to the current height plus DEFAULT_EXPIRY_DELTA.
+        Pass NO_EXPIRY (0) for transactions that must not die if they are slow to
+        confirm, such as a long chain broadcast in one batch.
+        """
 
         # A caller-supplied fee is a stated intent, unlike the None "you pick" default,
         # so remember it and report any later adjustment instead of applying it silently.
@@ -397,7 +411,8 @@ class WalletTransactionManager:
             providers=self._wallet.providers,
             cache_uri=self._wallet.db_cache_uri,
         )
-        expiry_height = await srv.blockcount() + 21
+        if expiry_height is None:
+            expiry_height = await srv.blockcount() + DEFAULT_EXPIRY_DELTA
 
         amount_total_output = 0
 
@@ -858,6 +873,7 @@ class WalletTransactionManager:
         number_of_change_outputs: int = 1,
         message: str | bytes = "",
         change_address: str | None = None,
+        expiry_height: int | None = None,
     ) -> WalletTransaction:
         """Create a new transaction with specified outputs and push it to the network."""
 
@@ -879,6 +895,7 @@ class WalletTransactionManager:
             number_of_change_outputs,
             message=message,
             change_address=change_address,
+            expiry_height=expiry_height,
         )
         transaction.sign(priv_keys)
         if fee is None and transaction.tx.fee_per_kb and transaction.tx.change:
@@ -1091,6 +1108,7 @@ class WalletTransactionManager:
                         offline=False,
                         account_id=account_id,
                         network=network,
+                        expiry_height=NO_EXPIRY,
                     )
                 except (ServiceError, WalletError) as e:
                     last_error = str(e)
@@ -1168,6 +1186,7 @@ class WalletTransactionManager:
                         offline=False,
                         account_id=account_id,
                         network=network,
+                        expiry_height=NO_EXPIRY,
                     )
                 except (ServiceError, WalletError) as e:
                     last_error = str(e)
