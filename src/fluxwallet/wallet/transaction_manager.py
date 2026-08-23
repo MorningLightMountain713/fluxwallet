@@ -1055,7 +1055,11 @@ class WalletTransactionManager:
         network: str | None = None,
         on_broadcast: Callable[[int, str], None] | None = None,
     ) -> SplitResult:
-        """Chain `count` transactions, each carving one `amount` UTXO off the change.
+        """Split the balance until `count` UTXOs of `amount` satoshi are held.
+
+        `count` is the number of UTXOs to end up with, so a balance of exactly
+        count * amount takes count - 1 transactions: the last change output is
+        already the right size.
 
         One payment output per transaction rather than a single fan-out, so the
         result is indistinguishable from ordinary spends. Each transaction pins its
@@ -1071,8 +1075,14 @@ class WalletTransactionManager:
         """
         txids: list[str] = []
 
-        for _ in range(count):
+        while True:
             utxos = await self._wallet.utxos(account_id=account_id, network=network)
+            # `count` is the number of UTXOs to end up holding, not the number of
+            # transactions to send. A balance of exactly count * amount needs one
+            # fewer transaction, because the final change is already the right size.
+            if len([u for u in utxos if not u.spent and u.value == amount]) >= count:
+                return SplitResult(txids)
+
             spendable = [u for u in utxos if not u.spent and u.value > amount]
             if not spendable:
                 return SplitResult(txids, f"no UTXO larger than {amount} satoshi remains")
@@ -1108,8 +1118,6 @@ class WalletTransactionManager:
                 on_broadcast(len(txids), wt.tx.txid)
             if delay:
                 await asyncio.sleep(delay)
-
-        return SplitResult(txids)
 
     async def transaction_load(self, txid: str | None = None, filename: str | None = None) -> WalletTransaction:
         """Load transaction object from file."""

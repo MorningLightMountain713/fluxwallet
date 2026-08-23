@@ -1521,7 +1521,7 @@ async def _tx_send_shielded(
 @async_command
 async def tx_split(
     wallet: Annotated[str, typer.Argument(help="Wallet name")],
-    count: Annotated[int, typer.Option("--count", "-n", help="Number of UTXOs to create")],
+    count: Annotated[int, typer.Option("--count", "-n", help="Number of UTXOs to end up holding")],
     size: Annotated[str, typer.Option("--size", help="Size of each UTXO in FLUX (or satoshis with --sat)")],
     sat: Annotated[bool, typer.Option("--sat", help="--size is in satoshis")] = False,
     fee: Annotated[int, typer.Option("--fee", help="Fee per transaction in satoshis")] = 0,
@@ -1535,7 +1535,9 @@ async def tx_split(
     """Split funds into evenly sized UTXOs, one payment output per transaction.
 
     Chains one transaction per UTXO rather than a single fan-out, so the result
-    looks like ordinary spends instead of an obvious splitter. Always broadcasts.
+    looks like ordinary spends instead of an obvious splitter. --count is the
+    number of UTXOs to end up holding, so an exact balance needs one fewer
+    transaction than that. Always broadcasts.
     """
     try:
         amount_sat = int(size) if sat else value_to_satoshi(size)

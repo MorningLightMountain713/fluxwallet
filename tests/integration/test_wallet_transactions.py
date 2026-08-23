@@ -392,3 +392,35 @@ async def test_split_gives_up_and_reports_after_exhausting_retries(fresh_store, 
     assert not result.ok
     assert "node unreachable" in result.error
     assert result.txids == []
+
+
+@pytest.mark.asyncio
+async def test_split_exact_balance_needs_one_fewer_tx(fresh_store, fake_broadcast):
+    """A balance of exactly count * amount ends on the change output."""
+    w = await _make_wallet_with_single_utxo(40_000_000)   # 4 x 10_000_000
+
+    result = await w.split(4, 10_000_000, fee=0, delay=0)
+
+    assert result.ok, result.error
+    assert len(result.txids) == 3, "final change is already the right size"
+
+    utxos = [u for u in await w.utxos() if not u.spent]
+    assert len(utxos) == 4
+    assert all(u.value == 10_000_000 for u in utxos)
+    assert sum(u.value for u in utxos) == 40_000_000
+
+
+@pytest.mark.asyncio
+async def test_split_counts_utxos_already_held(fresh_store, fake_broadcast):
+    """count is a target holding, so existing correctly sized UTXOs count toward it."""
+    w = await _make_wallet_with_single_utxo(100_000_000)
+
+    first = await w.split(2, 10_000_000, fee=0, delay=0)
+    assert first.ok and len(first.txids) == 2
+
+    second = await w.split(5, 10_000_000, fee=0, delay=0)
+    assert second.ok, second.error
+    assert len(second.txids) == 3, "should top up from 2 to 5, not create 5 more"
+
+    utxos = [u for u in await w.utxos() if not u.spent]
+    assert len([u for u in utxos if u.value == 10_000_000]) == 5
