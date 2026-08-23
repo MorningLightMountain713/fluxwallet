@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -29,6 +29,7 @@ class BatchSendResult:
     txids: list[str]
     spent: int = 0
     error: str | None = None
+    unconfirmed: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -45,6 +46,7 @@ class SplitResult:
 
     txids: list[str]
     error: str | None = None
+    unconfirmed: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:

@@ -2,6 +2,7 @@
 
 import hashlib
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -547,3 +548,75 @@ async def test_batch_operations_disable_expiry(fresh_store, fake_broadcast):
     assert all(t.expiry_height == tm.NO_EXPIRY for t in batch), (
         "batch transactions must not expire: " f"{[t.expiry_height for t in batch]}"
     )
+
+
+@pytest.mark.asyncio
+async def test_split_wait_confirm_reports_transactions_that_never_confirm(fresh_store, fake_broadcast, monkeypatch):
+    """Broadcast acceptance is not delivery — the batch must fail if nothing lands."""
+    w = await _make_wallet_with_single_utxo(100_000_000)
+
+    async def never_confirms(self, txid, use_cache=True):
+        return SimpleNamespace(txid=txid, confirmations=0)
+
+    monkeypatch.setattr(Service, "get_transaction", never_confirms)
+
+    result = await w.split(3, 10_000_000, fee=0, delay=0, wait_confirm=True, confirm_timeout=0)
+
+    assert not result.ok
+    assert "never confirmed" in result.error
+    assert len(result.unconfirmed) == len(result.txids) == 3
+
+
+@pytest.mark.asyncio
+async def test_split_wait_confirm_succeeds_once_mined(fresh_store, fake_broadcast, monkeypatch):
+    w = await _make_wallet_with_single_utxo(100_000_000)
+
+    async def confirmed(self, txid, use_cache=True):
+        return SimpleNamespace(txid=txid, confirmations=3)
+
+    monkeypatch.setattr(Service, "get_transaction", confirmed)
+
+    result = await w.split(3, 10_000_000, fee=0, delay=0, wait_confirm=True, confirm_timeout=0)
+
+    assert result.ok, result.error
+    assert result.unconfirmed == []
+
+
+@pytest.mark.asyncio
+async def test_send_each_wait_confirm_reports_stragglers(fresh_store, fake_broadcast, monkeypatch):
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    await w.split(4, 10_000_000, fee=0, delay=0)
+    dest_addr = await _make_dest_address()
+
+    seen: list[str] = []
+
+    async def first_one_only(self, txid, use_cache=True):
+        seen.append(txid)
+        # only the earliest broadcast ever makes it into a block
+        return SimpleNamespace(txid=txid, confirmations=1 if txid == seen[0] else 0)
+
+    monkeypatch.setattr(Service, "get_transaction", first_one_only)
+
+    result = await w.send_each(dest_addr, 10_000_000, fee=0, delay=0,
+                               wait_confirm=True, confirm_timeout=0)
+
+    assert not result.ok
+    assert "never confirmed" in result.error
+    assert len(result.unconfirmed) == 3
+
+
+@pytest.mark.asyncio
+async def test_wait_for_confirmations_bypasses_the_cache(fresh_store):
+    """A transaction cached while unconfirmed would report zero forever."""
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    calls: list[bool] = []
+
+    async def record(self, txid, use_cache=True):
+        calls.append(use_cache)
+        return SimpleNamespace(txid=txid, confirmations=1)
+
+    with patch.object(Service, "get_transaction", record):
+        pending = await w._tx_mgr.wait_for_confirmations(["aa" * 32], timeout=0)
+
+    assert pending == []
+    assert calls == [False], "confirmation checks must not be served from cache"

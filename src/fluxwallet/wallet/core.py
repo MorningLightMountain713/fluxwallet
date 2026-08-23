@@ -2108,10 +2108,13 @@ class Wallet:
         account_id: int | None = None,
         network: str | None = None,
         on_broadcast: Callable[[int, str], None] | None = None,
+        wait_confirm: bool = False,
+        confirm_timeout: float = 1800.0,
     ) -> BatchSendResult:
         """Spend each UTXO worth exactly `amount` to `to_address`, one per transaction."""
         return await self._tx_mgr.send_each(
             to_address, amount, count, fee, delay, retries, account_id, network, on_broadcast,
+            wait_confirm, confirm_timeout,
         )
 
     async def split(
@@ -2124,10 +2127,13 @@ class Wallet:
         account_id: int | None = None,
         network: str | None = None,
         on_broadcast: Callable[[int, str], None] | None = None,
+        wait_confirm: bool = False,
+        confirm_timeout: float = 1800.0,
     ) -> SplitResult:
         """Split funds into `count` UTXOs of `amount` satoshi, one payment output per tx."""
         return await self._tx_mgr.split(
             count, amount, fee, delay, retries, account_id, network, on_broadcast,
+            wait_confirm, confirm_timeout,
         )
 
     def wif(self, is_private: bool = False, account_id: int = 0) -> str | None:

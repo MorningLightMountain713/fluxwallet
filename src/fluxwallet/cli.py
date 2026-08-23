@@ -1530,6 +1530,13 @@ async def tx_split(
         typer.Option("--delay", help="Seconds between broadcasts; lets each parent propagate"),
     ] = 2.0,
     retries: Annotated[int, typer.Option("--retries", help="Retries per transaction on failure")] = 3,
+    wait_confirm: Annotated[
+        bool,
+        typer.Option("--wait-confirm", help="Poll until every transaction confirms, and fail if any does not"),
+    ] = False,
+    confirm_timeout: Annotated[
+        float, typer.Option("--confirm-timeout", help="Seconds to wait for confirmations")
+    ] = 1800.0,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
 ) -> None:
     """Split funds into evenly sized UTXOs, one payment output per transaction.
@@ -1562,10 +1569,15 @@ async def tx_split(
                 delay=delay,
                 retries=retries,
                 on_broadcast=_progress,
+                wait_confirm=wait_confirm,
+                confirm_timeout=confirm_timeout,
             )
         txids = result.txids
 
-        output.data({"txids": txids, "created": len(txids), "requested": count, "error": result.error})
+        output.data({
+            "txids": txids, "created": len(txids), "requested": count,
+            "unconfirmed": result.unconfirmed, "error": result.error,
+        })
         if result.error:
             console.print(
                 Panel(
@@ -1592,6 +1604,13 @@ async def tx_send_each(
     fee: Annotated[int, typer.Option("--fee", help="Fee per transaction in satoshis")] = 0,
     delay: Annotated[float, typer.Option("--delay", help="Seconds between broadcasts")] = 2.0,
     retries: Annotated[int, typer.Option("--retries", help="Retries per transaction on failure")] = 3,
+    wait_confirm: Annotated[
+        bool,
+        typer.Option("--wait-confirm", help="Poll until every transaction confirms, and fail if any does not"),
+    ] = False,
+    confirm_timeout: Annotated[
+        float, typer.Option("--confirm-timeout", help="Seconds to wait for confirmations")
+    ] = 1800.0,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
 ) -> None:
     """Send each equally sized UTXO to an address, one transaction per UTXO.
@@ -1620,12 +1639,14 @@ async def tx_send_each(
             result = await w.send_each(
                 address, amount_sat, count=count, fee=fee, delay=delay,
                 retries=retries, on_broadcast=_progress,
+                wait_confirm=wait_confirm, confirm_timeout=confirm_timeout,
             )
 
         output.data({
             "txids": result.txids,
             "sent": len(result.txids),
             "planned": planned,
+            "unconfirmed": result.unconfirmed,
             "error": result.error,
         })
         if result.error:

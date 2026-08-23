@@ -451,18 +451,20 @@ class Service(metaclass=SingletonNetwork):
             return []
         return await self._execute(lambda p: p.getutxos_multi(addresslist, limit))
 
-    async def get_transaction(self, txid: str) -> FluxTransaction:
+    async def get_transaction(self, txid: str, use_cache: bool = True) -> FluxTransaction:
         """Get a transaction by its transaction hash. Convert to fluxwallet Transaction object.
 
         :param txid: Transaction identification hash
         :type txid: str
+        :param use_cache: Consult the local cache first. Pass False for anything that
+            reads mutable state — confirmations, or an output's spent status — since a
+            transaction cached while unconfirmed keeps reporting what was true then.
         :return Transaction: A single transaction object
         """
         tx: FluxTransaction | None = None
         self.results_cache_n = 0
 
-
-        if self.min_providers <= 1:
+        if use_cache and self.min_providers <= 1:
             cache_result = await self._cache.get_transaction(bytes.fromhex(txid))
             if isinstance(cache_result, FluxTransaction):
                 tx = cache_result

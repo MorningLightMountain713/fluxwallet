@@ -1061,6 +1061,69 @@ class WalletTransactionManager:
             offline=offline,
         )
 
+    async def _confirmed_split(
+        self, txids: list[str], wait_confirm: bool, timeout: float, network: str | None
+    ) -> SplitResult:
+        if not wait_confirm or not txids:
+            return SplitResult(txids)
+        pending = await self.wait_for_confirmations(txids, timeout=timeout, network=network)
+        if pending:
+            return SplitResult(txids, f"{len(pending)} of {len(txids)} never confirmed", pending)
+        return SplitResult(txids)
+
+    async def _confirmed_batch(
+        self, txids: list[str], wait_confirm: bool, timeout: float, network: str | None
+    ) -> BatchSendResult:
+        if not wait_confirm or not txids:
+            return BatchSendResult(txids, len(txids))
+        pending = await self.wait_for_confirmations(txids, timeout=timeout, network=network)
+        if pending:
+            return BatchSendResult(
+                txids, len(txids), f"{len(pending)} of {len(txids)} never confirmed", pending
+            )
+        return BatchSendResult(txids, len(txids))
+
+    async def wait_for_confirmations(
+        self,
+        txids: list[str],
+        timeout: float = 1800.0,
+        poll_interval: float = 30.0,
+        network: str | None = None,
+    ) -> list[str]:
+        """Block until every txid has a confirmation. Returns those that never got one.
+
+        Broadcast acceptance is not delivery. A transaction can sit in a mempool and
+        then vanish — Flux expires transactions by height, and a node can simply drop
+        one — so a batch that reports success at broadcast can be most of the way
+        wrong. The cache is bypassed deliberately: a transaction cached while
+        unconfirmed keeps reporting zero confirmations.
+        """
+        srv = Service(
+            network=network or self._wallet.network.name,
+            providers=self._wallet.providers,
+            cache_uri=self._wallet.db_cache_uri,
+        )
+        pending = list(txids)
+        deadline = timeout
+
+        while pending:
+            still_pending = []
+            for txid in pending:
+                try:
+                    tx = await srv.get_transaction(txid, use_cache=False)
+                except (ServiceError, WalletError):
+                    still_pending.append(txid)
+                    continue
+                if not tx or not tx.confirmations:
+                    still_pending.append(txid)
+            pending = still_pending
+            if not pending or deadline <= 0:
+                break
+            await asyncio.sleep(min(poll_interval, deadline))
+            deadline -= poll_interval
+
+        return pending
+
     async def send_each(
         self,
         to_address: str,
@@ -1072,6 +1135,8 @@ class WalletTransactionManager:
         account_id: int | None = None,
         network: str | None = None,
         on_broadcast: Callable[[int, str], None] | None = None,
+        wait_confirm: bool = False,
+        confirm_timeout: float = 1800.0,
     ) -> BatchSendResult:
         """Spend every UTXO worth exactly `amount` to `to_address`, one per transaction.
 
@@ -1090,9 +1155,9 @@ class WalletTransactionManager:
             matching = [u for u in utxos if not u.spent and u.value == amount + fee]
             if not matching:
                 if count is not None and len(txids) < count:
-                    return BatchSendResult(
-                        txids, len(txids), f"ran out of {amount + fee} satoshi UTXOs after {len(txids)}"
-                    )
+                    result = await self._confirmed_batch(txids, wait_confirm, confirm_timeout, network)
+                    result.error = result.error or f"ran out of {amount + fee} satoshi UTXOs after {len(txids)}"
+                    return result
                 break
 
             source = matching[0]
@@ -1127,7 +1192,7 @@ class WalletTransactionManager:
             if delay:
                 await asyncio.sleep(delay)
 
-        return BatchSendResult(txids, len(txids))
+        return await self._confirmed_batch(txids, wait_confirm, confirm_timeout, network)
 
     async def split(
         self,
@@ -1139,6 +1204,8 @@ class WalletTransactionManager:
         account_id: int | None = None,
         network: str | None = None,
         on_broadcast: Callable[[int, str], None] | None = None,
+        wait_confirm: bool = False,
+        confirm_timeout: float = 1800.0,
     ) -> SplitResult:
         """Split the balance until `count` UTXOs of `amount` satoshi are held.
 
@@ -1166,11 +1233,13 @@ class WalletTransactionManager:
             # transactions to send. A balance of exactly count * amount needs one
             # fewer transaction, because the final change is already the right size.
             if len([u for u in utxos if not u.spent and u.value == amount]) >= count:
-                return SplitResult(txids)
+                return await self._confirmed_split(txids, wait_confirm, confirm_timeout, network)
 
             spendable = [u for u in utxos if not u.spent and u.value > amount]
             if not spendable:
-                return SplitResult(txids, f"no UTXO larger than {amount} satoshi remains")
+                result = await self._confirmed_split(txids, wait_confirm, confirm_timeout, network)
+                result.error = result.error or f"no UTXO larger than {amount} satoshi remains"
+                return result
 
             source = max(spendable, key=lambda u: u.value)
             key = await self._wallet.new_key()
