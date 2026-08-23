@@ -35,6 +35,16 @@ def _isolate_keyring(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_mnemonic_dir(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    """Keep generated mnemonics out of the working directory.
+
+    `wallet create` writes a plaintext seed via cli._save_mnemonic; without this
+    every CLI test that creates a wallet drops one into the repo root.
+    """
+    monkeypatch.setattr("fluxwallet.cli._mnemonic_dir", lambda: tmp_path / "mnemonics")
+
+
+@pytest.fixture(autouse=True)
 def _restore_stdin(monkeypatch: pytest.MonkeyPatch):
     """Ensure sys.stdin.isatty() returns True during tests."""
     monkeypatch.setattr("sys.stdin", sys.__stdin__)

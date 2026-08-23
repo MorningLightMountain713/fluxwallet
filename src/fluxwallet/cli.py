@@ -29,7 +29,7 @@ from rich.prompt import Confirm
 from rich.table import Table
 from typer import rich_utils
 
-from fluxwallet.config import DEFAULT_WALLET_FILE
+from fluxwallet.config import DEFAULT_WALLET_FILE, FW_DATA_DIR
 from fluxwallet.encoding import bech32_decode
 from fluxwallet.keys import BKeyError, HDKey, derive_identity_key, sign_message, verify_message
 from fluxwallet.migrate import migrate_sqlite_to_store
@@ -172,9 +172,20 @@ def _handle_error(e: Exception) -> None:
     raise typer.Exit(1)
 
 
+def _mnemonic_dir() -> Path:
+    """Where plaintext mnemonic backups are written. Indirected so tests can redirect it."""
+    return Path(FW_DATA_DIR) / "mnemonics"
+
+
 def _save_mnemonic(name: str, mnemonic: str) -> Path:
-    """Write mnemonic to a file with restricted permissions."""
-    path = Path(f"{name}-mnemonic.txt")
+    """Write mnemonic to a file with restricted permissions.
+
+    Kept out of the working directory: a seed dropped into whatever directory the
+    user happened to run from is one `git add` away from being published.
+    """
+    directory = _mnemonic_dir()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = directory / f"{name}-mnemonic.txt"
     path.write_text(mnemonic + "\n")
     path.chmod(0o600)
     return path
@@ -1148,11 +1159,22 @@ async def tx_info(
             "fee": tx.fee,
             "size": tx.size,
             "inputs": [
-                {"address": i.address, "value": i.value, "prev_txid": i.prev_txid.hex() if isinstance(i.prev_txid, bytes) else str(i.prev_txid), "output_n": i.output_n}
+                {
+                    "address": i.address,
+                    "value": i.value,
+                    "prev_txid": i.prev_txid.hex() if isinstance(i.prev_txid, bytes) else str(i.prev_txid),
+                    "output_n": i.output_n,
+                }
                 for i in tx.inputs
             ],
             "outputs": [
-                {"address": o.address, "value": o.value, "output_n": o.output_n, "spent": o.spent, "script_type": o.script_type}
+                {
+                    "address": o.address,
+                    "value": o.value,
+                    "output_n": o.output_n,
+                    "spent": o.spent,
+                    "script_type": o.script_type,
+                }
                 for o in tx.outputs
             ],
         }

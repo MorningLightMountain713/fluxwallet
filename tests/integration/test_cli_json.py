@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from unittest.mock import AsyncMock, patch
 
 from typer.testing import CliRunner
@@ -122,10 +121,15 @@ def test_wallet_create_writes_mnemonic_file(fresh_store, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     data = _json(["wallet", "create", "test1", "--show-mnemonic"])
     mnemonic = data["data"]["mnemonic"]
-    mnemonic_file = tmp_path / "test1-mnemonic.txt"
+
+    mnemonic_dir = tmp_path / "mnemonics"
+    mnemonic_file = mnemonic_dir / "test1-mnemonic.txt"
     assert mnemonic_file.exists()
     assert mnemonic_file.read_text().strip() == mnemonic
     assert oct(mnemonic_file.stat().st_mode & 0o777) == "0o600"
+    assert oct(mnemonic_dir.stat().st_mode & 0o777) == "0o700"
+    # The seed must never land in whatever directory the user ran from.
+    assert not (tmp_path / "test1-mnemonic.txt").exists()
 
 
 def test_wallet_list_empty_json(fresh_store):
@@ -400,7 +404,7 @@ def test_wallet_lifecycle_json(fresh_store, tmp_path, monkeypatch):
     create = _json(["wallet", "create", "lifecycle", "--show-mnemonic"])
     assert create["ok"] is True
     assert len(create["data"]["mnemonic"].split()) == 24
-    address = create["data"]["address"]
+    assert create["data"]["address"].startswith("t1")
 
     # Info
     with patch.object(Wallet, "utxos_update", new_callable=AsyncMock):
