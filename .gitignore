@@ -76,3 +76,11 @@ venv/
 dev/
 .claude/
 memory/
+# Wallet seeds. Never committed — reshapepay's is the only copy of a live wallet's
+# recovery phrase, and these files sat untracked-but-not-ignored in the repo root
+# where a single `git add -A` would have published them.
+seeds/
+
+# Operational records from batch collateral runs: public txids, but repo clutter.
+*-collaterals*.txt
+flux40k-return-txids.txt
