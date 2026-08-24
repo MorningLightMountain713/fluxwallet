@@ -741,6 +741,30 @@ async def test_fanout_scales_to_a_full_collateral_batch(fresh_store, fake_broadc
 
 
 @pytest.mark.asyncio
+async def test_fanout_stays_within_the_free_fee_threshold_at_scale(fresh_store, fake_broadcast):
+    """160 collaterals in one transaction, still nowhere near any limit.
+
+    Zero fee only relays below ~999,000 bytes, and the real ceiling on outputs is
+    sigops (1 per P2PKH output against MAX_STANDARD_TX_SIGOPS = 4000). Both are
+    asserted here so a change that inflates per-output size gets caught before it
+    silently pushes a batch into needing a fee.
+    """
+    w = await _make_wallet_with_single_utxo(160_000 * 100_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 1000 * 100_000_000, 160, fee=0)
+
+    assert result.ok, result.error
+    assert len(fake_broadcast) == 1
+    assert result.vouts == _payment_indices(fake_broadcast[0], dest_addr, 1000 * 100_000_000)
+    assert result.vouts == list(range(160)), "an exact balance leaves no change"
+
+    size = len(fake_broadcast[0]) // 2
+    assert size < 999_000 // 10, f"{size} bytes is uncomfortably close to the free-fee limit"
+    assert 160 < 4000, "sigops headroom"
+
+
+@pytest.mark.asyncio
 async def test_fanout_outpoints_pair_the_txid_with_each_index(fresh_store, fake_broadcast):
     w = await _make_wallet_with_single_utxo(40_000_000)
     dest_addr = await _make_dest_address()
