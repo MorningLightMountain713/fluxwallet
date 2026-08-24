@@ -55,7 +55,7 @@ if TYPE_CHECKING:
         Output,
         TransactionMixin,
     )
-    from fluxwallet.wallet.models import BatchSendResult, SplitResult, Utxo
+    from fluxwallet.wallet.models import BatchSendResult, FanoutResult, SplitResult, Utxo
     from fluxwallet.wallet.wallet_transaction import WalletTransaction
     from fluxwallet.wallet_store import StoredTxOutput
 
@@ -2115,6 +2115,22 @@ class Wallet:
         return await self._tx_mgr.send_each(
             to_address, amount, count, fee, delay, retries, account_id, network, on_broadcast,
             wait_confirm, confirm_timeout,
+        )
+
+    async def fanout(
+        self,
+        to_address: str,
+        amount: int,
+        count: int,
+        fee: int = 0,
+        account_id: int | None = None,
+        network: str | None = None,
+        wait_confirm: bool = False,
+        confirm_timeout: float = 1800.0,
+    ) -> FanoutResult:
+        """Pay `count` outputs of `amount` satoshi to `to_address` in one transaction."""
+        return await self._tx_mgr.fanout(
+            to_address, amount, count, fee, account_id, network, wait_confirm, confirm_timeout,
         )
 
     async def split(

@@ -39,7 +39,7 @@ from fluxwallet.transactions import (
 from fluxwallet.values import Value, value_to_satoshi
 from fluxwallet.wallet.errors import WalletError
 from fluxwallet.wallet.key_manager import _KeyType
-from fluxwallet.wallet.models import BatchSendResult, SplitResult
+from fluxwallet.wallet.models import BatchSendResult, FanoutResult, SplitResult
 from fluxwallet.wallet.store_access import _get_store, _save_store
 from fluxwallet.wallet.wallet_key import WalletKey
 from fluxwallet.wallet.wallet_transaction import WalletTransaction
@@ -1193,6 +1193,120 @@ class WalletTransactionManager:
                 await asyncio.sleep(delay)
 
         return await self._confirmed_batch(txids, wait_confirm, confirm_timeout, network)
+
+    async def _verify_mined_vouts(
+        self,
+        txid: str,
+        to_address: str,
+        amount: int,
+        expected: list[int],
+        network: str | None,
+    ) -> str | None:
+        """Re-derive the payment indices from the mined transaction.
+
+        The signed transaction records what was intended; only the mined one records
+        what exists. A collateral is identified by its outpoint, and a wrong index is
+        accepted by fluxd at load without complaint — the node simply never starts —
+        so the mapping is checked against the chain rather than trusted.
+
+        An output that is already spent is not a collateral, so spent status is part
+        of the match. The cache is bypassed because both it and spent status are
+        mutable after the transaction is first seen.
+        """
+        srv = Service(
+            network=network or self._wallet.network.name,
+            providers=self._wallet.providers,
+            cache_uri=self._wallet.db_cache_uri,
+        )
+        try:
+            tx = await srv.get_transaction(txid, use_cache=False)
+        except (ServiceError, WalletError) as e:
+            return f"could not read {txid} back from the chain to verify outputs: {e}"
+        if not tx:
+            return f"could not read {txid} back from the chain to verify outputs"
+
+        mined = sorted(
+            o.output_n
+            for o in tx.outputs
+            if o.address == to_address and o.value == amount and not o.spent
+        )
+        if mined != expected:
+            return (
+                f"on-chain outputs {mined} do not match the broadcast outputs {expected}"
+            )
+        return None
+
+    async def fanout(
+        self,
+        to_address: str,
+        amount: int,
+        count: int,
+        fee: int = 0,
+        account_id: int | None = None,
+        network: str | None = None,
+        wait_confirm: bool = False,
+        confirm_timeout: float = 1800.0,
+    ) -> FanoutResult:
+        """Pay `count` outputs of `amount` satoshi to `to_address` in one transaction.
+
+        The whole batch rides on one input under one expiry deadline, so a run that
+        fails to confirm leaves that input unspent and can simply be rebuilt. Chained
+        per-output transactions cannot be: their parents are already spent, so an
+        expired child can never be rebroadcast and its funds move nowhere.
+
+        The payment indices are read back from the signed transaction because outputs
+        are shuffled before signing. Change, if any, is excluded by matching both the
+        destination and the exact value.
+        """
+        if count < 1:
+            raise WalletError(f"fanout needs a positive count, got {count}")
+
+        try:
+            wt = await self.send(
+                [(to_address, amount)] * count,
+                fee=fee,
+                offline=False,
+                account_id=account_id,
+                network=network,
+                expiry_height=NO_EXPIRY,
+            )
+        except (ServiceError, WalletError) as e:
+            return FanoutResult(error=str(e))
+
+        if not wt.pushed:
+            return FanoutResult(
+                txid=wt.tx.txid, error=wt.error or "transaction was not broadcast"
+            )
+
+        vouts = sorted(
+            o.output_n
+            for o in wt.tx.outputs
+            if o.address == to_address and o.value == amount
+        )
+        if len(vouts) != count:
+            return FanoutResult(
+                txid=wt.tx.txid,
+                vouts=vouts,
+                error=(
+                    f"expected {count} outputs of {amount} satoshi to {to_address}, "
+                    f"found {len(vouts)}"
+                ),
+            )
+
+        result = FanoutResult(txid=wt.tx.txid, vouts=vouts)
+        if wait_confirm:
+            pending = await self.wait_for_confirmations(
+                [wt.tx.txid], timeout=confirm_timeout, network=network
+            )
+            if pending:
+                result.unconfirmed = pending
+                result.error = "transaction never confirmed"
+                return result
+            result.error = await self._verify_mined_vouts(
+                wt.tx.txid, to_address, amount, vouts, network
+            )
+            result.verified = result.error is None
+        return result
 
     async def split(
         self,

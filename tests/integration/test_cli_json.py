@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from typer.testing import CliRunner
@@ -337,6 +338,69 @@ def test_tx_send_insufficient_json(fresh_store):
     data = _json(["tx", "send", "test1", dest, "99999", "--fee", "10000"])
     assert data["ok"] is False
     assert "error" in data
+
+
+def test_tx_fanout_json(fresh_store):
+    """The outpoints are the deliverable, so they must survive into --json output."""
+    w = asyncio.run(_create_wallet_with_utxos("test1"))
+    dest = asyncio.run(w.new_key()).address
+
+    with patch(
+        "fluxwallet.services.core.Service.sendrawtransaction",
+        new=AsyncMock(return_value=SimpleNamespace(txid="cc" * 32)),
+    ):
+        data = _json(["tx", "fanout", "test1", dest, "-n", "4", "--size", "0.25", "--fee", "0", "-y"])
+
+    assert data["ok"] is True, data
+    d = data["data"]
+    assert len(d["vouts"]) == 4
+    assert d["created"] == 4
+    assert d["requested"] == 4
+    assert d["verified"] is False, "nothing was read back without --wait-confirm"
+    assert d["outpoints"] == [f"{d['txid']} {n}" for n in d["vouts"]]
+    assert d["error"] is None
+
+
+def test_tx_fanout_failure_envelope_still_carries_the_txid(fresh_store):
+    """A broadcast that cannot be verified is exactly when a human must go and look."""
+    w = asyncio.run(_create_wallet_with_utxos("test1"))
+    dest = asyncio.run(w.new_key()).address
+
+    async def never_confirms(self, txid, use_cache=True):
+        return SimpleNamespace(txid=txid, confirmations=0)
+
+    with (
+        patch(
+            "fluxwallet.services.core.Service.sendrawtransaction",
+            new=AsyncMock(return_value=SimpleNamespace(txid="cc" * 32)),
+        ),
+        patch("fluxwallet.services.core.Service.get_transaction", never_confirms),
+    ):
+        data = _json([
+            "tx", "fanout", "test1", dest, "-n", "4", "--size", "0.25",
+            "--fee", "0", "--wait-confirm", "--confirm-timeout", "0", "-y",
+        ])
+
+    assert data["ok"] is False
+    assert "never confirmed" in data["error"]
+    assert data["txid"]
+    assert data["verified"] is False
+
+
+def test_tx_fanout_insufficient_json(fresh_store):
+    w = asyncio.run(_create_wallet_with_utxos("test1"))
+    dest = asyncio.run(w.new_key()).address
+    data = _json(["tx", "fanout", "test1", dest, "-n", "4", "--size", "9999", "--fee", "0", "-y"])
+    assert data["ok"] is False
+    assert "error" in data
+
+
+def test_tx_fanout_rejects_shielded_destination_json(fresh_store):
+    """The shielded path is a different transaction entirely; fail rather than guess."""
+    asyncio.run(_create_wallet_with_utxos("test1"))
+    data = _json(["tx", "fanout", "test1", "za1abc", "-n", "4", "--size", "0.25", "-y"])
+    assert data["ok"] is False
+    assert "shielded" in data["error"]
 
 
 def test_tx_decode_json(fresh_store):

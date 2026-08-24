@@ -1675,6 +1675,104 @@ async def tx_send_each(
         _handle_error(e)
 
 
+@tx_app.command("fanout")
+@async_command
+async def tx_fanout(
+    wallet: Annotated[str, typer.Argument(help="Wallet name")],
+    address: Annotated[str, typer.Argument(help="Destination address")],
+    count: Annotated[int, typer.Option("--count", "-n", help="Number of outputs to create")],
+    size: Annotated[str, typer.Option("--size", help="Value of each output in FLUX (or satoshis with --sat)")],
+    sat: Annotated[bool, typer.Option("--sat", help="--size is in satoshis")] = False,
+    fee: Annotated[int, typer.Option("--fee", help="Fee in satoshis")] = 0,
+    wait_confirm: Annotated[
+        bool,
+        typer.Option("--wait-confirm", help="Poll until the transaction confirms, and fail if it does not"),
+    ] = False,
+    confirm_timeout: Annotated[
+        float, typer.Option("--confirm-timeout", help="Seconds to wait for confirmation")
+    ] = 1800.0,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
+) -> None:
+    """Pay many equal outputs to one address in a single transaction.
+
+    Unlike send-each, every payment rides on one input under one expiry deadline, so
+    a run that does not confirm leaves the input unspent and can be rebuilt as-is.
+    The batch is atomic: all the outputs exist or none do.
+
+    Reports the real vout index of every payment, because outputs are shuffled before
+    signing and a collateral is identified by its outpoint. Always broadcasts.
+    """
+    if address.startswith("za1"):
+        _handle_error(ValueError("fanout does not support shielded addresses; use tx send"))
+    try:
+        amount_sat = int(size) if sat else value_to_satoshi(size)
+        w = await Wallet.open(wallet)
+
+        amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
+        total_str = Value.from_satoshi(amount_sat * count, network="flux").format_unit()
+        if not yes:
+            _confirm(
+                f"Send {count} outputs of {amt_str} to {address} in ONE transaction "
+                f"({total_str} total, broadcast immediately)?"
+            )
+
+        with console.status(f"Building one transaction with {count} outputs..."):
+            result = await w.fanout(
+                address,
+                amount_sat,
+                count,
+                fee=fee,
+                wait_confirm=wait_confirm,
+                confirm_timeout=confirm_timeout,
+            )
+
+        payload: dict[str, object] = {
+            "txid": result.txid,
+            "vouts": result.vouts,
+            "outpoints": [f"{t} {n}" for t, n in result.outpoints],
+            "created": len(result.vouts),
+            "requested": count,
+            "verified": result.verified,
+            "unconfirmed": result.unconfirmed,
+        }
+        # A fanout is atomic, so there is no partial success to report: a failure is a
+        # failure even when a txid exists, and the envelope has to say so. The txid
+        # still travels with it, because a broadcast that cannot be verified is the
+        # one case where a human most needs to go and look.
+        if result.error:
+            console.print(
+                Panel(
+                    f"[bold]Txid:[/bold] {result.txid or 'not broadcast'}\n"
+                    f"[bold]Outputs:[/bold] {len(result.vouts)} of {count}\n"
+                    f"[bold red]Failed:[/bold red] {result.error}",
+                    title="Fanout Failed",
+                    border_style="red",
+                )
+            )
+            output.error(result.error, payload)
+            raise typer.Exit(1)
+        output.data({**payload, "error": None})
+
+        for txid, n in result.outpoints:
+            console.print(f"  {txid} {n}")
+        checked = (
+            "[bold]Indices:[/bold] verified against the mined transaction"
+            if result.verified
+            else "[bold yellow]Indices:[/bold yellow] from the signed transaction only — "
+            "re-check against the explorer before using them"
+        )
+        console.print(
+            Panel(
+                f"[bold]Txid:[/bold] {result.txid}\n"
+                f"[bold]Created:[/bold] {len(result.vouts)} outputs of {amt_str}\n"
+                f"{checked}",
+                title="Fanout Complete",
+            )
+        )
+    except (WalletError, ServiceError, ValueError) as e:
+        _handle_error(e)
+
+
 @tx_app.command("sweep")
 @async_command
 async def tx_sweep(

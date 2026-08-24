@@ -51,3 +51,29 @@ class SplitResult:
     @property
     def ok(self) -> bool:
         return self.error is None
+
+
+@dataclass
+class FanoutResult:
+    """Outcome of paying many equal outputs from a single transaction.
+
+    Carries the real vout indices of the payment outputs. Outputs are shuffled
+    before signing, so nothing downstream may assume they run 0..count-1 — and a
+    collateral is identified by its outpoint, so a wrong index is a dead node.
+    """
+
+    txid: str = ""
+    vouts: list[int] = field(default_factory=list)
+    error: str | None = None
+    unconfirmed: list[str] = field(default_factory=list)
+    verified: bool = False
+    """Whether `vouts` was confirmed against the mined transaction, not just the signed one."""
+
+    @property
+    def ok(self) -> bool:
+        return self.error is None
+
+    @property
+    def outpoints(self) -> list[tuple[str, int]]:
+        """The payment outputs as (txid, index) pairs, as a node config needs them."""
+        return [(self.txid, n) for n in self.vouts]

@@ -8,6 +8,7 @@ import pytest
 
 from fluxwallet.encoding import double_sha256
 from fluxwallet.services.core import Service, ServiceError
+from fluxwallet.transactions import FluxTransaction, TransactionMixin
 from fluxwallet.wallet import Wallet, WalletError
 from fluxwallet.wallet import transaction_manager as tm
 from fluxwallet.wallet.store_access import _get_store
@@ -620,3 +621,319 @@ async def test_wait_for_confirmations_bypasses_the_cache(fresh_store):
 
     assert pending == []
     assert calls == [False], "confirmation checks must not be served from cache"
+
+
+def _payment_indices(rawtx: str, dest_addr: str, amount: int) -> list[int]:
+    """Indices in the broadcast transaction that really pay `amount` to `dest_addr`."""
+    parsed = FluxTransaction.parse_hex(rawtx, network="flux")
+    return sorted(
+        n for n, o in enumerate(parsed.outputs) if o.address == dest_addr and o.value == amount
+    )
+
+
+@pytest.mark.asyncio
+async def test_fanout_pays_every_output_from_one_transaction(fresh_store, fake_broadcast):
+    """The point of a fanout: one input, one deadline, one broadcast."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0)
+
+    assert result.ok, result.error
+    assert len(fake_broadcast) == 1, "a fanout must not chain transactions"
+    assert len(result.vouts) == 4
+    assert result.txid
+
+
+@pytest.mark.asyncio
+async def test_fanout_reported_vouts_match_the_broadcast_transaction(fresh_store, fake_broadcast):
+    """A collateral is identified by its outpoint, so a wrong index is a dead node."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0)
+
+    assert result.ok, result.error
+    assert result.vouts == _payment_indices(fake_broadcast[0], dest_addr, 10_000_000)
+
+
+@pytest.mark.asyncio
+async def test_fanout_reports_real_indices_when_outputs_are_shuffled(
+    fresh_store, fake_broadcast, monkeypatch
+):
+    """Outputs are shuffled before signing, so 0..count-1 is never a safe assumption.
+
+    Reversing puts the change output first, which is exactly the case that would
+    make a naive implementation report change as a collateral and lose a payment.
+    """
+
+    def reverse_outputs(self) -> None:
+        self.outputs.reverse()
+        for idx, o in enumerate(self.outputs):
+            o.output_n = idx
+
+    monkeypatch.setattr(TransactionMixin, "shuffle_outputs", reverse_outputs)
+
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0)
+
+    assert result.ok, result.error
+    assert result.vouts == _payment_indices(fake_broadcast[0], dest_addr, 10_000_000)
+    assert len(result.vouts) == 4
+
+
+@pytest.mark.asyncio
+async def test_fanout_excludes_the_change_output(fresh_store, fake_broadcast):
+    w = await _make_wallet_with_single_utxo(100_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0)
+
+    assert result.ok, result.error
+    parsed = FluxTransaction.parse_hex(fake_broadcast[0], network="flux")
+    assert len(parsed.outputs) == 5, "expected four payments plus change"
+    assert len(result.vouts) == 4
+    change = [n for n in range(len(parsed.outputs)) if n not in result.vouts]
+    assert len(change) == 1
+    assert parsed.outputs[change[0]].address != dest_addr
+
+
+@pytest.mark.asyncio
+async def test_fanout_leaves_no_change_when_the_balance_is_exact(fresh_store, fake_broadcast):
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0)
+
+    assert result.ok, result.error
+    parsed = FluxTransaction.parse_hex(fake_broadcast[0], network="flux")
+    assert len(parsed.outputs) == 4
+    assert result.vouts == [0, 1, 2, 3]
+    assert not [u for u in await w.utxos() if not u.spent]
+
+
+@pytest.mark.asyncio
+async def test_fanout_disables_expiry(fresh_store, fake_broadcast):
+    """One transaction still carries a deadline; it must not be the 21-block default."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    await w.fanout(dest_addr, 10_000_000, 4, fee=0)
+
+    parsed = FluxTransaction.parse_hex(fake_broadcast[0], network="flux")
+    assert parsed.expiry_height == tm.NO_EXPIRY
+
+
+@pytest.mark.asyncio
+async def test_fanout_scales_to_a_full_collateral_batch(fresh_store, fake_broadcast):
+    """40 x 1000 FLUX is the real job: one transaction, well inside every limit."""
+    w = await _make_wallet_with_single_utxo(40_000 * 100_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 1000 * 100_000_000, 40, fee=0)
+
+    assert result.ok, result.error
+    assert len(fake_broadcast) == 1
+    assert len(result.vouts) == 40
+    assert result.vouts == _payment_indices(fake_broadcast[0], dest_addr, 1000 * 100_000_000)
+
+
+@pytest.mark.asyncio
+async def test_fanout_outpoints_pair_the_txid_with_each_index(fresh_store, fake_broadcast):
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0)
+
+    assert result.outpoints == [(result.txid, n) for n in result.vouts]
+    assert all(txid == result.txid for txid, _ in result.outpoints)
+
+
+@pytest.mark.asyncio
+async def test_fanout_wait_confirm_reports_a_transaction_that_never_confirms(
+    fresh_store, fake_broadcast, monkeypatch
+):
+    """Broadcast acceptance is not delivery."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    async def never_confirms(self, txid, use_cache=True):
+        return SimpleNamespace(txid=txid, confirmations=0)
+
+    monkeypatch.setattr(Service, "get_transaction", never_confirms)
+
+    result = await w.fanout(
+        dest_addr, 10_000_000, 4, fee=0, wait_confirm=True, confirm_timeout=0
+    )
+
+    assert not result.ok
+    assert "never confirmed" in result.error
+    assert result.unconfirmed == [result.txid]
+
+
+def _mined_as(dest_addr, amount, count, *, spent_indices=(), shift=0):
+    """A stub mined transaction paying `count` outputs of `amount` to `dest_addr`."""
+
+    async def _get(self, txid, use_cache=True):
+        outputs = [
+            SimpleNamespace(
+                output_n=n + shift,
+                address=dest_addr,
+                value=amount,
+                spent=n in spent_indices,
+            )
+            for n in range(count)
+        ]
+        return SimpleNamespace(txid=txid, confirmations=2, outputs=outputs)
+
+    return _get
+
+
+@pytest.mark.asyncio
+async def test_fanout_wait_confirm_succeeds_once_mined(fresh_store, fake_broadcast, monkeypatch):
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    monkeypatch.setattr(Service, "get_transaction", _mined_as(dest_addr, 10_000_000, 4))
+
+    result = await w.fanout(
+        dest_addr, 10_000_000, 4, fee=0, wait_confirm=True, confirm_timeout=0
+    )
+
+    assert result.ok, result.error
+    assert result.unconfirmed == []
+    assert len(result.vouts) == 4
+    assert result.verified, "confirmation must also verify the indices on-chain"
+
+
+@pytest.mark.asyncio
+async def test_fanout_rejects_indices_that_disagree_with_the_chain(
+    fresh_store, fake_broadcast, monkeypatch
+):
+    """fluxd accepts a wrong collateral index at load and the node simply never starts.
+
+    The signed transaction says what was intended; only the mined one says what
+    exists, so a disagreement has to fail loudly rather than yield usable-looking
+    outpoints.
+    """
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    # the chain reports the same payments at different indices
+    monkeypatch.setattr(Service, "get_transaction", _mined_as(dest_addr, 10_000_000, 4, shift=2))
+
+    result = await w.fanout(
+        dest_addr, 10_000_000, 4, fee=0, wait_confirm=True, confirm_timeout=0
+    )
+
+    assert not result.ok
+    assert "do not match" in result.error
+    assert not result.verified
+
+
+@pytest.mark.asyncio
+async def test_fanout_does_not_count_an_already_spent_output(
+    fresh_store, fake_broadcast, monkeypatch
+):
+    """A spent output is not a collateral, however right its value and address look."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    monkeypatch.setattr(
+        Service, "get_transaction", _mined_as(dest_addr, 10_000_000, 4, spent_indices={1})
+    )
+
+    result = await w.fanout(
+        dest_addr, 10_000_000, 4, fee=0, wait_confirm=True, confirm_timeout=0
+    )
+
+    assert not result.ok
+    assert "do not match" in result.error
+    assert not result.verified
+
+
+@pytest.mark.asyncio
+async def test_fanout_reports_unverified_when_confirmation_was_not_requested(
+    fresh_store, fake_broadcast
+):
+    """Without --wait-confirm nothing has been read back, and the result must say so."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0)
+
+    assert result.ok, result.error
+    assert not result.verified
+
+
+@pytest.mark.asyncio
+async def test_fanout_reports_when_the_chain_cannot_be_read_back(
+    fresh_store, fake_broadcast, monkeypatch
+):
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    calls: list[bool] = []
+
+    async def flaky(self, txid, use_cache=True):
+        calls.append(use_cache)
+        if len(calls) == 1:  # the confirmation poll succeeds
+            return SimpleNamespace(txid=txid, confirmations=2, outputs=[])
+        raise ServiceError("explorer unreachable")
+
+    monkeypatch.setattr(Service, "get_transaction", flaky)
+
+    result = await w.fanout(
+        dest_addr, 10_000_000, 4, fee=0, wait_confirm=True, confirm_timeout=0
+    )
+
+    assert not result.ok
+    assert "could not read" in result.error
+    assert not result.verified
+    assert all(use_cache is False for use_cache in calls), "spent status is mutable"
+
+
+@pytest.mark.asyncio
+async def test_fanout_reports_insufficient_funds_rather_than_raising(fresh_store, fake_broadcast):
+    """Batch operations report failure so a caller can act on it, not raise."""
+    w = await _make_wallet_with_single_utxo(10_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0)
+
+    assert not result.ok
+    assert result.txid == ""
+    assert result.vouts == []
+    assert not fake_broadcast
+
+
+@pytest.mark.asyncio
+async def test_fanout_fails_loudly_when_a_broadcast_is_refused(
+    fresh_store, fake_broadcast, monkeypatch
+):
+    """A refused broadcast must never come back as a set of usable outpoints."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    async def refuse(self, rawtx, *a, **k):
+        raise ServiceError("no node accepted the transaction")
+
+    monkeypatch.setattr(Service, "sendrawtransaction", refuse)
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0)
+
+    assert not result.ok
+    assert result.vouts == []
+
+
+@pytest.mark.asyncio
+async def test_fanout_rejects_a_non_positive_count(fresh_store, fake_broadcast):
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    with pytest.raises(WalletError, match="positive count"):
+        await w.fanout(dest_addr, 10_000_000, 0, fee=0)
+
+    assert not fake_broadcast
