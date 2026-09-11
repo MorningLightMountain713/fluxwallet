@@ -1214,8 +1214,6 @@ class TransactionMixin:
 
         if self.witness_type != "legacy":
             raise TransactionError("Please specify a valid witness type: legacy")
-        if not self.txid:
-            self.txid = self.signature_hash()[::-1].hex()
 
     def __str__(self) -> str:
         return self.txid
@@ -1869,7 +1867,7 @@ class TransactionMixin:
 
         self.version = self.version_int.to_bytes(4, "big")
         self.sign(index_n=index_n, replace_signatures=True)
-        self.txid = self.signature_hash()[::-1].hex()
+        self.txid = ""
         self.size = len(self.raw())
         self.calc_weight_units()
         self.update_totals()
@@ -2608,6 +2606,25 @@ class FluxTransaction(TransactionMixin):
 
         self.sync_tx()
         return bytes(self.sapling_tx)
+
+    @property
+    def txid(self) -> str:
+        """The transaction id: the double-SHA256 of its own bytes, reversed.
+
+        Derived rather than remembered, so it is available as soon as the transaction is
+        signed instead of only once a node has echoed it back. An id set explicitly wins,
+        because a transaction parsed from raw bytes or returned by a broadcast carries the
+        id it was born with, which is not necessarily reproducible from this object.
+        """
+        if self._txid:
+            return self._txid
+        if not self.inputs:
+            return ""
+        return double_sha256(self.raw())[::-1].hex()
+
+    @txid.setter
+    def txid(self, value: str) -> None:
+        self._txid = value
 
     def sync_tx(self) -> None:
         if self.inputs or self.outputs:

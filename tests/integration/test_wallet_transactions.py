@@ -993,6 +993,63 @@ async def test_fanout_dry_run_never_waits_for_a_confirmation(fresh_store, fake_b
 
 
 @pytest.mark.asyncio
+async def test_dry_run_txid_is_the_hash_of_the_transaction_itself(fresh_store, fake_broadcast):
+    """A txid is derivable from the bytes, so a dry run must not need the network to learn it.
+
+    It used to: both places that computed one called signature_hash() with no input index,
+    which returns b"", so every local derivation silently produced "". Nothing noticed
+    because the broadcast response overwrote it a moment later.
+    """
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0, dry_run=True)
+
+    assert result.ok, result.error
+    expected = double_sha256(bytes.fromhex(result.rawtx))[::-1].hex()
+    assert result.txid == expected
+    assert len(result.txid) == 64
+
+
+@pytest.mark.asyncio
+async def test_dry_run_outpoints_identify_the_collaterals_they_name(fresh_store, fake_broadcast):
+    """An outpoint with a blank txid reads as " 0" and would be written to a collaterals file."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0, dry_run=True)
+
+    assert [n for _, n in result.outpoints] == result.vouts
+    assert all(len(txid) == 64 for txid, _ in result.outpoints)
+    assert len({txid for txid, _ in result.outpoints}) == 1
+
+
+def test_txid_tracks_the_bytes_rather_than_being_remembered():
+    """Change the transaction and the id must change with it, or it is describing nothing."""
+    tx = FluxTransaction(network="flux")
+    tx.add_input("aa" * 32, 0)
+    tx.add_output(1000, "t1P1ET2o1uvJaJrWayft5enbup12hCfY1aE")
+    before = tx.txid
+
+    tx.add_output(2000, "t1P1ET2o1uvJaJrWayft5enbup12hCfY1aE")
+
+    assert len(before) == 64
+    assert tx.txid != before
+    assert tx.txid == double_sha256(tx.raw())[::-1].hex()
+
+
+def test_an_explicitly_set_txid_wins_over_the_derived_one():
+    """A parsed or broadcast transaction carries the id it was born with."""
+    tx = FluxTransaction(network="flux")
+    tx.add_input("aa" * 32, 0)
+    tx.add_output(1000, "t1P1ET2o1uvJaJrWayft5enbup12hCfY1aE")
+
+    tx.txid = "bb" * 32
+
+    assert tx.txid == "bb" * 32
+
+
+@pytest.mark.asyncio
 async def test_fanout_reports_insufficient_funds_rather_than_raising(fresh_store, fake_broadcast):
     """Batch operations report failure so a caller can act on it, not raise."""
     w = await _make_wallet_with_single_utxo(10_000_000)
