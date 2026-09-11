@@ -920,6 +920,79 @@ async def test_fanout_reports_when_the_chain_cannot_be_read_back(
 
 
 @pytest.mark.asyncio
+async def test_fanout_dry_run_broadcasts_nothing(fresh_store, fake_broadcast):
+    """The whole point of a dry run: prove the transaction before money can move."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0, dry_run=True)
+
+    assert result.ok, result.error
+    assert result.dry_run
+    assert fake_broadcast == [], "a dry run must never reach the network"
+    assert len(result.vouts) == 4
+
+
+@pytest.mark.asyncio
+async def test_fanout_dry_run_leaves_the_input_spendable(fresh_store, fake_broadcast):
+    """An offline send returns before the spent-marking, so the run must be repeatable."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+    before = sorted(u.value for u in await w.utxos())
+
+    await w.fanout(dest_addr, 10_000_000, 4, fee=0, dry_run=True)
+    await w.fanout(dest_addr, 10_000_000, 4, fee=0, dry_run=True)
+
+    assert sorted(u.value for u in await w.utxos()) == before
+    assert fake_broadcast == []
+
+
+@pytest.mark.asyncio
+async def test_fanout_dry_run_predicts_what_the_real_run_broadcasts(fresh_store, fake_broadcast):
+    """Identical outputs make the rebuild deterministic, so the rehearsal is the real thing."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    dry = await w.fanout(dest_addr, 10_000_000, 4, fee=0, dry_run=True)
+    real = await w.fanout(dest_addr, 10_000_000, 4, fee=0)
+
+    assert dry.ok and real.ok, dry.error or real.error
+    assert dry.vouts == real.vouts
+    assert dry.rawtx == fake_broadcast[0], "the dry run must sign the transaction that gets sent"
+
+
+@pytest.mark.asyncio
+async def test_fanout_dry_run_rawtx_agrees_with_the_reported_indices(fresh_store, fake_broadcast):
+    """The hex is published for independent decoding, so it must back up the indices."""
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(dest_addr, 10_000_000, 4, fee=0, dry_run=True)
+
+    assert result.rawtx
+    assert _payment_indices(result.rawtx, dest_addr, 10_000_000) == result.vouts
+
+
+@pytest.mark.asyncio
+async def test_fanout_dry_run_never_waits_for_a_confirmation(fresh_store, fake_broadcast, monkeypatch):
+    """Nothing was sent, so polling the chain could only hang on a txid that cannot arrive."""
+
+    async def explode(*a, **k):
+        raise AssertionError("a dry run must not poll for confirmations")
+
+    monkeypatch.setattr(tm.WalletTransactionManager, "wait_for_confirmations", explode)
+    w = await _make_wallet_with_single_utxo(40_000_000)
+    dest_addr = await _make_dest_address()
+
+    result = await w.fanout(
+        dest_addr, 10_000_000, 4, fee=0, wait_confirm=True, confirm_timeout=0, dry_run=True
+    )
+
+    assert result.ok, result.error
+    assert result.verified is False, "nothing was mined, so nothing was verified"
+
+
+@pytest.mark.asyncio
 async def test_fanout_reports_insufficient_funds_rather_than_raising(fresh_store, fake_broadcast):
     """Batch operations report failure so a caller can act on it, not raise."""
     w = await _make_wallet_with_single_utxo(10_000_000)

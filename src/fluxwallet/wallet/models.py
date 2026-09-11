@@ -68,6 +68,11 @@ class FanoutResult:
     unconfirmed: list[str] = field(default_factory=list)
     verified: bool = False
     """Whether `vouts` was confirmed against the mined transaction, not just the signed one."""
+    dry_run: bool = False
+    """Whether the transaction was built and signed but deliberately never broadcast."""
+    rawtx: str = ""
+    """Signed transaction hex. Populated only on a dry run, so the caller can decode it
+    with something other than the code that built it before committing real money."""
 
     @property
     def ok(self) -> bool:

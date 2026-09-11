@@ -361,6 +361,41 @@ def test_tx_fanout_json(fresh_store):
     assert d["error"] is None
 
 
+def test_tx_fanout_dry_run_json(fresh_store):
+    """--dry-run must report a full result while proving nothing was sent."""
+    w = asyncio.run(_create_wallet_with_utxos("test1"))
+    dest = asyncio.run(w.new_key()).address
+    send = AsyncMock(return_value=SimpleNamespace(txid="cc" * 32))
+
+    with patch("fluxwallet.services.core.Service.sendrawtransaction", new=send):
+        data = _json([
+            "tx", "fanout", "test1", dest, "-n", "4", "--size", "0.25", "--fee", "0", "--dry-run",
+        ])
+
+    assert data["ok"] is True, data
+    d = data["data"]
+    send.assert_not_awaited()
+    assert d["dry_run"] is True
+    assert d["rawtx"], "the hex is the deliverable of a dry run"
+    assert len(d["vouts"]) == 4
+    assert d["created"] == 4
+    assert d["verified"] is False
+    assert d["error"] is None
+
+
+def test_tx_fanout_dry_run_needs_no_confirmation_prompt(fresh_store):
+    """Nothing is spent, so --dry-run must work without -y."""
+    w = asyncio.run(_create_wallet_with_utxos("test1"))
+    dest = asyncio.run(w.new_key()).address
+
+    data = _json([
+        "tx", "fanout", "test1", dest, "-n", "4", "--size", "0.25", "--fee", "0", "--dry-run",
+    ])
+
+    assert data["ok"] is True, data
+    assert data["data"]["dry_run"] is True
+
+
 def test_tx_fanout_failure_envelope_still_carries_the_txid(fresh_store):
     """A broadcast that cannot be verified is exactly when a human must go and look."""
     w = asyncio.run(_create_wallet_with_utxos("test1"))

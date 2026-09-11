@@ -1691,6 +1691,10 @@ async def tx_fanout(
     confirm_timeout: Annotated[
         float, typer.Option("--confirm-timeout", help="Seconds to wait for confirmation")
     ] = 1800.0,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Build, sign and verify the transaction but do not broadcast it"),
+    ] = False,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation")] = False,
 ) -> None:
     """Pay many equal outputs to one address in a single transaction.
@@ -1700,7 +1704,12 @@ async def tx_fanout(
     The batch is atomic: all the outputs exist or none do.
 
     Reports the real vout index of every payment, because outputs are shuffled before
-    signing and a collateral is identified by its outpoint. Always broadcasts.
+    signing and a collateral is identified by its outpoint. Broadcasts unless --dry-run.
+
+    --dry-run signs and verifies without sending, spends nothing, and prints the raw
+    hex so it can be decoded by something other than the code that built it. For
+    identical outputs the rebuild is byte-identical, so the dry run validates the very
+    transaction a subsequent real run will broadcast.
     """
     if address.startswith("za1"):
         _handle_error(ValueError("fanout does not support shielded addresses; use tx send"))
@@ -1710,13 +1719,15 @@ async def tx_fanout(
 
         amt_str = Value.from_satoshi(amount_sat, network="flux").format_unit()
         total_str = Value.from_satoshi(amount_sat * count, network="flux").format_unit()
-        if not yes:
+        # A dry run spends nothing, so there is nothing to confirm.
+        if not yes and not dry_run:
             _confirm(
                 f"Send {count} outputs of {amt_str} to {address} in ONE transaction "
                 f"({total_str} total, broadcast immediately)?"
             )
 
-        with console.status(f"Building one transaction with {count} outputs..."):
+        building = "Building and verifying" if dry_run else "Building"
+        with console.status(f"{building} one transaction with {count} outputs..."):
             result = await w.fanout(
                 address,
                 amount_sat,
@@ -1724,6 +1735,7 @@ async def tx_fanout(
                 fee=fee,
                 wait_confirm=wait_confirm,
                 confirm_timeout=confirm_timeout,
+                dry_run=dry_run,
             )
 
         payload: dict[str, object] = {
@@ -1734,6 +1746,8 @@ async def tx_fanout(
             "requested": count,
             "verified": result.verified,
             "unconfirmed": result.unconfirmed,
+            "dry_run": result.dry_run,
+            "rawtx": result.rawtx,
         }
         # A fanout is atomic, so there is no partial success to report: a failure is a
         # failure even when a txid exists, and the envelope has to say so. The txid
@@ -1752,6 +1766,20 @@ async def tx_fanout(
             output.error(result.error, payload)
             raise typer.Exit(1)
         output.data({**payload, "error": None})
+
+        if result.dry_run:
+            console.print(
+                Panel(
+                    f"[bold]Would create:[/bold] {len(result.vouts)} outputs of {amt_str}\n"
+                    f"[bold]Indices:[/bold] {result.vouts}\n"
+                    f"[bold]Txid it would have:[/bold] {result.txid}\n"
+                    f"[bold]Size:[/bold] {len(result.rawtx) // 2} bytes\n"
+                    "[bold green]Nothing was broadcast and nothing was spent.[/bold green]",
+                    title="Fanout Dry Run",
+                    border_style="green",
+                )
+            )
+            return
 
         for txid, n in result.outpoints:
             console.print(f"  {txid} {n}")

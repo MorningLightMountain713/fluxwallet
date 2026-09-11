@@ -1246,6 +1246,7 @@ class WalletTransactionManager:
         network: str | None = None,
         wait_confirm: bool = False,
         confirm_timeout: float = 1800.0,
+        dry_run: bool = False,
     ) -> FanoutResult:
         """Pay `count` outputs of `amount` satoshi to `to_address` in one transaction.
 
@@ -1257,6 +1258,13 @@ class WalletTransactionManager:
         The payment indices are read back from the signed transaction because outputs
         are shuffled before signing. Change, if any, is excluded by matching both the
         destination and the exact value.
+
+        `dry_run` builds and signs the transaction, verifies its signatures, reports the
+        indices it would produce and returns the raw hex — without broadcasting and
+        without marking any UTXO spent, so it is safe to repeat. `wait_confirm` is
+        ignored, since nothing was sent for the chain to confirm. For a fanout of
+        identical outputs the rebuild is byte-identical, so what a dry run validates is
+        the transaction that a subsequent real run will actually broadcast.
         """
         if count < 1:
             raise WalletError(f"fanout needs a positive count, got {count}")
@@ -1265,15 +1273,20 @@ class WalletTransactionManager:
             wt = await self.send(
                 [(to_address, amount)] * count,
                 fee=fee,
-                offline=False,
+                offline=dry_run,
                 account_id=account_id,
                 network=network,
                 expiry_height=NO_EXPIRY,
             )
         except (ServiceError, WalletError) as e:
-            return FanoutResult(error=str(e))
+            return FanoutResult(error=str(e), dry_run=dry_run)
 
-        if not wt.pushed:
+        # An offline send returns after signing and tx.verify(), so an error here is a
+        # signing failure rather than a broadcast one, and pushed is False by design.
+        if dry_run:
+            if wt.error:
+                return FanoutResult(txid=wt.tx.txid, error=wt.error, dry_run=True)
+        elif not wt.pushed:
             return FanoutResult(
                 txid=wt.tx.txid, error=wt.error or "transaction was not broadcast"
             )
@@ -1287,10 +1300,16 @@ class WalletTransactionManager:
             return FanoutResult(
                 txid=wt.tx.txid,
                 vouts=vouts,
+                dry_run=dry_run,
                 error=(
                     f"expected {count} outputs of {amount} satoshi to {to_address}, "
                     f"found {len(vouts)}"
                 ),
+            )
+
+        if dry_run:
+            return FanoutResult(
+                txid=wt.tx.txid, vouts=vouts, dry_run=True, rawtx=wt.tx.raw_hex()
             )
 
         result = FanoutResult(txid=wt.tx.txid, vouts=vouts)

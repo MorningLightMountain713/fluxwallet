@@ -2127,10 +2127,15 @@ class Wallet:
         network: str | None = None,
         wait_confirm: bool = False,
         confirm_timeout: float = 1800.0,
+        dry_run: bool = False,
     ) -> FanoutResult:
-        """Pay `count` outputs of `amount` satoshi to `to_address` in one transaction."""
+        """Pay `count` outputs of `amount` satoshi to `to_address` in one transaction.
+
+        `dry_run` builds, signs and verifies it without broadcasting or spending anything.
+        """
         return await self._tx_mgr.fanout(
-            to_address, amount, count, fee, account_id, network, wait_confirm, confirm_timeout,
+            to_address, amount, count, fee, account_id, network, wait_confirm,
+            confirm_timeout, dry_run,
         )
 
     async def split(
